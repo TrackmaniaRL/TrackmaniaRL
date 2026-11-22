@@ -560,3 +560,15 @@ focus. This mode requires Windows; fixed-region capture remains available.
 Training and resume also accept `--stop-file PATH`. Use a path that does not
 already exist, then create the file to request orderly shutdown. Blocking native
 calls must return before the request can be observed.
+
+Collision diagnostics preserve the historical `eval/crash_rate`: it counts episodes
+with a reported collision signal or a crash/off-track terminal reason. Completion
+and collision are independent. Per-trial `collision_signal_observed_steps` and
+`collision_signal_positive_steps` count steps with a boolean signal and positive
+signals; they do not count distinct physical impacts. First-positive step, race
+clock, progress and source field names are retained when available. A separate
+`crash_terminal_reason` records crash/off-track termination. Suite metrics include
+signal observation fraction, positive episode fraction, complete step coverage,
+and terminal crash rate. A zero positive fraction without full coverage is not
+proof of no impacts. Native callback thresholds and latch semantics are specific
+to the provider; these data do not measure impact force or verify a physical hit.

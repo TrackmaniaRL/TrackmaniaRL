@@ -88,6 +88,13 @@ class EvaluationResult:
     vision_pairing_measurement_count: int = 0
     telemetry_skipped_frames_measurement_count: int = 0
     telemetry_skipped_frames_measurements_valid: bool = False
+    collision_signal_observed_steps: int = 0
+    collision_signal_positive_steps: int = 0
+    collision_signal_first_step: int | None = None
+    collision_signal_first_race_time_s: float | None = None
+    collision_signal_first_progress_pct: float | None = None
+    collision_signal_fields: tuple[str, ...] = ()
+    crash_terminal_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +233,21 @@ def _outcome_metrics(summary: _EvaluationSummary) -> dict[str, float]:
     return {
         "eval/failure_progress_mean_pct": progress,
         "eval/crash_rate": mean(float(item.crashed) for item in values),
+        "eval/collision_signal_observed_fraction": mean(
+            float(item.collision_signal_observed_steps > 0) for item in values
+        ),
+        "eval/collision_signal_episode_fraction": mean(
+            float(item.collision_signal_positive_steps > 0) for item in values
+        ),
+        "eval/collision_signal_coverage_complete": float(
+            all(
+                item.steps > 0 and item.collision_signal_observed_steps == item.steps
+                for item in values
+            )
+        ),
+        "eval/crash_terminal_rate": mean(
+            float(item.crash_terminal_reason is not None) for item in values
+        ),
         "eval/reward": mean(item.reward for item in values),
     }
 
