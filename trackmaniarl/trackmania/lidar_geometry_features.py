@@ -61,23 +61,49 @@ def nearest_progress_index(pipeline: Any, position: np.ndarray, race_time_ms: fl
     )
     distances = np.sum((pipeline.geometry.center[start:stop] - position) ** 2, axis=1)
     nearest = start + int(np.argmin(distances))
-    if pipeline.limit_progress_by_kinematics and pipeline._last_race_time_ms is not None:
-        nearest = _kinematically_reachable(pipeline, nearest, race_time_ms)
+    if pipeline.limit_progress_by_kinematics:
+        projected = _project_distance(pipeline, position, nearest)
+        nearest = _bounded_progress_index(pipeline, projected, race_time_ms)
     pipeline._last_race_time_ms = race_time_ms
     pipeline._progress_index = max(pipeline._progress_index, nearest)
     return int(pipeline._progress_index)
 
 
-def _kinematically_reachable(pipeline: Any, nearest: int, race_time_ms: float) -> int:
-    elapsed_s = max(0.0, (race_time_ms - pipeline._last_race_time_ms) / 1_000.0)
-    current_distance = float(pipeline._cumulative_distance[pipeline._progress_index])
-    distance_limit = current_distance + pipeline.max_speed_mps * min(
-        elapsed_s, pipeline.max_time_delta_s
-    )
-    reachable = int(
-        np.searchsorted(pipeline._cumulative_distance, distance_limit, side="right") - 1
-    )
-    return int(min(nearest, max(reachable, pipeline._progress_index)))
+def _bounded_progress_index(pipeline: Any, projected: float, race_time_ms: float) -> int:
+    previous = pipeline._last_projected_distance_m
+    pipeline._last_projected_distance_m = projected
+    if previous is None:
+        pipeline._progress_distance_m = projected
+    else:
+        elapsed_s = max(0.0, (race_time_ms - pipeline._last_race_time_ms) / 1_000.0)
+        limit = pipeline.max_speed_mps * min(elapsed_s, pipeline.max_time_delta_s)
+        # Keep fractional forward travel along the centre line. Remaining
+        # stationary or backing up after a jump cannot earn catch-up credit.
+        advance = max(0.0, min(projected - previous, limit))
+        current = pipeline._progress_distance_m
+        pipeline._progress_distance_m = max(current, min(projected, current + advance))
+    distance = pipeline._progress_distance_m + 1e-6
+    return int(np.searchsorted(pipeline._cumulative_distance, distance, side="right")) - 1
+
+
+def _project_distance(pipeline: Any, position: np.ndarray, nearest: int) -> float:
+    """Project onto the segments adjacent to the nearest centre-line sample."""
+    line = pipeline.geometry.center
+    cumulative = pipeline._cumulative_distance
+    best = float(cumulative[nearest])
+    error = float(np.linalg.norm(position - line[nearest]))
+    for index in range(max(0, nearest - 1), min(nearest + 1, len(line) - 1)):
+        direction = line[index + 1] - line[index]
+        length = float(cumulative[index + 1] - cumulative[index])
+        if length <= 0.0:
+            continue
+        along = float(np.dot(position - line[index], direction)) / length
+        if 0.0 < along < length:
+            distance = float(np.linalg.norm(position - line[index] - direction * (along / length)))
+            if distance < error:
+                best = float(cumulative[index]) + along
+                error = distance
+    return best
 
 
 def unit_horizontal(vector: np.ndarray) -> np.ndarray:

@@ -267,3 +267,33 @@ def _assert_vision_archive_types(path: Path) -> None:
         np.savez(malformed, **{**data, field: value})
         with pytest.raises(ValueError, match=message):
             load_vision_demonstration(malformed)
+
+
+def test_bc_resume_restores_selected_policy_at_exhausted_budget(tmp_path: Path) -> None:
+    config = _config(tmp_path, previous_action=False)
+    path = save_config(tmp_path, config)
+    geometry = BoundaryGeometry(config["evaluation"]["maps"][0]["geometry_path"])
+    demos = tmp_path / "demos"
+    demos.mkdir()
+    for seed in range(3):
+        save_vision_demonstration(demos / f"{seed}.npz", _episode(geometry, seed))
+    args = ["bc-train", str(path), "--demo", str(demos)]
+    entrypoint(args)
+    latest = next((tmp_path / "artifacts").rglob("bc-latest.pt"))
+    best = latest.with_name("bc-best-validation.pt")
+    codec = TorchCheckpointCodec()
+    original = codec.load(best)
+    selected = codec.load(latest)["training"]["selection"]["checkpoint_state"]
+    for damage in ("swapped", "truncated", "missing"):
+        if damage == "swapped":
+            changed = codec.load(best)
+            changed["learner"]["model"]["head.bias"].add_(100.0)
+            codec.save(changed, best)
+        elif damage == "truncated":
+            best.write_bytes(b"broken")
+        else:
+            best.unlink()
+        entrypoint([*args, "--resume", str(latest)])
+        repaired = codec.load(best)
+        assert repaired["sensor_contract"] == original["sensor_contract"]
+        torch.testing.assert_close(repaired["learner"]["model"], selected["model"], rtol=0, atol=0)

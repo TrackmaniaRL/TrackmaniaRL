@@ -22,10 +22,10 @@ from trackmaniarl.commands.evaluation import (
     _print_benchmark_report,
 )
 from trackmaniarl.commands.helpers import (
-    _behavior_policy_state,
     _compact_action_ids,
     _file_sha256,
     _learner_context,
+    _load_behavior_policy,
     _recovery_contract,
 )
 from trackmaniarl.core.runtime import ResolvedRun, prepare_run, record_run_attempt, resolve_run
@@ -363,17 +363,7 @@ def _evaluate_bc_checkpoint(
         raise ValueError("bc-benchmark requires components.evaluator")
     try:
         run.learner.setup(_learner_context(run))
-        checkpoint = run.checkpoint_codec.load(checkpoint_path)
-        state = _behavior_policy_state(checkpoint)
-        if tuple(state.get("policy_action_ids", ())) != _compact_action_ids(run.spec):
-            raise ValueError("BC evaluation requires identical ordered action IDs")
-        if "sensor_contract" in checkpoint:
-            metadata = getattr(run.feature_pipeline, "warm_start_metadata", None)
-            if not callable(metadata) or checkpoint["sensor_contract"] != metadata(run.spec).get(
-                "sensor_contract"
-            ):
-                raise ValueError("BC evaluation sensor contract differs from the selected policy")
-        run.learner.load_state_dict(state)
+        _load_behavior_policy(run, checkpoint_path, _compact_action_ids(run.spec))
         set_checkpoint = getattr(run.evaluator, "set_checkpoint", None)
         if callable(set_checkpoint):
             set_checkpoint(checkpoint_path)

@@ -14,6 +14,7 @@ from trackmaniarl.core.builtins import TorchCheckpointCodec
 from trackmaniarl.core.checkpoints import validate_policy_checkpoint_v2
 from trackmaniarl.models import bc_transfer
 from trackmaniarl.models.composite import CompositeValueModel
+from trackmaniarl.models.temporal import GruTemporalCore
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,7 +71,7 @@ def warm_start_composite_model(
 ) -> WarmStartReport:
     _validate_options(options, checkpoint)
     payload = TorchCheckpointCodec().load(checkpoint)
-    _validate_metadata(payload, options)
+    _validate_metadata(payload, options, model)
     if payload.get("schema_version") == "trackmaniarl-bc-policy-v2":
         return _load_bc(model, _BCSource(checkpoint, payload), options)
     if options.action_prior:
@@ -91,7 +92,7 @@ def warm_start_composite_model(
         supplied = {name for name in source if relevant(name)}
         if expected != supplied or not expected.issubset(matches.matched):
             raise ValueError("camera warm-start requires complete, shape-compatible model tensors")
-    model.load_state_dict(target, strict=True)
+    model.load_state_dict(bc_transfer.preserve_index_buffers(model, target), strict=True)
     return report
 
 
@@ -190,7 +191,9 @@ class _BCSource:
     payload: Mapping[str, Any]
 
 
-def _validate_metadata(payload: Mapping[str, Any], options: WarmStartOptions) -> None:
+def _validate_metadata(
+    payload: Mapping[str, Any], options: WarmStartOptions, model: torch.nn.Module
+) -> None:
     required = set(payload.get("required_warm_start_metadata", ()))
     if "camera_identity" in payload or (options.metadata and "camera_identity" in options.metadata):
         required.add("camera_identity")
@@ -199,8 +202,21 @@ def _validate_metadata(payload: Mapping[str, Any], options: WarmStartOptions) ->
     for key in required:
         if options.metadata is None or key not in options.metadata or key not in payload:
             raise ValueError(f"warm-start requires metadata for {key}")
-        if payload[key] != options.metadata[key]:
-            raise ValueError(f"warm-start {key} differs from the active run")
+        if payload[key] == options.metadata[key]:
+            continue
+        # A recurrent policy consumes one frame per step. Only the pipeline
+        # can declare an equivalent supervised window for this replay length.
+        if (
+            key == "sensor_contract"
+            and payload.get("schema_version") == "trackmaniarl-bc-policy-v2"
+            and {"encoder", "temporal"}.issubset(options.submodules)
+            and isinstance(model, CompositeValueModel)
+            and isinstance(model.temporal, GruTemporalCore)
+            and "gru_window_contract" in options.metadata
+            and payload[key] == options.metadata["gru_window_contract"]
+        ):
+            continue
+        raise ValueError(f"warm-start {key} differs from the active run")
 
 
 def warm_start_actor_critic(
@@ -209,7 +225,7 @@ def warm_start_actor_critic(
     payload = TorchCheckpointCodec().load(checkpoint)
     if payload.get("schema_version") != "trackmaniarl-bc-policy-v2":
         raise ValueError("actor-critic initialization requires a selected BC policy")
-    _validate_metadata(payload, options)
+    _validate_metadata(payload, options, model)
     return _load_bc(model, _BCSource(checkpoint, payload), options)
 
 
@@ -241,5 +257,5 @@ def _load_bc(
         if not bool(torch.isfinite(tensor).all()):
             raise ValueError(f"warm-start tensor {name} contains non-finite values")
     # Validate all branches before a single mutation. Copy into independent parameters.
-    model.load_state_dict(mapped, strict=False)
+    model.load_state_dict(bc_transfer.preserve_index_buffers(model, mapped), strict=False)
     return WarmStartReport(str(source.path), tuple(sorted(mapped)), (), (), ())

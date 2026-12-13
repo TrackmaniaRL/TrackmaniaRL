@@ -30,10 +30,17 @@ write and read them. Loading never enables pickle.
 - `actions` is a one-dimensional integer array of the same length. Values are
   canonical Trackmania action IDs from 0 to 77, not compact model indices.
 - `timestamps_ms` contains increasing, nonnegative episode-relative capture
-  times. Each frame must precede the episode finish.
+  times. Each frame must precede the episode finish. Paired telemetry must
+  agree with each timestamp and have the finish flag clear on every frame.
 - `contract` records the map UID, geometry SHA-256, action repeat, decision
   interval and `frame_start` control alignment. It must match the configured game.
 - `finish_time_s` is the positive finite finish time for this complete episode.
+
+The expected interval is `decision_interval_ms` or 10 ms per repeated frame.
+Each inter-frame gap must span at least 80% of that interval. The median
+gap must stay within 20% of the expected interval. A single delayed frame
+can take up to two intervals. The final action can be shorter because the
+episode ends, and must finish within two intervals of its image.
 
 Capture each image **before** applying its labelled action. Do not pair a
 post-action screenshot with the action that caused it. Recording/import code

@@ -71,6 +71,23 @@ stacked 84×84 CNN, and the five actor-critic learners have no recurrent BC
 state adapter. Use [the driving workflow](driving-workflows.md) for its
 specialized export and exploration settings.
 
+## Recurrent LiDAR windows
+
+For the [eight-frame BC example](imitation-learning.md#configuration), set
+`training.sequence_length: 8` and LiDAR `history_length: 1` in the value-based
+RL run. Select both `encoder` and `temporal`. Build the matching GRU, use the
+same 17 telemetry fields, 12 spatial bins and decision interval, and keep
+`include_control_inputs: false` on both sides. A BC window that masks only
+its newest controls exposes older controls that independently masked replay
+frames cannot supply. That conversion is unsupported.
+
+The saved BC window length must equal the replay sequence length. The
+warm start copies the encoder and GRU weights. BC repeats its first frame
+to fill a window. An RL policy starts from zero hidden state and
+carries it across decisions. Compare features on a full window starting
+from a reset. Burn-in detaches a prefix during training and must be shorter
+than the sequence.
+
 ## Optional action preferences
 
 Set `warm_start_action_prior: true` only for a matching discrete policy and
@@ -89,10 +106,12 @@ dtypes and finite values before applying any weights. The batched LiDAR
 wrapper explicitly delegates transfer to its frame encoder. The generated
 LiDAR BC profile uses 20 telemetry fields and zero spatial bins. A legacy BC
 factory's 26 fields and 12 bins are incompatible with this configuration.
-A partial match fails. Newly selected SDK policies also record a sensor
-contract. Older generic v2 policies without this field receive tensor checks
-only. Check preprocessing manually for those policies. Driving camera policies
-require matching camera metadata. Inspect `warm-start.json` and the run manifest.
+A partial match fails. Each selected LiDAR encoder must mask the same set of
+telemetry indices as its source. Its configured index order is preserved.
+Newly selected SDK policies also record a sensor contract. Older generic v2
+policies without this field receive tensor checks only. Check preprocessing
+manually for those policies. Driving camera policies require matching camera
+metadata. Inspect `warm-start.json` and the run manifest.
 
 Before driving, `bc-benchmark` checks the ordered actions and any saved sensor
 contract against the active pipeline. BC and demonstration benchmark artifacts

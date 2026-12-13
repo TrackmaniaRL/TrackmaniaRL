@@ -14,6 +14,27 @@ from trackmaniarl.models.heads import FixedQuantileHead, ImplicitQuantileHead, S
 type State = Mapping[str, torch.Tensor]
 
 
+def preserve_index_buffers(model: nn.Module, state: State) -> dict[str, torch.Tensor]:
+    """Check configuration-owned index sets before any branch is updated."""
+    checked = dict(state)
+    for path, module in model.named_modules():
+        for key in getattr(module, "fixed_index_buffers", ()):
+            name = f"{path}.{key}" if path else key
+            if name not in checked:
+                continue
+            saved = checked[name]
+            expected = module.get_buffer(key)
+            if (
+                not isinstance(saved, torch.Tensor)
+                or saved.dtype != expected.dtype
+                or saved.shape != expected.shape
+                or not torch.equal(saved.cpu().sort().values, expected.cpu().sort().values)
+            ):
+                raise ValueError(f"checkpoint index set differs from configuration: {name}")
+            checked[name] = expected.detach().clone()
+    return checked
+
+
 def _prefix(state: State, source: str, destination: str) -> dict[str, torch.Tensor]:
     return {
         destination + name.removeprefix(source): value

@@ -47,7 +47,11 @@ def test_dagger_routes_actions_resets_episodes_and_trains_bc(
     try:
         run.learner.setup({"seed": 0, "model_factory": run.model_factory})
         run.checkpoint_codec.save(
-            {"schema_version": "trackmaniarl-bc-policy-v2", "learner": run.learner.state_dict()},
+            {
+                **run.feature_pipeline.warm_start_metadata(run.spec),
+                "schema_version": "trackmaniarl-bc-policy-v2",
+                "learner": run.learner.state_dict(),
+            },
             source,
         )
     finally:
@@ -184,3 +188,42 @@ def test_trajectory_command_persists_resumes_and_reports_unmet_target(
     assert len(environments) == 2
     assert all(environment.closed for environment in environments)
     assert len(environments[1].actions) > len(demo.actions)
+
+
+@pytest.mark.parametrize("changed", ["actions", "interval"])
+def test_dagger_rejects_mismatched_policy_before_environment_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    config = bc_config(base_config(tmp_path))
+    config["components"]["learner"]["kwargs"]["execution"] = {"device": "cpu"}
+    path = save_config(tmp_path, config)
+    demo = save_demonstration(tmp_path / "demo.npz", demonstration(config))
+    policy = tmp_path / "bc.pt"
+    run = resolve_run(RunSpec.from_yaml(path), base_dir=tmp_path)
+    try:
+        run.learner.setup(run.learner_context())
+        metadata = run.feature_pipeline.warm_start_metadata(run.spec)
+        if changed == "actions":
+            ids = config["components"]["environment"]["kwargs"]["config"]["compact_action_ids"]
+            ids[2], ids[-1] = ids[-1], ids[2]
+            save_config(tmp_path, config)
+        else:
+            metadata["sensor_contract"]["decision_interval_ms"] = 130
+        run.checkpoint_codec.save(
+            {
+                **metadata,
+                "schema_version": "trackmaniarl-bc-policy-v2",
+                "learner": run.learner.state_dict(),
+            },
+            policy,
+        )
+    finally:
+        run.logger.close()
+
+    def forbidden(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("invalid BC policy reached the environment factory")
+
+    monkeypatch.setattr(OpenPlanetEnvironmentFactory, "create", forbidden)
+    expected = "ordered action IDs" if changed == "actions" else "sensor contract"
+    with pytest.raises(ValueError, match=expected):
+        entrypoint(["dagger-collect", str(path), str(policy), str(demo), str(tmp_path / "out.npz")])

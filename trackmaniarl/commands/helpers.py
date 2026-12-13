@@ -63,6 +63,21 @@ def _training_learner_state(checkpoint: Mapping[str, Any]) -> Mapping[str, Any]:
     return learner
 
 
+def _load_behavior_policy(run: ResolvedRun, path: Path, action_ids: tuple[int, ...]) -> None:
+    """Check deployment semantics before loading a student or benchmark policy."""
+    checkpoint = run.checkpoint_codec.load(path)
+    state = _behavior_policy_state(checkpoint)
+    if tuple(state.get("policy_action_ids", ())) != action_ids:
+        raise ValueError("BC evaluation requires identical ordered action IDs")
+    if "sensor_contract" in checkpoint:
+        metadata = getattr(run.feature_pipeline, "warm_start_metadata", None)
+        if not callable(metadata) or checkpoint["sensor_contract"] != metadata(run.spec).get(
+            "sensor_contract"
+        ):
+            raise ValueError("BC evaluation sensor contract differs from the selected policy")
+    run.learner.load_state_dict(state)
+
+
 def _behavior_policy_state(checkpoint: Mapping[str, Any]) -> Mapping[str, Any]:
     required = {"schema_version", "learner"}
     missing = required - checkpoint.keys()

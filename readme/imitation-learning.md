@@ -39,10 +39,9 @@ time. `bc-train` rejects:
 - fewer than three complete human laps.
 
 The split is deterministic by seed and occurs at lap level. The fastest lap is
-kept in training and train/validation identities are always disjoint. Recovery
-archives are split by episode when at least three episodes exist. One or two
-recovery episodes are train-only, so they cannot make human-lap validation
-optimistic.
+kept in training and train/validation identities are always disjoint. Every
+recovery episode goes into training. Validation uses only held-out original
+laps, so adding interventions does not change the validation population.
 
 Archives are NumPy files loaded with `allow_pickle=False`. Treat datasets from
 other people as untrusted input and retain the driver's consent, provenance and
@@ -122,6 +121,8 @@ and four lidar channels. If
 `previous_action_conditioning` is enabled, human and recovery data use expert
 previous actions during training. Inference uses the policy's previous
 prediction. DAgger collection deliberately requires conditioning to be off.
+For [recurrent transfer to RL](bc-transfer.md#recurrent-lidar-windows), keep
+the eight-frame window on the BC side and set the RL feature history to one.
 
 ### Behavior-cloning learner `kwargs`
 
@@ -200,11 +201,16 @@ batch size does not change the result.
   selection state.
 - `checkpoints/bc-best-validation.pt`: best open-loop policy candidate.
 
+When resuming BC, the selection stored in the training checkpoint determines
+the published best policy, even if an older or damaged best file already exists.
+
 Accuracy is exact compact-action accuracy. Balanced accuracy averages recall
-over observed actions. Transition metrics cover action changes, steering
-metrics collapse actions to left/neutral/right and intervention metrics cover
-teacher interventions. The control score ranks eligible open-loop candidates.
-it is not evidence that the car drives safely or finishes.
+over observed actions. Transition metrics cover action changes. Steering
+accuracy compares the predicted and target steering bins, ignoring gas and
+brake differences. The full 78-action table has 13 bins from full left to full
+right, with six drive modes per bin. A compact action set can represent fewer
+bins. Intervention metrics cover teacher interventions. The control score
+ranks open-loop candidates and requires separate closed-loop qualification.
 
 Always run `bc-benchmark` before promotion. Compare finish rate first, then
 median finish time/progress and intervention/recovery behavior and use
@@ -305,9 +311,10 @@ uv run trackmaniarl dagger-collect run.yaml artifacts/my-bc-run/checkpoints/bc-b
 `--teacher-probability` mixes teacher control into collection.
 `--intervention-error` triggers an intervention from tracking error. And
 `--action-lead-ms` controls the teacher's non-negative feed-forward look-ahead.
-The resulting recovery episodes can be passed repeatedly with `--recovery` to
-`bc-train`. Recovery splitting is episode-level when at least three episodes
-exist. One or two episodes remain train-only.
+Before creating the driving environment, the collector checks the ordered
+action IDs and any sensor contract saved with the student. Pass one
+`--recovery` argument per archive to `bc-train`. All recovery episodes remain
+in the training partition regardless of episode count.
 
 Recovery archives use the fail-closed `trackmaniarl-bc-recovery-v3` contract.
 Every archive records the map UID, geometry SHA-256, action-repeat or decision

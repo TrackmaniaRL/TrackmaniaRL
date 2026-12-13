@@ -50,3 +50,32 @@ def test_paired_bc_archive_alignment_and_control_masking(tmp_path: Path) -> None
             replace(demo, telemetry=telemetry).validate()
     with pytest.raises(ValueError, match="target leakage"):
         LidarVisionBehaviorCloningPipeline({"geometry_path": geometry_path})
+
+
+def test_vision_cadence_allows_jitter_and_a_short_final_action(tmp_path: Path) -> None:
+    demo = _episode(BoundaryGeometry(_asset(tmp_path)), 0)
+    timed = replace(demo.contract, decision_interval_ms=50.0)
+    repeated = replace(demo.contract, decision_interval_ms=None, action_repeat_frames=5)
+    for contract in (timed, repeated):
+        for times in ([0, 50, 100, 150], [0, 40, 100, 147]):
+            replace(
+                demo, contract=contract, timestamps_ms=np.array(times), finish_time_s=0.155
+            ).validate()
+        for interval in (10, 70, 101):
+            with pytest.raises(ValueError, match=r"cadence|missing decision frames"):
+                replace(
+                    demo,
+                    contract=contract,
+                    timestamps_ms=np.arange(4) * interval,
+                    finish_time_s=(3 * interval + 5) / 1000,
+                ).validate()
+
+
+def test_paired_vision_rejects_finished_telemetry_at_any_decision(tmp_path: Path) -> None:
+    demo = _episode(BoundaryGeometry(_asset(tmp_path)), 0)
+    for index in (-2, -1):
+        telemetry = np.zeros((4, 33))
+        telemetry[:, 3] = demo.timestamps_ms
+        telemetry[index, 2] = 1
+        with pytest.raises(ValueError, match="signal a finish"):
+            replace(demo, telemetry=telemetry).validate()

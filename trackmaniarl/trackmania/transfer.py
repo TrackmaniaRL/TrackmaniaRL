@@ -43,7 +43,21 @@ def sensor_metadata(
         features["pace_features"] = features.pop("pace_reference_path") is not None
         features["reference_speed_offsets_m"] = list(features["reference_speed_offsets_m"])
         contract["lidar"] = features
-    return {
+    metadata = {
         "sensor_contract": contract,
         "action_ids": list(config.get("compact_action_ids") or range(78)),
     }
+    # With current controls masked, older BC frames still expose past controls.
+    # A sequence of individually masked RL frames cannot reproduce those inputs.
+    if (
+        images is None
+        and lidar is not None
+        and lidar.history_length == 1
+        and not lidar.include_control_inputs
+        and spec.training.sequence_length > 1
+    ):
+        metadata["gru_window_contract"] = {
+            **contract,
+            "lidar": {**contract["lidar"], "history_length": spec.training.sequence_length},
+        }
+    return metadata

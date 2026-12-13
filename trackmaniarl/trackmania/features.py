@@ -190,6 +190,8 @@ class LidarFeaturePipeline:
 
     def _initialize_episode_state(self) -> None:
         self._progress_index = 0
+        self._progress_distance_m = 0.0
+        self._last_projected_distance_m: float | None = None
         self._last_race_time_ms: float | None = None
         self._last_heading = np.asarray([0.0, 0.0, 1.0], dtype=np.float32)
         self._last_dynamic_race_time_ms: float | None = None
@@ -246,6 +248,8 @@ class LidarFeaturePipeline:
     def reset_episode(self) -> None:
         self._history.clear()
         self._progress_index = 0
+        self._progress_distance_m = 0.0
+        self._last_projected_distance_m = None
         self._last_race_time_ms = None
         self._last_heading = np.asarray([0.0, 0.0, 1.0], dtype=np.float32)
         self._last_dynamic_race_time_ms = None

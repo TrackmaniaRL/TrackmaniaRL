@@ -49,10 +49,15 @@ class VisionDemonstration:
                 )
             if not np.array_equal(self.telemetry[:, 3], self.timestamps_ms):
                 raise ValueError("paired telemetry race times must match image timestamps")
+            if np.any(self.telemetry[:, 2] != 0):
+                raise ValueError("paired telemetry cannot signal a finish before the final action")
         if self.actions.shape != (count,) or self.actions.dtype.kind not in "iu":
             raise ValueError("vision demo requires one integer canonical action per frame")
         if np.any(self.actions < 0) or np.any(self.actions >= 78):
             raise ValueError("vision demo actions must be canonical IDs in [0, 78)")
+        self._validate_timing(count)
+
+    def _validate_timing(self, count: int) -> None:
         if self.timestamps_ms.shape != (count,) or self.timestamps_ms.dtype.kind not in "fiu":
             raise ValueError("vision demo requires one numeric timestamp per frame")
         if (
@@ -69,6 +74,11 @@ class VisionDemonstration:
             raise ValueError("incomplete vision episode or missing decision frames")
         if self.timestamps_ms[-1] >= self.finish_time_s * 1000:
             raise ValueError("vision demo frames must precede the episode finish")
+        # A partial final action can be arbitrarily short. Allow isolated delays
+        # of up to one extra interval, but reject a systematic timing mismatch.
+        decisions = gaps[:-1]
+        if np.any(decisions < 0.8 * interval) or np.median(decisions) > 1.2 * interval:
+            raise ValueError("vision demo cadence differs from its declared decision interval")
 
 
 def save_vision_demonstration(path: str | Path, demonstration: VisionDemonstration) -> None:

@@ -240,3 +240,48 @@ def _check_metadata_boundaries(tmp_path: Path, checkpoint: Path, metadata: dict[
         warm_start_composite_model(
             model, checkpoint, WarmStartOptions(("encoder",), metadata=metadata, action_prior=True)
         )
+
+
+@pytest.mark.parametrize("algorithm", ["q", "sac"])
+def test_bc_transfer_preserves_configured_index_sets_atomically(
+    tmp_path: Path, algorithm: str
+) -> None:
+    checkpoint = tmp_path / "lidar.pt"
+    config = yaml.safe_load(_trackmania_bc_lidar_config())
+    config["components"]["model_factory"]["kwargs"]["masked_telemetry_indices"] = [5, 4]
+    _save_policy(RunSpec.model_validate(config), checkpoint, {})
+    config = yaml.safe_load(_trackmania_sensor_config(algorithm, fusion=False))
+    encoder = config["components"]["model_factory"]["kwargs"]["encoder"]["kwargs"]["config"]
+    encoder["masked_telemetry_indices"] = [4, 5]
+    model = _factory(RunSpec.model_validate(config)).build()
+    actor = algorithm == "sac"
+    options = WarmStartOptions(("actor", "critics") if actor else ("encoder", "temporal"))
+    load = warm_start_actor_critic if actor else warm_start_composite_model
+    before = deepcopy(model.state_dict())
+    for bad in ([4, 6], [4, 20], [4, -1], [4, 4]):
+        payload = TorchCheckpointCodec().load(checkpoint)
+        payload["learner"]["model"]["encoder.masked_telemetry_indices"] = torch.tensor(bad)
+        invalid = tmp_path / "invalid.pt"
+        TorchCheckpointCodec().save(payload, invalid)
+        with pytest.raises(ValueError, match="masked_telemetry_indices"):
+            load(model, invalid, options)
+        torch.testing.assert_close(model.state_dict(), before, rtol=0, atol=0)
+    load(model, checkpoint, options)
+    masks = [v for k, v in model.state_dict().items() if k.endswith("masked_telemetry_indices")]
+    assert len(masks) == (3 if actor else 1)
+    assert all(mask.tolist() == [4, 5] for mask in masks)
+
+
+def test_bc_restore_rejects_mismatched_mask_before_updating_parameters() -> None:
+    learner = BehaviorCloningLearner(execution={"device": "cpu"})
+    factory = LidarBehaviorCloningModelFactory(
+        action_ids=(0, 36, 72), masked_telemetry_indices=(4,)
+    )
+    learner.setup({"seed": 17, "model_factory": factory})
+    original = deepcopy(learner.state_dict())
+    corrupt = deepcopy(original)
+    corrupt["model"]["head.bias"].add_(100.0)
+    corrupt["model"]["encoder.masked_telemetry_indices"].fill_(5)
+    with pytest.raises(ValueError, match="masked_telemetry_indices"):
+        learner.load_state_dict(corrupt)
+    torch.testing.assert_close(learner.state_dict()["model"], original["model"], rtol=0, atol=0)

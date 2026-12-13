@@ -23,6 +23,7 @@ from trackmaniarl.trackmania.imitation_learning._learner_metrics import (
     ClassificationBatch,
     LossConfiguration,
     classification_loss_terms,
+    steering_classes,
 )
 
 
@@ -165,3 +166,11 @@ def _assert_checkpoint_rejects_other_schema() -> None:
 def test_behavior_cloning_checkpoint_rejects_incompatible_identity() -> None:
     _assert_checkpoint_rejects_other_dataset()
     _assert_checkpoint_rejects_other_schema()
+
+
+def test_steering_accuracy_uses_all_selected_steering_bins() -> None:
+    device = torch.device("cpu")
+    full = steering_classes(tuple(range(78)), device)
+    torch.testing.assert_close(full, torch.arange(13).repeat_interleave(6))
+    compact = steering_classes((0, 3, 39, 72, 75), device)
+    assert compact.tolist() == [0, 0, 6, 12, 12]

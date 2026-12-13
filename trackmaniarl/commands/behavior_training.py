@@ -31,9 +31,11 @@ def _train_behavior_cloning(request: _BehaviorTrainingRequest) -> None:
     _run_behavior_training(runtime)
     if runtime.selection.checkpoint_state is None:
         raise RuntimeError("behavior cloning completed without a validation checkpoint")
-    if not runtime.checkpoints.best.exists():
-        _save_best(runtime, runtime.selection.checkpoint_state)
     runtime.run.learner.load_state_dict(runtime.selection.checkpoint_state)
+    # A resumed attempt can have a missing, corrupt or newer policy file.
+    # Its checkpoint selection remains authoritative until validation improves.
+    if runtime.best_step < runtime.start_step or not runtime.checkpoints.best.exists():
+        _save_best(runtime, runtime.selection.checkpoint_state)
     _print_training_result(runtime)
 
 

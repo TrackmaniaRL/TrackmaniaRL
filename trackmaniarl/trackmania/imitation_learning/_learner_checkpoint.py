@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import torch
 
+from trackmaniarl.models.bc_transfer import preserve_index_buffers
 from trackmaniarl.trackmania.imitation_learning.model_contract import BehaviorCloningModel
 
 
@@ -50,7 +51,7 @@ def restore_checkpoint(components: CheckpointComponents, state: Mapping[str, Any
 
 
 def _restore_components(components: CheckpointComponents, state: Mapping[str, Any]) -> None:
-    components.model.load_state_dict(state["model"])
+    components.model.load_state_dict(preserve_index_buffers(components.model, state["model"]))
     components.optimizer.load_state_dict(state["optimizer"])
     components.scheduler.load_state_dict(state["scheduler"])
     _restore_scaler(components, state)

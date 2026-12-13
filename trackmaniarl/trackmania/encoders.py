@@ -38,6 +38,8 @@ class LidarSensorConfig:
 class LidarSensorEncoder(nn.Module):
     """Vectorized encoder for independent lidar and telemetry frames."""
 
+    # This persistent index set belongs to the configured observation layout.
+    fixed_index_buffers = ("masked_telemetry_indices",)
     masked_telemetry_indices: torch.Tensor
 
     def __init__(self, config: LidarSensorConfig | Mapping[str, Any]) -> None:
@@ -140,7 +142,7 @@ class LidarSensorEncoder(nn.Module):
         if not 0 < self.base_telemetry_dim <= self.telemetry_dim:
             raise ValueError("base telemetry dimension must be inside the observation")
         if len(set(masked)) != len(masked) or any(
-            index < 0 or index >= self.telemetry_dim for index in masked
+            type(index) is not int or index < 0 or index >= self.telemetry_dim for index in masked
         ):
             raise ValueError("masked telemetry indices must be unique and valid")
 
