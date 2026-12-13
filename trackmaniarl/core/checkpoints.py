@@ -42,6 +42,16 @@ class CheckpointRetentionResult:
     removed: tuple[Path, ...]
 
 
+def checkpoint_paths(directory: str | Path) -> dict[str, Path | None]:
+    """Find the latest promoted and full snapshots in a single run's checkpoints directory."""
+    root = _validated_checkpoint_directory(Path(directory))
+    result = {}
+    for family, pattern in _CHECKPOINT_FAMILIES:
+        candidates = _family_candidates(root, pattern)
+        result[family] = candidates[-1][1] if candidates else None
+    return result
+
+
 def prune_checkpoint_family(
     saved_path: Path, checkpoint_dir: Path, keep: int
 ) -> CheckpointRetentionResult:

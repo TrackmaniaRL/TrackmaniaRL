@@ -22,6 +22,50 @@ combinations. Package versions, RunSpec versions and checkpoint schema versions
 are separate contracts.
 Exact resume additionally checks run and architecture fingerprints.
 
+## Inference and recovery
+
+`fit(spec_or_yaml, directory=..., resume=...)` runs synchronous training. Its
+`FitResult` adds `last_checkpoint`, `policy_path` and `training_run_id` to the
+training counters and evaluation. Use `initial_policy(spec)` for a fresh
+baseline. `evaluate(actor, environment_factory, trials=4, seed=1000000)`
+reports mean reward and trial count, with a default cap of 2,000 steps per
+episode. Use the benchmark commands for lap times, failures and race clocks.
+
+`checkpoint_paths(directory)` and `trackmaniarl checkpoints DIRECTORY` inspect
+one run's `checkpoints/` folder. A missing family gives `None` (JSON `null`).
+
+| Family | What to use it for |
+| --- | --- |
+| `local` or `distributed` | Resume the corresponding training runtime with full replay and optimizer state |
+| `best-eval` | Export the distributed policy that qualified under the reliability and timing gates |
+| `fastest-eval` | Export the distributed policy with the best valid single finish, even if reliability was low |
+
+The actor can evaluate an older version while training continues. Promotion
+keeps the exact evaluated parameters. A promoted policy cannot resume training.
+The automatic export from `fit` is the final local policy. Custom policies
+without state export and import yield `policy_path=None`.
+
+```python
+from trackmaniarl import checkpoint_paths, export_policy, load_policy
+
+paths = checkpoint_paths("artifacts/my-run/checkpoints")
+if paths["best-eval"] is not None:
+    bundle = export_policy("run.yaml", paths["best-eval"], "reliable.pt")
+    actor = load_policy(bundle, directory=".")
+    actor.reset()
+```
+
+The corresponding command is `trackmaniarl export-policy run.yaml CHECKPOINT reliable.pt`.
+Use the original training spec and assets. `load_policy` restores the feature
+pipeline and actor for prediction on CPU, including the model, action selection
+and normalization state where applicable. Keep the same package version,
+importable custom components and referenced geometry or other assets. Pass the
+original project root as `directory` when moving the bundle. Provide each
+raw observation to `actor.predict(observation)` in order. Reset once per episode
+and keep separate sessions for concurrent streams. The application owns the
+game, capture and application of actions. Only load trusted checkpoints,
+bundles and configurations. Component imports and deserialization can run code.
+
 ## Extension boundaries
 
 Implement the protocols documented in the SDK and place custom code in your own

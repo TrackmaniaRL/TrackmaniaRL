@@ -2,80 +2,94 @@
 
 [Documentation index](README.md) · [Public API](public-api.md) · [SDK reference](sdk.md)
 
-TrackmaniaRL can be imported by your application. A `RunSpec` describes the
-components; `resolve_run` constructs them and `Trainer` runs local training.
-The command line uses the same configuration format.
-
 ## Run without the game
 
-With Python 3.12, install the library in your environment:
+Use Python 3.12 and the 1.5.0 wheel. In a fresh environment with CPU PyTorch,
+install the wheel with `pip install ./trackmaniarl-1.5.0-py3-none-any.whl`.
+After publication, `pip install trackmaniarl==1.5.0` installs the same version.
 
-```bash
-pip install trackmaniarl
+A DQN learns to select the lit position among three cues. A correct action earns
+two points and a miss costs one. Each evaluation episode has 12 decisions, so
+the best possible score is 24. The baseline uses the same seed and untrained
+model. Evaluation uses four fresh episodes with a separate seed range.
+
+```python
+from trackmaniarl import cpu_dqn, evaluate, fit, initial_policy, load_policy
+from trackmaniarl.recipes.cpu import CueEnvironment
+
+spec = cpu_dqn()
+print(evaluate(initial_policy(spec), CueEnvironment()))
+trained = fit(spec, directory="first")
+print(trained.last_checkpoint, trained.policy_path)
+actor = load_policy(trained.policy_path)
+print(evaluate(actor, CueEnvironment()))
+actor.reset()
+print(actor.predict([0.0, 1.0, 0.0]))
 ```
 
-Download [game_free.py](../examples/game_free.py) into your project and run:
+With the default seed the [tested example](../examples/game_free.py) reaches
+24 after 192 transitions and 180 optimizer updates. Run it with
+`python game_free.py --output first` in a fresh directory. It also resumes from
+the first periodic checkpoint and checks that the final evaluation matches.
+The task tests the learning loop. It provides no evidence of driving ability.
 
-```bash
-python game_free.py --output artifacts/example
+Change the reward with `cpu_dqn(bonus=3.0)` and evaluate against
+`CueEnvironment(bonus=3.0)`. To replace just the encoder, save the following
+as `my_model.py` in an importable package or module.
+
+```python
+from torch import nn
+
+class SmallEncoder(nn.Module):
+    output_dim = 7
+
+    def __init__(self):
+        super().__init__()
+        self.net = nn.Sequential(nn.Linear(3, self.output_dim), nn.Tanh())
+
+    def forward(self, cues):
+        return self.net(cues)
 ```
 
-This collects 32 transitions across four eight-step episodes, samples replay,
-updates a synthetic learner and writes checkpoints and event logs below
-`artifacts/example/python-example/`. It needs no game, GPU, map or online service.
-`SmokeLearner` counts updates; it does not optimize a neural network or learn to drive.
-Use a fresh output directory for an independent repeat.
-
-The example implements `ToyEnvironmentFactory.create(seed=...)`, an environment
-with `reset` and `step`, and a reward for matching a target action. Replace the
-reward expression in `step` to experiment with your own objective. The same
-factory contract can construct a real environment.
+Use `from my_model import SmallEncoder` and
+`fit(cpu_dqn(encoder=SmallEncoder), directory="second")`. Keep this module
+installed wherever you load the policy. Local classes and lambdas cannot be
+resolved by a new process.
 
 ## Train from a configuration
 
-Install [uv](https://docs.astral.sh/uv/) if you do not have it, then create a
-starter project in a directory outside the library checkout. The generated project
-selects CUDA PyTorch wheels on Windows and Linux. For a CPU-only project generated
-from the released CLI, after `init` and before `uv sync`, change
-`index = "pytorch-cuda"` to `index = "pytorch-cpu"` in the generated
-`pyproject.toml` under `[tool.uv.sources]`. A project generated from a local
-checkout can also inherit the checkout's Torch source and constraints, so that
-change alone may not resolve the build. Consult the
-[PyTorch installation guide](https://pytorch.org/get-started/locally/) for other
-builds.
+The [uv](https://docs.astral.sh/uv/) starter packages a custom encoder,
+CPU PyTorch and a complete `run.yaml`. After publication run
 
 ```bash
-trackmaniarl init my-agent --template starter
+trackmaniarl init my-agent --template starter --device cpu
 cd my-agent
 uv sync
 ```
 
-Save the following as `train.py` in that project, then run `uv run python train.py`:
+For a draft wheel, add `--find-links /absolute/path/to/dist` to `uv sync`.
+Save this as `train.py` in the generated project and run `uv run python train.py`.
 
 ```python
-from pathlib import Path
+from trackmaniarl import fit, load_policy
 
-from trackmaniarl import RunSpec, Trainer, resolve_run
-
-config = Path("run.yaml").resolve()
-spec = RunSpec.from_yaml(config)
-run = resolve_run(spec, base_dir=config.parent)
-try:
-    result = Trainer(run).train()
-    print(result)
-finally:
-    run.logger.close()
+result = fit("run.yaml")
+print(result.last_checkpoint)
+print(load_policy(result.policy_path).predict([1.0, 0.0, 0.0]))
 ```
 
-Resolving paths against the configuration directory makes the run independent of
-the process's working directory. Your custom component package must be installed
-in the active environment. Close the logger even when training raises an error.
+`fit` resolves relative assets against the YAML directory and closes the logger.
+For Python specs set `directory=` explicitly when assets live elsewhere.
+The [command-line wrapper](../examples/train.py) accepts `--resume path/to/checkpoint.pt`.
+To continue from an earlier save with the same total budget, use
+`fit("run.yaml", resume=result.checkpoints[0])`. Restoring a completed run does
+not add another budget. Keep the same training configuration and assets.
 
-The [complete command-line wrapper](../examples/train.py) also accepts
-`--resume path/to/checkpoint.pt`. Resume requires a full training checkpoint and
-compatible configuration; a policy-only export is not a training checkpoint.
-`Trainer` is the local runtime; use the [distributed workflow](architecture.md)
-for separate actor and learner processes.
+For more control use `run = resolve_run(spec, base_dir=directory)` and
+`Trainer(run).train()` with `run.logger.close()` in a `finally` block.
+Use the [distributed workflow](distributed-setup.md) for separate actors and
+learners. See [policy export](public-api.md#inference-and-recovery) for
+evaluated snapshots, inference files and resumable training state.
 
 For local training, Ctrl+C during collection or a learner update does not save
 the partially completed cycle. Resume from a previously completed checkpoint;

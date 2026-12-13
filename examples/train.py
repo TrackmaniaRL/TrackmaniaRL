@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from trackmaniarl import RunSpec, Trainer, resolve_run
+from trackmaniarl import fit
 
 
 def main() -> None:
@@ -13,13 +13,7 @@ def main() -> None:
     parser.add_argument("config", type=Path)
     parser.add_argument("--resume", type=Path, help="Full training checkpoint")
     args = parser.parse_args()
-    config = args.config.resolve()
-    run = resolve_run(RunSpec.from_yaml(config), base_dir=config.parent)
-    try:
-        result = Trainer(run, resume_checkpoint=args.resume).train()
-        print(result)
-    finally:
-        run.logger.close()
+    print(fit(args.config, resume=args.resume))
 
 
 if __name__ == "__main__":
