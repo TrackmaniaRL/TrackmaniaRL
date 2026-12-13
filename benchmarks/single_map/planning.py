@@ -164,12 +164,24 @@ def plan_runs(manifest_path: Path, protocol_path: Path, output: Path) -> dict[st
                     raise ValueError(f"duplicate planned run ID: {run_id}")
                 seen.add(run_id.casefold())
                 config["run_id"], config["seed"] = run_id, seed
+                # Explicit component seeds override RunSpec.seed at construction.
+                for name in ("learner", "sampler"):
+                    options = config["components"][name]["kwargs"]
+                    if "seed" in options:
+                        options["seed"] = seed
                 config_path = (output / f"{run_id}.yaml").resolve()
                 configs[config_path] = RunSpec.model_validate(config).to_yaml()
                 payload["runs"].append(
                     {
                         "run_id": run_id,
                         "map_uid": entry.uid,
+                        "map_id": entry.id,
+                        "map_asset_sha256": entry.reward_sha256,
+                        "split": entry.split,
+                        "condition": variant.id,
+                        "timeout_s": protocol.timeout_s,
+                        "expected_trials": protocol.evaluation_trials_per_checkpoint,
+                        "training_transitions": protocol.steps_per_training_run,
                         "training_seed": seed,
                         "config": str(config_path),
                         "command": [

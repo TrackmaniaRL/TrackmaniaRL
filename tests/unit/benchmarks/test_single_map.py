@@ -229,6 +229,9 @@ def _template(root: Path) -> dict[str, Any]:
 
 def test_planner_rebinds_map_budget_and_uid_without_running_game(tmp_path: Path) -> None:
     template = _template(tmp_path)
+    for name in ("learner", "sampler"):
+        template["components"][name]["kwargs"]["seed"] = 0
+    _json(tmp_path / "template.json", template)
     output = tmp_path / "planned"
     manifest, protocol = _manifest(tmp_path), _protocol(tmp_path)
     plan = plan_runs(manifest, protocol, output)
@@ -245,7 +248,7 @@ def test_planner_rebinds_map_budget_and_uid_without_running_game(tmp_path: Path)
     assert env["reward_points_path"] == str(item.reward_points_path)
     assert env["expected_map_uid"] == item.expected_map_uid == "actual-uid"
     assert env["maximum_race_time_s"] == 40
-    assert spec.seed == 101
+    assert spec.seed == spec.training_seed == spec.components.sampler.kwargs["seed"] == 101
     assert spec.training.total_transitions == 10_000
     assert spec.evaluation.trials_per_map == 2
     assert spec.evaluation.name == item.id == "map-a"
@@ -412,3 +415,45 @@ def test_training_identity_is_independent_of_evaluation_seed(tmp_path: Path) -> 
     registry["evidence"] = "exploratory"
     _json(path, registry)
     assert aggregate_registry(path)["groups"][0]["independent_training_seeds"] is None
+
+
+def test_plan_binds_all_variants_assets_and_budgets(tmp_path: Path) -> None:
+    path = _confirmatory_registry(tmp_path)
+    registry = json.loads(path.read_text())
+    plan = tmp_path / "planned/plan.json"
+    registry["plan"] = {"path": "planned/plan.json", "sha256": sha256(plan)}
+    row = registry["runs"][0]
+    row.update(condition="test", scenario="per-map", planned_run_id=row["run_id"])
+    registry["checkpoint_rule"] = "final"
+    assert aggregate_registry(_json(path, registry))["plan_matched"]
+    row["condition"] = "other"
+    with pytest.raises(ValueError, match="condition or budget"):
+        aggregate_registry(_json(path, registry))
+    registry["checkpoint_rule"] = "fastest"
+    with pytest.raises(ValueError, match="checkpoint rule"):
+        aggregate_registry(_json(path, registry))
+
+
+def test_different_checkpoints_of_one_training_run_cannot_form_a_seed_interval(
+    tmp_path: Path,
+) -> None:
+    path = _confirmatory_registry(tmp_path)
+    registry = json.loads(path.read_text())
+    other = tmp_path / "other"
+    other.mkdir()
+    second = _confirmatory_registry(other, seed=202)
+    identity = registry["runs"][0]["training_run_id"]
+    payload = json.loads((other / "evaluation.json").read_text())
+    payload["training"].update(training_run_id=identity, updates=5)
+    _update_evaluation(second, payload)
+    row = json.loads(second.read_text())["runs"][0]
+    row["training_run_id"] = identity
+    for name in ("evaluation", "checkpoint", "config", "attempts", "map_asset"):
+        row[name]["path"] = str(other / row[name]["path"])
+    registry["runs"].append(row)
+    with pytest.raises(ValueError, match="one training run"):
+        aggregate_registry(_json(path, registry))
+    registry["evidence"] = "exploratory"
+    group = aggregate_registry(_json(path, registry))["groups"][0]
+    assert group["independent_training_seeds"] is None
+    assert group["normalized_cost_seed_bootstrap95"] is None

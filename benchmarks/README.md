@@ -53,11 +53,27 @@ records hashes of the checkpoint, manifest and attempt log. Register
 | `attempts` | `manifest-attempts.jsonl` with one record |
 | `source_snapshot` | Source snapshot manifest with its archive |
 
-These checks can detect mismatched files. They cannot establish that two
-training runs were independent. Use exploratory reports for older results
-with missing evidence.
+Register `training_run_id` and `training_seed` from the `training` object
+in `evaluation.json`. The evaluator reads them from the trusted checkpoint
+along with the update count, transition count, run fingerprint and evaluated
+policy version when applicable. `run_id` identifies the evaluation attempt.
+Changing an evaluation seed cannot create a new training run. Resumes keep
+their training identity. Older files without this evidence are exploratory.
 
-Both modes reject cancelled suites, missing trials and results that mix maps.
-Failed attempts count toward the finish rate. The report shows variation
-across training seeds separately from the finish rate for each checkpoint.
-Install Matplotlib to use `--plot`.
+Use one preselected checkpoint per seed in each comparison group. Match the
+map asset, timeout and trial budget. To check a planned study, provide a
+registry `plan` containing the path and SHA-256 of `plan.json`, copy its
+`checkpoint_rule` and include `planned_run_id` on every row. Use the planned
+variant ID as `condition`. Aggregation checks the complete roster, scenarios,
+splits, seeds, assets and evaluation budgets. Check that the selected weights
+follow the declared rule separately. A matched registry cannot prove when
+the plan was made or how training was conducted.
+
+Both modes reject cancelled suites, missing trials and mixed maps. Failures
+stay in the denominator. The Wilson interval describes attempts on one
+checkpoint. Only a confirmatory group with distinct training IDs and seeds
+can report an independent seed count. Its bootstrap interval requires at
+least two runs. Exploratory groups suppress both fields. Record the median
+and 90th percentile of peak progress separately from final progress while
+finishes remain rare. Time-based gates require the race clock. Elapsed host
+times are diagnostic. Install Matplotlib to use `--plot`.

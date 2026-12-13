@@ -178,17 +178,36 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
     _check_map_identities(registry.runs)
     if registry.plan is not None:
         plan = json.loads(registry.plan.verify(path.parent).read_text("utf-8"))
-        expected = sorted((r["run_id"], r["map_uid"], r["training_seed"]) for r in plan["runs"])
-        observed = sorted(
-            (r.planned_run_id or "", r.map_uid, r.training_seed) for r in registry.runs
-        )
+        expected = {item["run_id"]: item for item in plan["runs"]}
         if (
             plan["status"] != "prepared"
             or not registry.checkpoint_rule
             or registry.checkpoint_rule != plan["checkpoint_rule"]
-            or observed != expected
+            or len(expected) != len(plan["runs"])
+            or len(expected) != len(registry.runs)
+            or set(expected) != {run.planned_run_id for run in registry.runs}
         ):
             raise ValueError("study differs from planned runs or declared checkpoint rule")
+        for run in registry.runs:
+            entry = expected[run.planned_run_id or ""]
+            if (
+                run.scenario != plan["scenario"]
+                or run.map_asset is None
+                or run.map_asset.sha256 != entry.get("map_asset_sha256")
+                or any(
+                    getattr(run, key) != entry.get(key)
+                    for key in (
+                        "map_id",
+                        "map_uid",
+                        "split",
+                        "condition",
+                        "training_seed",
+                        "expected_trials",
+                        "timeout_s",
+                    )
+                )
+            ):
+                raise ValueError("registered evaluation differs from planned condition or budget")
     rows: list[dict[str, Any]] = []
     trial_records: list[dict[str, Any]] = []
     seen: set[str] = set()

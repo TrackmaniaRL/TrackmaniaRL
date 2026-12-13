@@ -132,6 +132,9 @@ def _environment_snapshot(run: ResolvedRun) -> dict[str, Any]:
             },
         },
         "torch_execution": dict(execution()) if callable(execution) else None,
+        "training_seed": run.spec.training_seed,
+        "run_seed": run.spec.seed,
+        "sampler_seed": run.spec.components.sampler.kwargs.get("seed", run.spec.seed),
     }
 
 
