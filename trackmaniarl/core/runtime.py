@@ -5,7 +5,8 @@ from __future__ import annotations
 import importlib
 import inspect
 import random
-from contextlib import ExitStack
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -272,11 +273,17 @@ class _RunResolver:
         return None if component is None else _instantiate(component)
 
     def _instantiate_learner(self) -> Any:
+        component = self.spec.components.learner
+        metadata = getattr(self.pipeline, "warm_start_metadata", None)
+        initializing = component.kwargs.get("model_initialization_checkpoint") is not None
         return _instantiate(
-            self.spec.components.learner,
+            component,
             seed=self.spec.training_seed,
             model_factory=self.model_factory,
             base_dir=self.project_dir,
+            warm_start_metadata=metadata(self.spec)
+            if initializing and callable(metadata)
+            else None,
         )
 
     def _instantiate_logger(self) -> Any:
@@ -355,6 +362,33 @@ class _RunResolver:
             evaluator=self.evaluator,
             base_dir=self.project_dir,
         )
+
+
+@contextmanager
+def isolated_runtime() -> Iterator[None]:
+    """Keep disposable validation and inference setup out of the training RNG stream."""
+    import numpy as np
+    import torch
+
+    python_rng, numpy_rng = random.getstate(), np.random.get_state()
+    deterministic = torch.are_deterministic_algorithms_enabled()
+    warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
+    threads = torch.get_num_threads()
+    cuda_active = torch.cuda.is_initialized()  # type: ignore[no-untyped-call]
+    devices: list[int] | None = None if cuda_active else []
+    cudnn = torch.backends.cudnn
+    flags = cudnn.deterministic, cudnn.benchmark
+    try:
+        with torch.random.fork_rng(devices=devices):
+            yield
+    finally:
+        random.setstate(python_rng)
+        np.random.set_state(numpy_rng)
+        torch.use_deterministic_algorithms(deterministic, warn_only=warn_only)
+        if (cudnn.deterministic, cudnn.benchmark) != flags:
+            cudnn.deterministic, cudnn.benchmark = flags
+        if torch.get_num_threads() != threads:
+            torch.set_num_threads(threads)
 
 
 def prepare_run(run: ResolvedRun) -> None:

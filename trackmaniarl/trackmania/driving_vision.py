@@ -13,6 +13,7 @@ from torch.nn import functional as F
 
 from trackmaniarl.builtins.features import GymnasiumObservationCollator
 from trackmaniarl.core.data import Transition
+from trackmaniarl.core.spec import RunSpec
 
 VEHICLE_FEATURE_DIM = 23
 
@@ -58,6 +59,11 @@ class DrivingVisionFeaturePipeline:
     def set_evaluation_map(self, map_spec: Any) -> None:
         del map_spec
         self.reset_episode()
+
+    def warm_start_metadata(self, spec: RunSpec) -> dict[str, Any]:
+        from trackmaniarl.trackmania.imitation_learning.camera.config import camera_identity
+
+        return {"camera_identity": camera_identity(spec)}
 
     def transform_observation(self, observation: Any) -> dict[str, torch.Tensor]:
         required = {"telemetry", "images"}

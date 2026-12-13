@@ -111,6 +111,7 @@ def export_iqn_checkpoint(
                 codec.save(
                     {
                         "learner": learner.state_dict(),
+                        "required_warm_start_metadata": ("camera_identity",),
                         "camera_identity": identity,
                         "label_estimator": checkpoint.get("label_estimator"),
                         "dataset_fingerprint": source.get("dataset_fingerprint"),

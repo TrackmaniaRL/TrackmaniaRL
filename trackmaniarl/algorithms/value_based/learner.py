@@ -31,6 +31,8 @@ class DiscreteValueLearner(TorchLearnerBase):
     def __init__(
         self,
         model: CompositeValueModel | None = None,
+        *,
+        warm_start_metadata: Mapping[str, Any] | None = None,
         **options: Unpack[DiscreteValueOptions],
     ) -> None:
         config = DiscreteValueConfig(**options)
@@ -41,6 +43,7 @@ class DiscreteValueLearner(TorchLearnerBase):
         self._configure_training(config)
         self._configure_policy(config)
         self._configure_components(config)
+        self.warm_start_metadata = warm_start_metadata
         self._configure_warm_start(config)
         self._offline_warm_start_requires_grad: (
             tuple[tuple[torch.nn.Parameter, bool], ...] | None

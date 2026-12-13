@@ -113,14 +113,22 @@ def _record_episode(client: OpenPlanetClient, source: Any, interval_ms: float) -
             raise TimeoutError("restart the map within ten minutes")
         frame = client.read().values
     print("Recording active; drive to the finish.", flush=True)
+    start_clock = monotonic()
+    start_race_ms = float(frame[3])
     images, telemetry, actions, timestamps = [], [], [], []
     packets, coverage, offsets = [], [], [0]
     while monotonic() < deadline:
         state = frame.copy()
         started = float(state[3])
         rgb = _resize_rgb(source.capture())
-        # Drain the live stream after capture. This does not measure renderer latency.
-        frame = client.read().values
+        # Reject a growing capture backlog. This checks elapsed host time against
+        # the race clock, without assuming that we can timestamp rendered pixels.
+        elapsed_ms = (monotonic() - start_clock) * 1000
+        if elapsed_ms >= started - start_race_ms + interval_ms:
+            raise ValueError("capture fell behind the race clock; reduce capture size")
+        # read() drains the socket, losing any controls queued during capture.
+        # Keep every packet inside the label window, including short reversals.
+        frame = client.read_next().values
         controls = [state[[3, 31, 32, 30]]]
         while float(frame[3]) < started + interval_ms and not bool(frame[2]):
             if monotonic() >= deadline:

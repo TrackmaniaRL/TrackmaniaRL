@@ -132,8 +132,17 @@ def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> No
         assert schedule.epsilon_start == 0.15
         assert schedule.epsilon_decay_updates is None
         assert schedule.epsilon_decay_transitions == 200_000
+        before = model.head.advantage.weight.detach().clone()
+        with pytest.raises(ValueError, match="requires metadata for camera_identity"):
+            warm_start_composite_model(model, exported, WarmStartOptions())
+        torch.testing.assert_close(model.head.advantage.weight, before)
         report = warm_start_composite_model(
-            model, exported, WarmStartOptions(submodules=("encoder", "temporal", "head"))
+            model,
+            exported,
+            WarmStartOptions(
+                submodules=("encoder", "temporal", "head"),
+                metadata=target.feature_pipeline.warm_start_metadata(target.spec),
+            ),
         )
         assert not report.missing
         features = torch.randn(16, 256)

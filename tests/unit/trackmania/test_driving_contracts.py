@@ -91,6 +91,53 @@ def test_recording_keeps_decision_packet_separate_from_action_labels() -> None:
         validate_lap(times, 63, 50)
 
 
+class _QueuedControls:
+    """The +5 ms steering change and its reversal queue while capturing RGB."""
+
+    def __init__(self) -> None:
+        self.tick = 0
+
+    def read(self) -> TelemetryFrame:
+        if self.tick % 4 == 1:
+            self.read_next()  # A latest-only read would drop the first change.
+        return self.read_next()
+
+    def read_next(self) -> TelemetryFrame:
+        decision, packet = divmod(self.tick, 4)
+        self.tick += 1
+        state = np.zeros(33, dtype=np.float32)
+        state[2] = decision == 64 and packet == 1
+        state[3] = 10 + decision * 50 + (0, 5, 25, 35)[packet]
+        state[30:33] = [1 if packet == 1 else -1, 1, 0]
+        return TelemetryFrame(state)
+
+
+def test_recording_integrates_packets_queued_during_image_capture() -> None:
+    data = _record_episode(_QueuedControls(), _Frames(), 50)
+    np.testing.assert_array_equal(data["control_packets"][:4, 0], [10, 15, 35, 45])
+    # 30 ms left and 20 ms right give -0.2 steer (closest action 33).
+    np.testing.assert_array_equal(data["actions"], np.full(64, 33))
+    np.testing.assert_array_equal(data["coverage"], np.ones(64))
+
+
+def test_recording_rejects_a_backlog_even_with_good_packet_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from trackmaniarl.trackmania.imitation_learning.camera import recording
+
+    clock = 0.0
+    monkeypatch.setattr(recording, "monotonic", lambda: clock)
+
+    class SlowFrames(_Frames):
+        def capture(self) -> np.ndarray:
+            nonlocal clock
+            clock += 0.06
+            return super().capture()
+
+    with pytest.raises(ValueError, match="fell behind"):
+        _record_episode(_QueuedControls(), SlowFrames(), 50)
+
+
 def test_issued_command_is_causal_independent_of_lagged_telemetry_and_resets() -> None:
     environment = VisionEnvironment(
         _Environment(), _Frames(), include_telemetry=True, include_command_history=True

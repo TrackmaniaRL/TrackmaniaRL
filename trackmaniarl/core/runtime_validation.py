@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-import random
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-import numpy as np
-import torch
-
 from trackmaniarl.core.contracts import OfflineSupervisedLearner, PolicyMode
 from trackmaniarl.core.data import BatchRequest, Transition
-from trackmaniarl.core.runtime import ResolvedRun, prepare_run, record_run_attempt, resolve_run
+from trackmaniarl.core.runtime import (
+    ResolvedRun,
+    isolated_runtime,
+    prepare_run,
+    record_run_attempt,
+    resolve_run,
+)
 from trackmaniarl.core.spec import ComponentSpec, RunSpec
 
 
@@ -32,20 +34,11 @@ def validate_run(spec: RunSpec, *, base_dir: str | Path = ".") -> dict[str, floa
             "additional_loggers": (),
         },
     )
-    python_rng, numpy_rng = random.getstate(), np.random.get_state()
-    cuda_active = torch.cuda.is_initialized()  # type: ignore[no-untyped-call]
-    devices: list[int] | None = None if cuda_active else []
-    try:
-        with TemporaryDirectory() as directory, torch.random.fork_rng(devices=devices):
-            probe = spec.model_copy(
-                update={"components": components, "artifacts_dir": Path(directory)}
-            )
-            run = resolve_run(probe, base_dir=base_dir)
-            with closing(run.logger):
-                return _validate_disposable_run(run)
-    finally:
-        random.setstate(python_rng)
-        np.random.set_state(numpy_rng)
+    with TemporaryDirectory() as directory, isolated_runtime():
+        probe = spec.model_copy(update={"components": components, "artifacts_dir": Path(directory)})
+        run = resolve_run(probe, base_dir=base_dir)
+        with closing(run.logger):
+            return _validate_disposable_run(run)
 
 
 def _validate_disposable_run(run: ResolvedRun) -> dict[str, float]:

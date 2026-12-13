@@ -33,6 +33,7 @@ class WarmStartReport:
 class WarmStartOptions:
     submodules: tuple[str, ...] = ("encoder", "temporal", "head", "strategy")
     required_tensors: tuple[str, ...] = ()
+    metadata: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +56,15 @@ def warm_start_composite_model(
     options: WarmStartOptions,
 ) -> WarmStartReport:
     _validate_options(options, checkpoint)
-    source = _source_state(TorchCheckpointCodec().load(checkpoint))
+    payload = TorchCheckpointCodec().load(checkpoint)
+    # A converted policy can depend on non-tensor contracts such as its input
+    # preprocessing and action table. Check them before applying any weights.
+    for key in payload.get("required_warm_start_metadata", ()):
+        if options.metadata is None or key not in options.metadata or key not in payload:
+            raise ValueError(f"warm-start requires metadata for {key}")
+        if payload[key] != options.metadata[key]:
+            raise ValueError(f"warm-start {key} differs from the active run")
+    source = _source_state(payload)
     target = {name: value.detach().clone() for name, value in model.state_dict().items()}
     matches = _apply_tensors(target, source, options)
     if not matches.matched:

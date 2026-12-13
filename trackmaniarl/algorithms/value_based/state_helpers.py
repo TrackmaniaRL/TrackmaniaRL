@@ -227,6 +227,7 @@ def _warm_start_options(learner: DiscreteValueLearner) -> WarmStartOptions:
     return WarmStartOptions(
         submodules=learner.warm_start_submodules,
         required_tensors=learner.warm_start_required_tensors,
+        metadata=learner.warm_start_metadata,
     )
 
 

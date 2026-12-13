@@ -131,7 +131,7 @@ class TorchLearnerBase:
         self.resolved_execution = resolve_torch_execution(self.execution)
         self.device = self.resolved_execution.torch_device
         torch.use_deterministic_algorithms(self.execution.deterministic)
-        if torch.cuda.is_available():
+        if self.device.type == "cuda":
             torch.backends.cudnn.deterministic = self.execution.deterministic
             torch.backends.cudnn.benchmark = not self.execution.deterministic
 
@@ -142,9 +142,11 @@ class TorchLearnerBase:
         self.seed = seed
         random.seed(seed)
         np.random.seed(seed)
-        torch.manual_seed(seed)
-        if torch.cuda.is_available():
-            torch.cuda.manual_seed_all(seed)
+        if self.device.type == "cpu":
+            # torch.manual_seed also seeds every accelerator in this process.
+            torch.set_rng_state(torch.Generator(device="cpu").manual_seed(seed).get_state())
+        else:
+            torch.manual_seed(seed)
 
     def _build_model(self, context: Mapping[str, Any]) -> None:
         if self.model is None:
@@ -299,7 +301,7 @@ class TorchLearnerBase:
             "numpy": np.random.get_state(),
             "torch": torch.get_rng_state(),
         }
-        if torch.cuda.is_available():
+        if self.device.type == "cuda":
             state["cuda"] = torch.cuda.get_rng_state_all()
         return state
 
@@ -315,8 +317,7 @@ class TorchLearnerBase:
             raise ValueError("checkpoint is missing gradient scaler state")
         self.scaler.load_state_dict(dict(state))
 
-    @staticmethod
-    def _restore_rng(state: object) -> None:
+    def _restore_rng(self, state: object) -> None:
         if not isinstance(state, Mapping):
             raise ValueError("checkpoint is missing RNG state")
         required = {"python", "numpy", "torch"}
@@ -326,7 +327,7 @@ class TorchLearnerBase:
         random.setstate(state["python"])
         np.random.set_state(state["numpy"])
         torch.set_rng_state(state["torch"])
-        if torch.cuda.is_available() and "cuda" in state:
+        if self.device.type == "cuda" and "cuda" in state:
             torch.cuda.set_rng_state_all(state["cuda"])
 
 

@@ -101,6 +101,8 @@ def resolve_torch_execution(config: TorchExecutionConfig) -> ResolvedTorchExecut
 
 
 def _resolve_device(requested: RequestedDevice) -> tuple[ResolvedBackend, torch.device]:
+    if requested == "cpu":
+        return "cpu", torch.device("cpu")
     available = _available_backends()
     if requested != "auto":
         return _required_device(requested, available)
