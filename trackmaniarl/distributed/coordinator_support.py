@@ -98,7 +98,10 @@ class _MetricAccumulator:
     def flush(self) -> dict[str, float]:
         if not self.values and not self.maximums:
             return {}
-        output = {key: value / self.counts[key] for key, value in self.values.items()}
+        output = {
+            key: value if key in {"actor_updates", "critic_updates"} else value / self.counts[key]
+            for key, value in self.values.items()
+        }
         output.update(self.maximums)
         terminal_mae = "critic/terminal_td_mae"
         if terminal_mae in output:

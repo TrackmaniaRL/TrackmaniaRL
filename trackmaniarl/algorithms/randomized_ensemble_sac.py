@@ -35,7 +35,7 @@ class _REDQCriticStep:
 
 
 class RandomizedEnsembleSAC(TorchLearnerBase):
-    """REDQ-SAC with a random target subset and an explicit policy-update interval."""
+    """Research REDQ-SAC with random target subsets and delayed policy updates."""
 
     accepted_model_contracts = frozenset({ModelContract.ENSEMBLE_ACTOR_CRITIC})
     supports_sequence_training = False
@@ -79,6 +79,15 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
             self.model.critics.parameters(), lr=self.learning_rate
         )
         self._target_rng = torch.Generator().manual_seed(self.seed)
+        # A gradient scaler may skip an optimizer step. Count completed steps
+        # independently of the learner clock that schedules policy updates.
+        self._steps = {"actor_updates": 0, "critic_updates": 0}
+        self.actor_optimizer.register_step_post_hook(self._record_step)
+        self.critic_optimizer.register_step_post_hook(self._record_step)
+
+    def _record_step(self, optimizer: torch.optim.Optimizer, *args: Any) -> None:
+        key = "actor_updates" if optimizer is self.actor_optimizer else "critic_updates"
+        self._steps[key] += 1
 
     def update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
         with self.autocast():
@@ -87,12 +96,17 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
     def _update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
         assert self.model is not None
         prepared = continuous_batch(self._batch(batch))
+        before = self._steps.copy()
         critic = self._critic_step(prepared)
         self._optimize(critic.loss, self.critic_optimizer)
         self.update_count += 1
         actor_loss = self._actor_step(prepared)
         polyak_update(self.model, self.target_model, self.target_tau)
-        metrics = {"loss/actor": float(actor_loss.item()), "loss/critic": float(critic.loss.item())}
+        metrics = {key: float(value - before[key]) for key, value in self._steps.items()}
+        metrics["loss/critic"] = float(critic.loss.item())
+        if actor_loss is not None and metrics["actor_updates"]:
+            metrics["loss/actor"] = float(actor_loss.item())
+            metrics["loss/actor_per_update"] = metrics["loss/actor"]
         priorities = critic.td_errors.cpu().tolist()
         return metrics, PriorityUpdate(prepared.source.transition_ids, priorities)
 
@@ -142,10 +156,9 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
         )
         return _REDQCriticStep(loss, td_errors)
 
-    def _actor_step(self, batch: SACBatch) -> torch.Tensor:
-        actor_loss = torch.zeros((), device=self.device)
+    def _actor_step(self, batch: SACBatch) -> torch.Tensor | None:
         if self.update_count % self.policy_update_interval != 0:
-            return actor_loss
+            return None
         with frozen_modules(self.model.critics):
             policy_actions, log_probabilities = self.model.actor(batch.observations)
             batch_size = batch.rewards.shape[0]
