@@ -5,8 +5,8 @@ import pytest
 import torch
 
 from trackmaniarl.models.encoders.driving_vision import DrivingVisionEncoder
-from trackmaniarl.trackmania.driving_recording import _resize_rgb
 from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
+from trackmaniarl.trackmania.imitation_learning.camera.recording import _resize_rgb
 
 
 @pytest.mark.parametrize("grayscale", [True, False])

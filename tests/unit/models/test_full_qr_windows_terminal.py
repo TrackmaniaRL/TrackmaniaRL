@@ -8,7 +8,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from experiments.full_qr.windows_terminal import WindowsModuleContext, WindowsTerminalReader
+from benchmarks.full_qr.windows_terminal import WindowsModuleContext, WindowsTerminalReader
 
 
 class SyntheticTerminalReader(WindowsTerminalReader):

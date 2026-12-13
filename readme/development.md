@@ -53,7 +53,10 @@ trackmaniarl/              published library
   distributed/             actor/learner protocol and durability
   trackmania/              game-only adapter
   observability/           manifests, events and artifacts
-  experiments/             evaluation/study orchestration
+  evaluation/              episode metrics and benchmark artifact validation
+  policies/                reusable action filters
+  experiments/             study orchestration and training profiles
+benchmarks/                checkout-only reproductions and reports
   project/                 `trackmaniarl init` templates
 tests/                     deterministic unit and integration tests
 readme/                    user and developer guides

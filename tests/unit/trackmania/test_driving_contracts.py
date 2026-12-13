@@ -16,13 +16,13 @@ from trackmaniarl.models.encoders.driving_stack import DrivingStackEncoder
 from trackmaniarl.models.heads import ScalarQHead, ScalarQMode
 from trackmaniarl.models.strategies import ScalarValueStrategy
 from trackmaniarl.models.temporal import IdentityTemporalCore
-from trackmaniarl.trackmania.driving_recording import _record_episode
-from trackmaniarl.trackmania.driving_replay import (
-    DrivingReplayContext,
-    driving_demonstration_transitions,
-)
 from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
 from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.imitation_learning.camera.recording import _record_episode
+from trackmaniarl.trackmania.imitation_learning.camera.replay import (
+    DrivingReplayContext,
+    load_demonstration_transitions,
+)
 from trackmaniarl.trackmania.telemetry import TelemetryFrame
 from trackmaniarl.trackmania.vision_environment import VisionEnvironment
 
@@ -124,7 +124,7 @@ def test_human_demo_import_cannot_invent_issued_commands() -> None:
         DrivingVisionFeaturePipeline({"control_history": "issued"}),
     )
     with pytest.raises(ValueError, match="measured controls, not issued commands"):
-        driving_demonstration_transitions(Path("unused.npz"), context)
+        load_demonstration_transitions(Path("unused.npz"), context)
 
 
 @pytest.mark.parametrize("burn_in", [-1, 8])

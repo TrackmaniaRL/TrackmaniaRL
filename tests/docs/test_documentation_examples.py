@@ -39,7 +39,7 @@ ALL_MARKDOWN_FILES = (
     ROOT / "SECURITY.md",
     *sorted((ROOT / "readme").rglob("*.md")),
     *sorted((ROOT / "docs").rglob("*.md")),
-    *sorted((ROOT / "experiments").rglob("*.md")),
+    *sorted((ROOT / "benchmarks").rglob("*.md")),
     *sorted((ROOT / "examples").rglob("*.md")),
     *sorted((ROOT / "trackmaniarl" / "project" / "openplanet").glob("*.md")),
 )

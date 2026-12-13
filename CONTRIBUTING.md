@@ -32,7 +32,10 @@ impact in the pull request.
 - Trackmania/OpenPlanet behavior only: `trackmaniarl.trackmania`;
 - actor/learner transport and durability: `trackmaniarl.distributed`;
 - logging/artifacts: `trackmaniarl.observability`;
-- experiment orchestration: `trackmaniarl.experiments`;
+- policy filters in `trackmaniarl.policies` and evaluation metrics in `trackmaniarl.evaluation`
+- reusable experiment orchestration in `trackmaniarl.experiments`
+- reproducible studies and map-specific settings in the repository's `benchmarks/`
+- local campaigns and outputs in the ignored root `experiments/` directory
 - application-specific behavior: a generated extension project.
 
 Keep the public CLI portable: `trackmaniarl init` and `trackmaniarl validate`

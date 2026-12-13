@@ -1,4 +1,4 @@
-from trackmaniarl.experiments.evaluation import EvaluationResult, aggregate_results
+from trackmaniarl.evaluation import EvaluationResult, aggregate_results
 from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator, _EpisodeState
 
 

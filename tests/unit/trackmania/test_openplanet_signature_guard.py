@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).parents[3] / "experiments/full_qr/openplanet"
+ROOT = Path(__file__).parents[3] / "benchmarks/full_qr/openplanet"
 
 
 @pytest.mark.parametrize(

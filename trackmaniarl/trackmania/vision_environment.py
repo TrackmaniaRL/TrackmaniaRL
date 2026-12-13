@@ -190,11 +190,11 @@ class VisionEnvironmentFactory:
         )
 
     def load_demonstration(self, path: str | Path, pipeline: FeaturePipeline) -> list[Transition]:
-        from trackmaniarl.trackmania.driving_replay import (
-            DrivingReplayContext,
-            driving_demonstration_transitions,
-        )
         from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
+        from trackmaniarl.trackmania.imitation_learning.camera.replay import (
+            DrivingReplayContext,
+            load_demonstration_transitions,
+        )
 
         if not isinstance(pipeline, DrivingVisionFeaturePipeline):
             raise ValueError("Telemetry-only demonstrations have no RGB frames for vision training")
@@ -204,7 +204,7 @@ class VisionEnvironmentFactory:
             raise ValueError("human demonstrations do not include issued commands")
         if self.window_capture is not None:
             raise ValueError("v1 fixed-crop demonstrations are incompatible with window_capture")
-        return driving_demonstration_transitions(
+        return load_demonstration_transitions(
             path, DrivingReplayContext(self.config, self.capture.model_dump(), pipeline)
         )
 

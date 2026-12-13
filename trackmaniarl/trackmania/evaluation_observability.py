@@ -9,7 +9,7 @@ from math import ceil, isfinite
 from numbers import Real
 from typing import Any
 
-from trackmaniarl.experiments.evaluation import EvaluationResult
+from trackmaniarl.evaluation import EvaluationResult
 
 
 @dataclass(slots=True)

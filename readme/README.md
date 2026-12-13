@@ -32,8 +32,10 @@ reference material and explanations; they may appear in more than one section.
   and historical profile; it requires caller-supplied assets and references.
 - [Vision](vision.md) and [vision BC](vision-bc.md): use camera observations or
   train with demonstrations.
-- [Experimental camera policies and offline studies](driving-workflows.md) cover
-  IQN initialization, reference filtering and single-map benchmark reports.
+- [Camera policies and evaluation](driving-workflows.md) cover IQN initialization,
+  nearest-neighbor action filtering and checking saved benchmark trials.
+- [Benchmark reproductions](../benchmarks/README.md) include map-specific settings,
+  run planning and report generation for use from a source checkout.
 - [Imitation learning](imitation-learning.md): record demonstrations and use BC,
   DAgger or recovery workflows.
 - [Performance](performance.md), [observability](observability.md) and

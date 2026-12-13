@@ -1,15 +1,15 @@
 """Optional policy-side components independent of game and map integrations."""
 
-from trackmaniarl.policies.reference_support import (
-    ReferenceActionSupport,
-    ReferenceSupportConfig,
-    ReferenceSupportDecision,
-    ReferenceSupportRequest,
+from trackmaniarl.policies.nearest_neighbor import (
+    ActionFilterDecision,
+    ActionFilterRequest,
+    NearestNeighborActionFilter,
+    NeighborFilterConfig,
 )
 
 __all__ = [
-    "ReferenceActionSupport",
-    "ReferenceSupportConfig",
-    "ReferenceSupportDecision",
-    "ReferenceSupportRequest",
+    "ActionFilterDecision",
+    "ActionFilterRequest",
+    "NearestNeighborActionFilter",
+    "NeighborFilterConfig",
 ]

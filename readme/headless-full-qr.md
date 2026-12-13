@@ -37,7 +37,7 @@ install the `distributed` extra from the same wheel, for example
 `python -m pip install '/path/to/trackmaniarl-1.5.0-py3-none-any.whl[distributed]'`.
 Choose a Torch installation appropriate for your host separately if the default does not match
 its CPU or CUDA setup. See the [Python quickstart](python-quickstart.md) for
-normal installation and [engineering tools](../experiments/full_qr/README.md)
+normal installation and [engineering tools](../benchmarks/full_qr/README.md)
 for the distinction between packaged components and repository-only diagnostics.
 
 The package does not include game assets, native binaries, private build receipts

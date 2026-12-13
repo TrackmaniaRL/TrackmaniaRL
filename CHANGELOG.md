@@ -6,12 +6,16 @@
   holds a mapped journal index after a writer exits.
 - Add experimental camera and vehicle-state inputs for GRU and four-frame IQN
   models, with demonstration replay and behavior cloning initialization.
-- Add an evaluation-only reference action filter. Stop holding an action as
+- Add an evaluation-only nearest-neighbor action filter. Stop holding an action as
   soon as the current policy mask excludes it.
 - Report collision signal coverage separately from terminal crashes in local
   benchmarks. Keyboard and recording controllers have no rumble measurements.
-- Add offline map checks, per-map planning and benchmark aggregation with
-  checkpoint, map and source provenance checks.
+- Expose episode metrics and single-map artifact verification under
+  `trackmaniarl.evaluation`. Existing evaluation imports still work.
+- Move the checkout commands for Sub-37 and Full QR from `experiments.*` to
+  `benchmarks.*` and video rendering to `tools.activation_film`. Use
+  `python -m benchmarks.single_map` for run planning and report generation.
+  The root `experiments/` directory is now ignored.
 
 ## 1.5.0
 

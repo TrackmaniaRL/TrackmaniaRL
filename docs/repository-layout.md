@@ -11,15 +11,20 @@ custom components in a separate project created with `trackmaniarl init`.
 | `tests/` | Automated checks |
 | `docs/` | Architecture, provenance and development notes |
 | `scripts/` | Maintenance and release tools |
-| `experiments/` | Historical research and reproducible demonstrations |
+| [`benchmarks/`](../benchmarks/README.md) | Reproductions, study protocols and report generation |
+| `tools/` | Repository utilities, including activation video production |
+| `experiments/` | Ignored local work and run outputs |
 
 Start with the [Python quickstart](../readme/python-quickstart.md) and
 [public API](../readme/public-api.md). The [documentation index](../readme/README.md)
 links to the game setup and extension guides.
 
 Local `assets/`, `demonstrations/`, `artifacts/` and campaign configurations are
-working data, not prerequisites for using the library. Existing experiment paths
-are preserved for reproducibility. New application code belongs in its own project.
+local working data. Use `trackmaniarl.evaluation` for episode metrics and artifact
+checks and `trackmaniarl.policies` for reusable action filters. Keep map-specific
+thresholds and study protocols alongside the benchmark that selected them.
+The installed `trackmaniarl.experiments` package retains its public training
+profiles and study orchestration APIs.
 
 ## Keeping the library focused
 

@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import torch
 
-from experiments.full_qr.windows_graph import (
+from benchmarks.full_qr.windows_graph import (
     WindowsComparisonGraphPipeline,
     WindowsGraphReader,
     WindowsObservationUnavailableError,

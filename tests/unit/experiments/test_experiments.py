@@ -18,6 +18,15 @@ from trackmaniarl.experiments.orchestration import (
 )
 
 
+def test_existing_evaluation_imports_share_the_public_metrics_api() -> None:
+    from trackmaniarl import evaluation
+    from trackmaniarl.experiments import evaluation as legacy
+
+    assert legacy.EvaluationResult is evaluation.EvaluationResult
+    assert legacy.aggregate_results is evaluation.aggregate_results
+    assert legacy.STANDARD_METRICS is evaluation.STANDARD_METRICS
+
+
 class FailingStrategy:
     def propose(self, study: StudySpec, history: list[Mapping[str, Any]]) -> Proposal:
         del study, history

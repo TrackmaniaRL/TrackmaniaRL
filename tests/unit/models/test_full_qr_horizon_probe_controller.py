@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from experiments.full_qr.horizon_probe_controller import HorizonProbeController
+from benchmarks.full_qr.horizon_probe_controller import HorizonProbeController
 from trackmaniarl.trackmania.native_headless.full_qr.native_features import NativeGraphFrame
 
 

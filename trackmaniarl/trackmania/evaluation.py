@@ -27,7 +27,7 @@ from trackmaniarl.core.environment_errors import (
 )
 from trackmaniarl.core.pytree import policy_observation_snapshot, tree_snapshot
 from trackmaniarl.core.spec import EvaluationMapSpec, EvaluationSuiteSpec
-from trackmaniarl.experiments.evaluation import EvaluationResult, aggregate_results
+from trackmaniarl.evaluation import EvaluationResult, aggregate_results
 from trackmaniarl.trackmania.diagnostics import (
     ProgressBinDiagnostics,
     ProgressDiagnosticRecord,

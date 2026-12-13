@@ -44,7 +44,7 @@ class DrivingFactory:
 
 
 def _config(tmp_path: Path) -> dict[str, Any]:
-    fixture = Path(__file__).resolve().parents[2] / "fixtures" / "driving-vision.yaml"
+    fixture = Path(__file__).resolve().parents[3] / "examples" / "camera-gru-iqn.yaml"
     config = yaml.safe_load(fixture.read_text(encoding="utf-8"))
     map_path = tmp_path / "campaign1.Map.Gbx"
     map_path.write_bytes(b"test map")

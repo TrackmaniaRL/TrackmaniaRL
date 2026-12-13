@@ -4,7 +4,7 @@ from struct import pack, pack_into
 
 import pytest
 
-from experiments.full_qr.telemetry_diagnostics import diagnose_vehicle
+from benchmarks.full_qr.telemetry_diagnostics import diagnose_vehicle
 
 
 def test_skidding_and_material_branches_preserve_raw_coefficients() -> None:

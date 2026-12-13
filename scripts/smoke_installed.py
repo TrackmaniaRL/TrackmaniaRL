@@ -31,12 +31,20 @@ def main() -> None:
     if installed.is_relative_to(checkout / "trackmaniarl"):
         raise RuntimeError("Smoke test requires an installed wheel, not the source checkout")
     assert trackmaniarl.__version__ == importlib.metadata.version("TrackmaniaRL")
+    files = importlib.metadata.files("TrackmaniaRL")
+    assert files
+    assert not any(path.parts[0] in {"benchmarks", "experiments", "tools"} for path in files), (
+        "Checkout-only code was installed with the library"
+    )
     for namespace in (
         "core",
         "algorithms",
         "models",
         "trackmania",
+        "evaluation",
+        "evaluation.artifacts",
         "experiments",
+        "trackmania.imitation_learning.camera.training",
         "policies",
         "observability",
         "distributed",
@@ -47,7 +55,6 @@ def main() -> None:
         cli = [sys.executable, "-m", "trackmaniarl"]
         _run([*cli, "--help"], work)
         _run([*cli, "--version"], work)
-        _run([sys.executable, "-m", "trackmaniarl.experiments.benchmarks", "--help"], work)
         _run([*cli, "init", "starter", "--template", "starter"], work)
         _run([*cli, "init", "game", "--template", "trackmania"], work)
         starter = work / "starter"

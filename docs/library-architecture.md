@@ -160,7 +160,7 @@ geometry and are dependencies of existing checkpoints and recovery fine-tuning.
 They are opt-in and have no generalization guarantee. Removing older graph
 classes would break the V6 inheritance chain, not merely remove an alias.
 
-`experiments/sub37/` is repository-only and excluded from wheels. It contains
+`benchmarks/sub37/` is repository-only and excluded from wheels. It contains
 map-specific masks, nearest-neighbor action support and the historical candidate
 runner. It imports the library. The public training path does not import it.
 See [support status](support-status.md) for the rest of the surface.

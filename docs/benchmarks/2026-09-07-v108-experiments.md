@@ -72,6 +72,9 @@ boundaries, empty-mask fallback and exclusion of demo/incomplete episodes.
 
 ## Tomorrow: live protocol
 
+Use the [current reproduction steps](../../benchmarks/sub37/README.md) to locate
+the matching private assets. The commands below use the current module names.
+
 Open the existing test map in Trackmania, with the plugin connected and the car
 ready to restart. Run commands from the repository root, one at a time. Start
 window recording before live measurement if a video is desired; this runner
@@ -80,13 +83,12 @@ If the game returns to the finish/menu screen between commands, return to the
 track before launching the next command.
 
 ```powershell
-Set-Location '%PROJECT_ROOT%/'
-uv run python -m scripts.sub37_experiments benchmark --variant baseline --trials 10
-uv run python -m scripts.sub37_experiments benchmark --variant envelope --trials 10
-uv run python -m scripts.sub37_experiments benchmark --variant cvar75 --trials 10
-uv run python -m scripts.sub37_experiments benchmark --variant dense --trials 10
-uv run python -m scripts.sub37_experiments benchmark --variant cvar50 --trials 10
-uv run python -m scripts.sub37_experiments benchmark --variant envelope-cvar75 --trials 10
+uv run python -m benchmarks.sub37.runner benchmark --variant baseline --trials 10 --config PATH_TO_MATCHING_CONFIG --checkpoint PATH_TO_V107I_CHECKPOINT
+uv run python -m benchmarks.sub37.runner benchmark --variant envelope --trials 10 --config PATH_TO_MATCHING_CONFIG --checkpoint PATH_TO_V107I_CHECKPOINT
+uv run python -m benchmarks.sub37.runner benchmark --variant cvar75 --trials 10 --config PATH_TO_MATCHING_CONFIG --checkpoint PATH_TO_V107I_CHECKPOINT
+uv run python -m benchmarks.sub37.runner benchmark --variant dense --trials 10 --config PATH_TO_MATCHING_CONFIG --checkpoint PATH_TO_V107I_CHECKPOINT
+uv run python -m benchmarks.sub37.runner benchmark --variant cvar50 --trials 10 --config PATH_TO_MATCHING_CONFIG --checkpoint PATH_TO_V107I_CHECKPOINT
+uv run python -m benchmarks.sub37.runner benchmark --variant envelope-cvar75 --trials 10 --config PATH_TO_MATCHING_CONFIG --checkpoint PATH_TO_V107I_CHECKPOINT
 ```
 
 Each command resolves the existing config and source checkpoint automatically;
@@ -108,7 +110,7 @@ freeze it and run a fresh 30-lap confirmation. For example, **only if `envelope`
 wins the screen**:
 
 ```powershell
-uv run python -m scripts.sub37_experiments benchmark --variant envelope --trials 30
+uv run python -m benchmarks.sub37.runner benchmark --variant envelope --trials 30 --config PATH_TO_MATCHING_CONFIG --checkpoint PATH_TO_V107I_CHECKPOINT
 ```
 
 Success means 30/30 and raw mean below 37 seconds in that fresh confirmation.
@@ -127,6 +129,6 @@ can establish whether action selection alone is sufficient first.
 Offline screening can be repeated without the game:
 
 ```powershell
-uv run python -m scripts.sub37_experiments offline
-uv run pytest tests/unit/experiments/test_sub37_policy.py -q
+uv run python -m benchmarks.sub37.runner offline --config PATH_TO_MATCHING_CONFIG --checkpoint PATH_TO_V107I_CHECKPOINT
+uv run pytest tests/unit/benchmarks/test_sub37_policy.py -q
 ```

@@ -13,10 +13,13 @@ from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.models.composite import BatchLayout
 from trackmaniarl.models.contracts import ValuePhase
-from trackmaniarl.trackmania.driving_bc import DrivingStackBehaviorCloningModel, bc_configuration
-from trackmaniarl.trackmania.driving_bc_export import export_driving_bc
+from trackmaniarl.trackmania.imitation_learning.camera.config import behavior_cloning_config
+from trackmaniarl.trackmania.imitation_learning.camera.export import export_iqn_checkpoint
+from trackmaniarl.trackmania.imitation_learning.camera.models import (
+    DrivingStackBehaviorCloningModel,
+)
 
-CONFIG_FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "driving-stack.yaml"
+CONFIG_FIXTURE = Path(__file__).resolve().parents[3] / "examples" / "camera-stack-iqn.yaml"
 
 
 def test_stack_iqn_replay_target_history_update_and_restore(tmp_path: Path) -> None:
@@ -109,7 +112,7 @@ def test_stack_bc_export_preserves_policy_preferences(tmp_path: Path) -> None:
     )
     path = tmp_path / "stack.yaml"
     path.write_text(yaml.safe_dump(config))
-    _, warm = export_driving_bc(path, checkpoint, preserve_exploration=True)
+    _, warm = export_iqn_checkpoint(path, checkpoint, preserve_exploration=True)
     assert RunSpec.from_yaml(warm).distributed.epsilon_start == 0.02
     run = resolve_run(RunSpec.from_yaml(warm), base_dir=tmp_path)
     try:
@@ -125,7 +128,7 @@ def test_stack_bc_export_preserves_policy_preferences(tmp_path: Path) -> None:
             support = model.support(features, ValuePhase.EVALUATE)
             values = model.head.evaluate_all(features, support).mean(-2)
         torch.testing.assert_close(values, 0.1 * (logits - logits.mean(-1, keepdim=True)))
-        bc = bc_configuration(config)
+        bc = behavior_cloning_config(config)
         assert bc["training"]["sequence_length"] == 4
         assert bc["components"]["model_factory"]["class_path"].endswith(
             ":DrivingStackBehaviorCloningModelFactory"
@@ -138,6 +141,6 @@ def test_export_preserves_existing_warm_configuration(tmp_path: Path) -> None:
     target = tmp_path / "stack-warm.yaml"
     target.write_text("custom", encoding="utf-8")
     with pytest.raises(FileExistsError):
-        export_driving_bc(tmp_path / "stack.yaml", tmp_path / "bc.pt")
+        export_iqn_checkpoint(tmp_path / "stack.yaml", tmp_path / "bc.pt")
     assert target.read_text(encoding="utf-8") == "custom"
     assert not (tmp_path / "iqn-bc-initialized.pt").exists()
