@@ -1907,7 +1907,7 @@ dev = [
     { name = "plotly", specifier = ">=7.0.0" },
     { name = "poethepoet", specifier = ">=0.36" },
     { name = "protobuf", specifier = ">=5.29.6,!=6.30.*,!=6.31.*,!=6.32.*,!=6.33.0.*,!=6.33.1.*,!=6.33.2.*,!=6.33.3.*,!=6.33.4.*" },
-    { name = "pytest", specifier = ">=7.0" },
+    { name = "pytest", specifier = ">=9.0" },
     { name = "ruff", specifier = ">=0.4" },
     { name = "safetensors", specifier = ">=0.4.5" },
     { name = "types-pyyaml" },

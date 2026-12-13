@@ -41,46 +41,30 @@ def test_connect_packages_one_plugin_with_opt_in_diagnostics(tmp_path: Path) -> 
             assert f"bool Enable{setting} = false;" in main
 
 
-def test_wheel_rejects_repository_only_openplanet_plugins(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_distribution_rejects_repository_only_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
 ) -> None:
-    wheel = tmp_path / "package.whl"
-    with zipfile.ZipFile(wheel, "w") as package:
-        for name in check_distribution._wheel_required_members("2.0.0"):
-            package.writestr(name, "placeholder")
-        package.writestr("openplanet/TrackmaniaRLConnect/Main.as", "")
     monkeypatch.setattr(check_distribution, "validate_archive_privacy", lambda _: None)
-    with pytest.raises(RuntimeError, match="repository-only Openplanet plugins"):
-        check_distribution._validate_wheel(wheel, "2.0.0")
-
-
-@pytest.mark.parametrize("name", ["original-source-manifest.json", "build-receipt.json"])
-def test_wheel_rejects_private_v7_evidence(
-    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    wheel = tmp_path / "package.whl"
-    with zipfile.ZipFile(wheel, "w") as package:
-        for member in check_distribution._wheel_required_members("2.0.0"):
-            package.writestr(member, "placeholder")
-        package.writestr(
-            "trackmaniarl/trackmania/native_headless/_runtime/native_input_v7/" + name, ""
-        )
-    monkeypatch.setattr(check_distribution, "validate_archive_privacy", lambda _: None)
-    with pytest.raises(RuntimeError, match="private V7 source/build evidence"):
-        check_distribution._validate_wheel(wheel, "2.0.0")
-
-
-@pytest.mark.parametrize("name", ["original-source-manifest.json", "build-receipt.json"])
-def test_sdist_rejects_private_v7_evidence(
-    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    archive = tmp_path / "package.tar.gz"
-    with tarfile.open(archive, "w:gz") as package:
-        info = tarfile.TarInfo(
-            "trackmaniarl-2.0.0/trackmaniarl/trackmania/native_headless/"
-            "_runtime/native_input_v7/" + name
-        )
-        package.addfile(info)
-    monkeypatch.setattr(check_distribution, "validate_archive_privacy", lambda _: None)
-    with pytest.raises(RuntimeError, match="private V7 source/build evidence"):
-        check_distribution._validate_sdist(archive, "2.0.0")
+    root = "trackmaniarl/trackmania/native_headless/_runtime/native_input_v7/"
+    private = ("original-source-manifest.json", "build-receipt.json")
+    evidence = "private V7 source/build evidence"
+    members = check_distribution._wheel_required_members("2.0.0")
+    for path, error in (
+        ("openplanet/TrackmaniaRLConnect/Main.as", "repository-only Openplanet plugins"),
+        *((root + name, evidence) for name in private),
+    ):
+        with subtests.test(wheel=path):
+            wheel = tmp_path / "package.whl"
+            with zipfile.ZipFile(wheel, "w") as package:
+                for member in members:
+                    package.writestr(member, "placeholder")
+                package.writestr(path, "")
+            with pytest.raises(RuntimeError, match=error):
+                check_distribution._validate_wheel(wheel, "2.0.0")
+    for name in private:
+        with subtests.test(sdist=name):
+            archive = tmp_path / "package.tar.gz"
+            with tarfile.open(archive, "w:gz") as package:
+                package.addfile(tarfile.TarInfo(f"trackmaniarl-2.0.0/{root}{name}"))
+            with pytest.raises(RuntimeError, match=evidence):
+                check_distribution._validate_sdist(archive, "2.0.0")

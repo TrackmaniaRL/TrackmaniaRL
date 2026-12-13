@@ -154,31 +154,26 @@ def test_wandb_tracker_maps_evaluation_metrics(
     assert suite["evaluation/telemetry_skipped_frames_total"] == 3.0
 
 
-@pytest.mark.parametrize(
-    "case",
-    [(None, "cwd"), ("explicit-value", "run_dir")],
-)
-def test_wandb_tracker_does_not_load_keys_from_parent_dotenv(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: tuple[str | None, str]
+def test_wandb_tracker_ignores_parent_dotenv_with_and_without_an_explicit_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
-    explicit_key, dotenv_location = case
     cwd = tmp_path / "work" / "child"
     cwd.mkdir(parents=True)
     run_dir = tmp_path / "runs" / "child"
     run_dir.mkdir(parents=True)
-    parent = cwd.parent if dotenv_location == "cwd" else run_dir.parent
-    (parent / ".env").write_text("WANDB_API_KEY=unexpected-value\n", encoding="utf-8")
     monkeypatch.chdir(cwd)
-    if explicit_key is None:
-        monkeypatch.delenv("WANDB_API_KEY", raising=False)
-    else:
-        monkeypatch.setenv("WANDB_API_KEY", explicit_key)
-    _install_wandb(monkeypatch, _FakeRun())
-
-    tracker = WandbTracker("project", run_dir=str(run_dir))
-    tracker.close()
-
-    assert os.environ.get("WANDB_API_KEY") == explicit_key
+    for parent in (cwd.parent, run_dir.parent):
+        (parent / ".env").write_text("WANDB_API_KEY=unexpected-value\n", encoding="utf-8")
+    for explicit_key in (None, "explicit-value"):
+        with subtests.test(explicit=explicit_key is not None), monkeypatch.context() as context:
+            if explicit_key is None:
+                context.delenv("WANDB_API_KEY", raising=False)
+            else:
+                context.setenv("WANDB_API_KEY", explicit_key)
+            _install_wandb(context, _FakeRun())
+            tracker = WandbTracker("project", run_dir=str(run_dir))
+            tracker.close()
+            assert os.environ.get("WANDB_API_KEY") == explicit_key
 
 
 def test_wandb_tracker_marks_remote_worker_failure(
