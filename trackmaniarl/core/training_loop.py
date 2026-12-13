@@ -17,9 +17,14 @@ from trackmaniarl.core.collector import (
 from trackmaniarl.core.data import BatchRequest
 from trackmaniarl.core.environment_errors import EvaluationCancelledError
 from trackmaniarl.core.evaluation_checkpoint import prune_evaluation_snapshots
-from trackmaniarl.core.replay.readiness import minimum_replay_size, replay_ready, validate_replay
+from trackmaniarl.core.replay.readiness import check_update_credit, replay_ready, validate_replay
 from trackmaniarl.core.runtime import prepare_run, record_run_attempt
-from trackmaniarl.core.training_support import TrainingCounters, TrainingResult, rollout_metrics
+from trackmaniarl.core.training_support import (
+    TrainingCounters,
+    TrainingResult,
+    rollout_metrics,
+    update_credit,
+)
 from trackmaniarl.observability.artifacts import AsyncEpisodeWriter
 
 if TYPE_CHECKING:
@@ -54,13 +59,7 @@ def _initialize_run(trainer: Trainer) -> None:
     prepare_run(trainer.run)
     _configure_evaluation_stop(trainer)
     trainer.run.learner.setup(
-        {
-            "seed": trainer.run.spec.seed,
-            "run_dir": trainer.run.run_dir,
-            "model_factory": trainer.run.model_factory,
-            "total_transitions": training.total_transitions,
-            "restoring_checkpoint": trainer.resume_checkpoint is not None,
-        }
+        trainer.run.learner_context(restoring_checkpoint=trainer.resume_checkpoint is not None)
     )
     record_run_attempt(trainer.run)
     print(
@@ -184,6 +183,10 @@ def _run_to_completion(trainer: Trainer, session: _TrainingSession) -> TrainingR
         session.checkpoint_safe = True
     while session.counters.transitions < total and not trainer.stop_requested():
         _training_cycle(trainer, session)
+    if not trainer.on_policy and not trainer.stop_requested():
+        check_update_credit(
+            trainer.run, session.counters.transitions, session.counters.fractional_updates
+        )
     _save_final_checkpoint(trainer, session)
     if not trainer.stop_requested():
         _run_final_evaluation(trainer, session)
@@ -316,12 +319,15 @@ def _schedule_updates(
     session: _TrainingSession,
     previous_transitions: int,
 ) -> None:
-    training = trainer.run.spec.training
-    ready = 1 if trainer.on_policy else minimum_replay_size(training)
-    newly_ready = max(0, session.counters.transitions - ready)
-    newly_ready -= max(0, previous_transitions - ready)
-    earned = 1.0 if trainer.on_policy else newly_ready * training.updates_per_transition
-    session.counters.fractional_updates += earned
+    counters = session.counters
+    if trainer.on_policy:
+        counters.fractional_updates += 1
+        return
+    counters.fractional_updates = update_credit(
+        trainer.run.spec,
+        counters.fractional_updates,
+        range(previous_transitions, counters.transitions),
+    )
 
 
 def _perform_updates(
@@ -346,7 +352,11 @@ def _update_once(
         trainer._update_priorities(priorities)
     session.counters.updates += 1
     session.counters.fractional_updates -= 1
-    payload = {**metrics, "replay_size": len(trainer.run.replay_store)}
+    payload = {
+        **metrics,
+        "replay_size": len(trainer.run.replay_store),
+        "update_credit": session.counters.fractional_updates,
+    }
     trainer._log("train/update", payload, session.counters)
     return metrics
 

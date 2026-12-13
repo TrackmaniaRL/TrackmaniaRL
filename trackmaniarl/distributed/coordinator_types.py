@@ -20,6 +20,7 @@ class CoordinatorConfig:
     restore_mode: ReplayRestoreMode = ReplayRestoreMode.FULL
     external_stop: Any | None = None
     demo_paths: tuple[Path, ...] = ()
+    bound_port: Any | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,3 +32,4 @@ class LearnerProcessRequest:
     restore_mode: ReplayRestoreMode = ReplayRestoreMode.FULL
     external_stop: Any | None = None
     demo_paths: tuple[str, ...] = ()
+    bound_port: Any | None = None

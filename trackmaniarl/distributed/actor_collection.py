@@ -108,7 +108,7 @@ def collect(runtime: CollectionRuntime, environment: Any, pipeline: Any) -> None
         try:
             _run_training_episode(context, state)
         except (TimeoutError, ConnectionError, EnvironmentPausedError) as exc:
-            _handle_training_interruption(context, exc)
+            _handle_training_interruption(context, state.version, exc)
             episode += 1
             continue
         _finish_training_episode(context, state)
@@ -287,14 +287,16 @@ def _transition(
 def _transition_info(state: TrainingEpisode, step: PolicyStep) -> dict[str, Any]:
     return {
         **dict(step.info),
+        **step.policy_info,
         "policy_version": state.version,
         "actor_epsilon": state.epsilon,
-        **step.policy_info,
     }
 
 
 def _handle_training_interruption(
-    context: CollectionContext, exc: TimeoutError | ConnectionError | EnvironmentPausedError
+    context: CollectionContext,
+    version: int,
+    exc: TimeoutError | ConnectionError | EnvironmentPausedError,
 ) -> None:
     runtime = context.runtime
     logger.warning(
@@ -310,7 +312,6 @@ def _handle_training_interruption(
         else "telemetry_interruption"
     )
     _truncate_interrupted_rollout(context.buffers, reason=reason)
-    _, _, version = runtime._policy()
     context.buffers.flush(runtime, version)
 
 
@@ -343,8 +344,7 @@ def _finish_training_episode(context: CollectionContext, state: TrainingEpisode)
         "episode_id": state.episode_id,
     }
     context.buffers.summaries.append(summary)
-    _, _, version = context.runtime._policy()
-    context.buffers.flush(context.runtime, version)
+    context.buffers.flush(context.runtime, state.version)
 
 
 def reset_environment(runtime: CollectionRuntime, request: EnvironmentReset) -> Any:

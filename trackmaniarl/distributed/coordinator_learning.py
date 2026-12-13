@@ -9,26 +9,12 @@ from time import perf_counter, sleep
 from typing import TYPE_CHECKING, Any
 
 from trackmaniarl.core.checkpoint_milestones import milestone_due
-from trackmaniarl.core.replay.readiness import replay_ready
-from trackmaniarl.distributed.coordinator_metrics import (
-    check_actor_timeouts as check_actor_timeouts,
-)
-from trackmaniarl.distributed.coordinator_metrics import (
-    emit_metrics_if_ready as emit_metrics_if_ready,
-)
-from trackmaniarl.distributed.coordinator_offline import (
-    import_demonstrations as import_demonstrations,
-)
-from trackmaniarl.distributed.coordinator_offline import offline_pretrain as offline_pretrain
-from trackmaniarl.distributed.coordinator_policy import can_update as can_update
-from trackmaniarl.distributed.coordinator_policy import drain_requested as drain_requested
+from trackmaniarl.core.replay.readiness import check_update_credit, replay_ready
+from trackmaniarl.distributed.coordinator_metrics import check_actor_timeouts, emit_metrics_if_ready
 from trackmaniarl.distributed.coordinator_policy import (
-    external_stop_requested as external_stop_requested,
+    can_update,
+    drain_requested,
 )
-from trackmaniarl.distributed.coordinator_policy import has_active_actor as has_active_actor
-from trackmaniarl.distributed.coordinator_policy import log_execution as log_execution
-from trackmaniarl.distributed.coordinator_policy import publish_policy as publish_policy
-from trackmaniarl.distributed.coordinator_policy import should_stop as should_stop
 from trackmaniarl.distributed.coordinator_support import ROLLOUT_QUEUE_MAXSIZE, _BatchPrefetcher
 
 if TYPE_CHECKING:
@@ -60,6 +46,14 @@ def learn(coordinator: Coordinator) -> None:
                 break
     finally:
         loop.prefetcher.close()
+    if (
+        coordinator.counters.transitions >= coordinator.run.spec.training.total_transitions
+        and coordinator._evaluation_stop_reason is None
+        and not coordinator._external_stop_requested()
+    ):
+        check_update_credit(
+            coordinator.run, coordinator.counters.transitions, coordinator.counters.update_credit
+        )
 
 
 def _learning_needed(loop: _LearningLoop) -> bool:
@@ -68,8 +62,8 @@ def _learning_needed(loop: _LearningLoop) -> bool:
         return False
     can_drain_credit = (
         coordinator._evaluation_stop_reason is None
-        and replay_ready(coordinator.run, coordinator.counters.transitions)
         and coordinator.counters.update_credit >= 1.0
+        and replay_ready(coordinator.run, coordinator.counters.transitions)
     )
     journal_pending = coordinator.journal.has_rows_after(
         coordinator.counters.journal_applied_frontier
@@ -90,13 +84,16 @@ def _learning_needed(loop: _LearningLoop) -> bool:
 
 def _learning_step(loop: _LearningLoop) -> bool:
     coordinator = loop.coordinator
-    coordinator._check_actor_timeouts()
+    check_actor_timeouts(coordinator)
     coordinator._drain_rollouts(ROLLOUT_QUEUE_MAXSIZE)
     if coordinator._evaluation_stop_reason is not None:
         return False
     if ready_to_update(coordinator):
         _perform_update(loop)
     else:
+        # A burst can end before the refresh deadline. Only this learner
+        # thread may snapshot model weights, even when it has no credit.
+        coordinator._publish_policy()
         sleep(0.005)
     return True
 
@@ -105,19 +102,21 @@ def ready_to_update(coordinator: Coordinator) -> bool:
     return (
         coordinator.counters.update_credit >= 1.0
         and replay_ready(coordinator.run, coordinator.counters.transitions)
-        and coordinator._can_update()
+        and can_update(coordinator)
     )
 
 
 def _perform_update(loop: _LearningLoop) -> None:
     coordinator = loop.coordinator
+    coordinator._checkpoint_safe = False
     update = _prepare_update(loop)
     if update.priorities is not None:
         coordinator.run.sampler.update_priorities(update.priorities)
     coordinator.counters.updates += 1
     coordinator.counters.update_credit -= 1.0
+    coordinator._checkpoint_safe = True
     coordinator._metrics.add(_update_metrics(update))
-    coordinator._emit_metrics_if_ready()
+    emit_metrics_if_ready(coordinator)
     _log_progress(coordinator, coordinator.run.spec.training.total_transitions)
     _checkpoint_if_due(coordinator)
     coordinator._publish_policy()

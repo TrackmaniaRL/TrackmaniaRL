@@ -162,6 +162,9 @@ class VisionEnvironmentFactory:
         self.include_telemetry = include_telemetry
         self.include_command_history = include_command_history
 
+    def validate_training_discount(self, gamma: float) -> None:
+        self._factory.validate_training_discount(gamma)
+
     def validate_scheduled_evaluation_map(self, evaluation_map: Any, pipeline: Any) -> None:
         """Verify the map used by the underlying OpenPlanet environment."""
         if (

@@ -286,14 +286,23 @@ class RunSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
     api_version: Literal["2.0"]
+    runtime: Literal["local", "async"] | None = None
     run_id: str = Field(min_length=1, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
-    seed: int = 0
+    seed: int = Field(default=0, ge=0, lt=2**32)
     artifacts_dir: Path = Field(default_factory=lambda: Path("artifacts"))
     components: ComponentsSpec
     training: TrainingSpec = Field(default_factory=TrainingSpec)
     distributed: DistributedSpec = Field(default_factory=DistributedSpec)
     evaluation: EvaluationSuiteSpec | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def training_seed(self) -> int:
+        """A learner-specific seed takes precedence over the shared run seed."""
+        seed: object = self.components.learner.kwargs.get("seed", self.seed)
+        if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**32:
+            raise ValueError("learner seed must be an unsigned 32-bit integer")
+        return seed
 
     @field_validator("metadata")
     @classmethod

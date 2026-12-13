@@ -10,7 +10,7 @@ from trackmaniarl.core.replay.readiness import validate_replay
 from trackmaniarl.core.runtime import prepare_run, record_run_attempt, resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.core.training import TrainingResult
-from trackmaniarl.distributed.coordinator_policy import PolicyPublicationMode
+from trackmaniarl.distributed.coordinator_policy import PolicyPublicationMode, log_execution
 from trackmaniarl.distributed.coordinator_types import (
     CoordinatorConfig,
     LearnerProcessRequest,
@@ -43,8 +43,18 @@ def _run_forever(coordinator: Coordinator) -> TrainingResult:
     validate_replay(coordinator.run, coordinator.counters.transitions)
     if coordinator.resume_checkpoint is None or coordinator.demo_paths:
         coordinator._offline_pretrain()
+    # Before acknowledging the first rollout, make sure the WAL already
+    # has a matching recovery point. Even the first update can be interrupted.
+    if (
+        coordinator.resume_checkpoint is None
+        or coordinator.restore_mode is ReplayRestoreMode.LEARNER_ONLY
+    ):
+        _save_recovery_checkpoint(coordinator)
+        coordinator._checkpoint_writer.wait()
     coordinator._publish_policy(PolicyPublicationMode.FORCED)
     coordinator._start_server()
+    if coordinator._local_bound_port is not None:
+        coordinator._local_bound_port.value = coordinator.bound_port
     _log_runtime_ready(coordinator)
     try:
         return _run_learning(coordinator)
@@ -86,26 +96,39 @@ def _log_runtime_ready(coordinator: Coordinator) -> None:
         "Async learner ready (pid=%d): run_id=%s, gRPC bind=%s, target_transitions=%d",
         os.getpid(),
         coordinator.run.spec.run_id,
-        coordinator.bind,
+        f"{coordinator.bind.rsplit(':', 1)[0]}:{coordinator.bound_port}",
         coordinator.run.spec.training.total_transitions,
     )
 
 
 def _run_learning(coordinator: Coordinator) -> TrainingResult:
     coordinator._learn()
-    _save_final_checkpoint(coordinator)
+    _save_recovery_checkpoint(coordinator)
     coordinator._checkpoint_writer.wait()
     return _training_result(coordinator, coordinator._checkpoints)
 
 
 def _save_interrupted_checkpoint(coordinator: Coordinator) -> None:
-    _save_final_checkpoint(coordinator)
-    coordinator._checkpoint_writer.wait()
+    if not coordinator._checkpoint_safe:
+        _preserve_recovery_point(coordinator)
+        return
+    _save_recovery_checkpoint(coordinator)
+    _wait_for_checkpoint_writer(coordinator)
 
 
-def _save_final_checkpoint(coordinator: Coordinator) -> None:
+def _preserve_recovery_point(coordinator: Coordinator) -> None:
+    logger.warning(
+        "Interrupted during a training mutation. No partial checkpoint will be saved. "
+        "Keep the rollout journal with the last completed full checkpoint."
+    )
+    _wait_for_checkpoint_writer(coordinator)
+
+
+def _save_recovery_checkpoint(coordinator: Coordinator) -> None:
     if coordinator.run.spec.training.save_final_checkpoint:
-        coordinator._checkpoints.append(coordinator._checkpoint())
+        path = coordinator._checkpoint()
+        if not coordinator._checkpoints or coordinator._checkpoints[-1] != path:
+            coordinator._checkpoints.append(path)
 
 
 def _training_result(coordinator: Coordinator, checkpoints: list[Path]) -> TrainingResult:
@@ -138,9 +161,13 @@ def _run_offline_pretraining(coordinator: Coordinator) -> TrainingResult:
     coordinator._prepare_training()
     _validate_empty_journal(coordinator)
     coordinator._import_demonstrations()
+    coordinator._checkpoint_safe = True
     try:
         coordinator._offline_pretrain()
     except KeyboardInterrupt:
+        if not coordinator._checkpoint_safe:
+            _preserve_recovery_point(coordinator)
+            raise
         _log_offline_interrupt(coordinator)
         _save_offline_checkpoint(coordinator, checkpoints)
         raise
@@ -240,15 +267,12 @@ def _close_actions(actions: tuple[Callable[[], None], ...]) -> None:
 def prepare_training(coordinator: Coordinator) -> None:
     prepare_run(coordinator.run)
     coordinator.run.learner.setup(
-        {
-            "seed": coordinator.run.spec.seed,
-            "run_dir": coordinator.run.run_dir,
-            "model_factory": coordinator.run.model_factory,
-            "restoring_checkpoint": coordinator.resume_checkpoint is not None,
-        }
+        coordinator.run.learner_context(
+            restoring_checkpoint=coordinator.resume_checkpoint is not None
+        )
     )
     record_run_attempt(coordinator.run)
-    coordinator._log_execution()
+    log_execution(coordinator)
 
 
 def learner_process_entry(request: LearnerProcessRequest) -> None:
@@ -281,4 +305,5 @@ def _coordinator_config(
         restore_mode=request.restore_mode,
         external_stop=request.external_stop,
         demo_paths=tuple(Path(item) for item in request.demo_paths),
+        bound_port=request.bound_port,
     )

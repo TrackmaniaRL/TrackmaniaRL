@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isclose
 from pathlib import Path
 from time import monotonic, perf_counter, sleep
 from typing import Any
@@ -292,6 +293,13 @@ class OpenPlanetEnvironmentFactory:
         self.config = _resolve_environment_paths(parsed, Path(base_dir))
         self._controller = controller
 
+    def validate_training_discount(self, gamma: float) -> None:
+        if not isclose(gamma, self.config.reward_gamma, rel_tol=0.0, abs_tol=1.0e-12):
+            raise ValueError(
+                "Potential-based reward shaping requires training.gamma to equal "
+                f"environment.config.reward_gamma; got {gamma} and {self.config.reward_gamma}"
+            )
+
     def validate_scheduled_evaluation_map(self, evaluation_map: Any, pipeline: Any) -> None:
         """Attest the already-loaded training map; this backend cannot switch maps."""
         if (
@@ -299,7 +307,7 @@ class OpenPlanetEnvironmentFactory:
             and "validate_scheduled_evaluation_map" not in type(self).__dict__
         ):
             raise ValueError("factory subclasses must explicitly attest their map binding")
-        from trackmaniarl.distributed.evaluation_contract import validate_pipeline_binding
+        from trackmaniarl.trackmania.evaluation_contract import validate_pipeline_binding
         from trackmaniarl.trackmania.reward_points import load_reward_asset
 
         config = self.config

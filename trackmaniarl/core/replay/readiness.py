@@ -48,7 +48,7 @@ def replay_ready(run: ResolvedRun, transitions: int, *, offline: bool = False) -
         return False
     if len(run.replay_store) < training.batch_size:
         return False
-    can_sample = getattr(run.sampler, "can_sample", None)
+    can_sample = getattr(getattr(run, "sampler", None), "can_sample", None)
     if not callable(can_sample):
         # Retain conservative admission for plugins without a cardinality hook.
         return (

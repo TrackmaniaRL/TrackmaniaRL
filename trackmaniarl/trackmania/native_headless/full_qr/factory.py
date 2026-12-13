@@ -145,7 +145,7 @@ class FullQrEnvironmentFactory:
             and "validate_scheduled_evaluation_map" not in type(self).__dict__
         ):
             raise ValueError("factory subclasses must explicitly attest their map binding")
-        from trackmaniarl.distributed.evaluation_contract import validate_pipeline_binding
+        from trackmaniarl.trackmania.evaluation_contract import validate_pipeline_binding
 
         if (
             evaluation_map.expected_map_uid != self._map_uid

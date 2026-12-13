@@ -6,9 +6,11 @@ import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from statistics import fmean
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, cast
+
+from trackmaniarl.core.replay.readiness import replay_ready
+from trackmaniarl.distributed.coordinator_support import _MetricAccumulator
 
 if TYPE_CHECKING:
     from trackmaniarl.distributed.coordinator import Coordinator
@@ -94,55 +96,61 @@ def offline_pretrain(coordinator: Coordinator) -> None:
         return
     _validate_offline_run(coordinator)
     run = _OfflineRun(coordinator, updates, perf_counter())
-    metrics = _run_offline_updates(run)
-    _log_offline_pretraining(run, _mean_metrics(metrics))
+    _log_offline_pretraining(run, _run_offline_updates(run))
 
 
 def _validate_offline_run(coordinator: Coordinator) -> None:
     if not coordinator.demo_paths:
         raise ValueError("offline_pretrain_updates requires at least one demonstration")
-    spec = coordinator.run.spec.training
-    footprint = spec.batch_size * spec.sequence_length + spec.n_step - 1
-    if len(coordinator.run.replay_store) < footprint:
+    if not replay_ready(coordinator.run, 0, offline=True):
         raise RuntimeError(
-            "offline demonstration replay is too small for the configured batch footprint"
+            "offline demonstration replay cannot satisfy the configured sample request"
         )
 
 
-def _run_offline_updates(run: _OfflineRun) -> list[Mapping[str, float]]:
+def _run_offline_updates(run: _OfflineRun) -> Mapping[str, float]:
     coordinator = run.coordinator
     begin = getattr(coordinator.run.learner, "begin_offline_pretraining", None)
     end = getattr(coordinator.run.learner, "end_offline_pretraining", None)
     if callable(begin):
+        coordinator._checkpoint_safe = False
         begin()
+        coordinator._checkpoint_safe = True
     try:
         return _offline_update_loop(run)
     finally:
         if callable(end):
+            safe = coordinator._checkpoint_safe
+            coordinator._checkpoint_safe = False
             end()
+            coordinator._checkpoint_safe = safe
 
 
-def _offline_update_loop(run: _OfflineRun) -> list[Mapping[str, float]]:
-    metrics: list[Mapping[str, float]] = []
+def _offline_update_loop(run: _OfflineRun) -> Mapping[str, float]:
+    totals = _MetricAccumulator()
+    window = _MetricAccumulator()
     interval = min(25, run.updates)
     for index in range(1, run.updates + 1):
-        metrics.append(_offline_update(run))
+        metrics = _offline_update(run)
+        totals.add(metrics)
+        window.add(metrics)
         if index % interval == 0 or index == run.updates:
-            window = metrics[-interval:]
-            _report_offline_progress(_OfflineProgress(run, index, _mean_metrics(window)))
-    return metrics
+            _report_offline_progress(_OfflineProgress(run, index, window.flush()))
+    return totals.flush()
 
 
 def _offline_update(run: _OfflineRun) -> Mapping[str, float]:
     coordinator = run.coordinator
     spec = coordinator.run.spec.training
     request = spec.batch_request(beta=spec.replay_beta(0))
+    coordinator._checkpoint_safe = False
     batch = coordinator.run.sampler.sample(coordinator.run.replay_store, request)
     result = coordinator.run.learner.update(batch)
     values, priorities = result if isinstance(result, tuple) else (result, None)
     if priorities is not None:
         coordinator.run.sampler.update_priorities(priorities)
     coordinator.counters.updates += 1
+    coordinator._checkpoint_safe = True
     return values
 
 
@@ -176,11 +184,6 @@ def _offline_progress_message(progress: _OfflineProgress, payload: Mapping[str, 
         f"Offline pretraining: {progress.index}/{progress.run.updates} ({fraction:.1f}%), "
         f"loss={loss:.4f}, demo_accuracy={accuracy:.3f}, {rate:.1f} update/s, ETA={eta:.1f}s"
     )
-
-
-def _mean_metrics(metrics: list[Mapping[str, float]]) -> dict[str, float]:
-    keys = {key for values in metrics for key in values}
-    return {key: fmean(float(values[key]) for values in metrics if key in values) for key in keys}
 
 
 def _log_offline_pretraining(run: _OfflineRun, summary: Mapping[str, float]) -> None:

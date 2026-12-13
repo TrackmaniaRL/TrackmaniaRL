@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from trackmaniarl.core.checkpoint_milestones import CheckpointProgress, preserve_milestones
 from trackmaniarl.core.checkpoints import prune_checkpoint_family
@@ -27,6 +28,7 @@ from trackmaniarl.core.training_support import (
     TrainingCounters,
     _load_state_dict,
     _state_dict,
+    restored_training_run_id,
 )
 from trackmaniarl.core.training_support import (
     TrainingResult as TrainingResult,
@@ -55,6 +57,7 @@ class Trainer:
         if run.environment_factory is None:
             raise ValueError("trackmaniarl train requires components.environment")
         self.run = run
+        self.training_run_id: str | None = uuid4().hex
         self.environment_factory = run.environment_factory
         self.resume_checkpoint = Path(resume_checkpoint) if resume_checkpoint is not None else None
         self.stop_file = Path(stop_file) if stop_file is not None else None
@@ -190,6 +193,8 @@ class Trainer:
         return {
             "schema_version": _CHECKPOINT_SCHEMA_VERSION,
             "run_fingerprint": self.fingerprint,
+            "training_run_id": self.training_run_id,
+            "training_seed": self.run.spec.training_seed,
             "fingerprint_manifest": self.fingerprint_manifest,
             "learner": self.run.learner.state_dict(),
             "replay_store": None if self.on_policy else _state_dict(self.run.replay_store),
@@ -233,6 +238,7 @@ class Trainer:
 
     def _restore_checkpoint(self, state: Mapping[str, Any]) -> Mapping[str, Any]:
         learner_state, counters = self._validated_checkpoint(state)
+        self.training_run_id = restored_training_run_id(state, self.run.spec)
         self.run.learner.load_state_dict(learner_state)
         if not self.on_policy:
             _load_state_dict(self.run.replay_store, state["replay_store"])
@@ -271,6 +277,8 @@ class Trainer:
             - {
                 "fingerprint_manifest",
                 "pending_periodic_evaluation",
+                "training_run_id",
+                "training_seed",
             }
         )
         if missing or unexpected:

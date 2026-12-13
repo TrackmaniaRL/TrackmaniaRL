@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from queue import Queue
@@ -12,7 +12,6 @@ from typing import Any
 from uuid import uuid4
 
 import grpc
-from google.protobuf.wrappers_pb2 import BytesValue
 
 from trackmaniarl.core.runtime import ResolvedRun
 from trackmaniarl.core.spec import DEFAULT_EVALUATION_TIME_BUCKETS_S
@@ -24,13 +23,14 @@ from trackmaniarl.distributed import (
     coordinator_ingest,
     coordinator_leaders,
     coordinator_learning,
+    coordinator_offline,
     coordinator_policy,
     coordinator_rpc,
     coordinator_runtime,
     coordinator_support,
 )
 from trackmaniarl.distributed.codec import WireCodec
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig, ReplayRestoreMode
+from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
 from trackmaniarl.distributed.journal import RolloutJournal
 from trackmaniarl.distributed.protocol import (
     require_distributed_token,
@@ -71,7 +71,9 @@ class Coordinator:
         self.token = config.token
         self.run = run
         self.bind = require_loopback_bind(config.bind)
+        self._local_bound_port = config.bound_port
         self.fingerprint = config.fingerprint
+        self.training_run_id: str | None = uuid4().hex
         self.resume_checkpoint = config.resume_checkpoint
         self.restore_mode = config.restore_mode
         self.external_stop = config.external_stop
@@ -79,6 +81,9 @@ class Coordinator:
         self.codec = WireCodec(run.spec.distributed.max_message_bytes)
         self.journal = RolloutJournal(run.run_dir / "distributed" / "rollouts.sqlite3")
         self.counters = coordinator_support._Counters()
+        # Only the learner thread mutates training state. A failed operation
+        # deliberately leaves this false so interruption cannot promote it.
+        self._checkpoint_safe = True
 
     def _initialize_transport(self) -> None:
         self._lock = RLock()
@@ -145,147 +150,39 @@ class Coordinator:
 
         return coordinator_runtime.run_offline_pretraining(self)
 
-    def _log_run_failure(self, phase: str, exc: BaseException) -> None:
-        coordinator_runtime.log_run_failure(self, phase, exc)
-
-    def _close_runtime(self) -> None:
-        coordinator_runtime.close_runtime(self)
-
-    def _prepare_training(self) -> None:
-        coordinator_runtime.prepare_training(self)
-
-    def _start_server(self) -> None:
-        coordinator_rpc.start_server(self)
-
-    def _import_demonstrations(self) -> None:
-        coordinator_learning.import_demonstrations(self)
-
-    def _offline_pretrain(self) -> None:
-        coordinator_learning.offline_pretrain(self)
-
-    def _request(
-        self,
-        request: BytesValue,
-        context: grpc.ServicerContext[Any, Any],
-    ) -> Mapping[str, Any]:
-        return coordinator_rpc.request(self, request, context)
-
-    def _response(
-        self,
-        value: Mapping[str, Any],
-        context: grpc.ServicerContext[Any, Any],
-    ) -> BytesValue:
-        return coordinator_rpc.response(self, value, context)
-
-    def _log_rollout_rejected(
-        self,
-        value: Mapping[str, Any],
-        rejection: coordinator_support._RolloutRejection,
-    ) -> None:
-        coordinator_rpc.log_rollout_rejected(self, value, rejection)
-
-    def _log_wal_error(self, operation: str, exc: BaseException) -> None:
-        coordinator_ingest.log_wal_error(self, operation, exc)
-
-    def _journal_rows(self, watermark: int, operation: str) -> Iterator[tuple[int, bytes]]:
-        return coordinator_ingest.journal_rows(self, watermark, operation)
-
-    def _decode_journal_payload(self, payload: bytes, operation: str) -> Mapping[str, Any]:
-        return coordinator_ingest.decode_journal_payload(self, payload, operation)
-
-    def _register(
-        self,
-        request: BytesValue,
-        context: grpc.ServicerContext[Any, Any],
-    ) -> BytesValue:
-        return coordinator_rpc.register(self, request, context)
-
-    def _submit(
-        self,
-        request: BytesValue,
-        context: grpc.ServicerContext[Any, Any],
-    ) -> BytesValue:
-        return coordinator_rpc.submit(self, request, context)
-
-    def _policy(
-        self,
-        request: BytesValue,
-        context: grpc.ServicerContext[Any, Any],
-    ) -> BytesValue:
-        return coordinator_rpc.policy(self, request, context)
-
-    def _heartbeat(
-        self,
-        request: BytesValue,
-        context: grpc.ServicerContext[Any, Any],
-    ) -> BytesValue:
-        return coordinator_rpc.heartbeat(self, request, context)
-
-    def _epsilon(self, profile: int) -> float:
-        return coordinator_rpc.epsilon(self, profile)
-
-    def _ingest(self, value: Mapping[str, Any], row_id: int) -> None:
-        coordinator_ingest.ingest(self, value, row_id)
-
-    def _log_episode(self, value: Mapping[str, Any], summary: Mapping[str, Any]) -> None:
-        coordinator_ingest.log_episode(self, value, summary)
-
-    def _learn(self) -> None:
-        coordinator_learning.learn(self)
-
-    def _drain_rollouts(self, limit: int) -> None:
-        coordinator_ingest.drain_rollouts(self, limit)
-
-    def _finish_evaluation_batch(self, summaries: list[dict[str, Any]]) -> None:
-        coordinator_evaluation.finish_evaluation_batch(self, summaries)
-
-    def _record_evaluation_stop(self, stats: Mapping[str, float]) -> None:
-        coordinator_evaluation.record_evaluation_stop(self, stats)
-
-    def _record_evaluation_leaders(
-        self, candidate: coordinator_leaders.EvaluationCandidate
-    ) -> None:
-        coordinator_leaders.record_evaluation_leaders(self, candidate)
-
-    def _emit_metrics_if_ready(self) -> None:
-        coordinator_learning.emit_metrics_if_ready(self)
-
-    def _check_actor_timeouts(self) -> None:
-        coordinator_learning.check_actor_timeouts(self)
-
-    def _has_active_actor(self) -> bool:
-        return coordinator_learning.has_active_actor(self)
-
-    def _can_update(self) -> bool:
-        return coordinator_learning.can_update(self)
-
-    def _publish_policy(
-        self,
-        mode: coordinator_policy.PolicyPublicationMode = (
-            coordinator_policy.PolicyPublicationMode.SCHEDULED
-        ),
-    ) -> None:
-        coordinator_learning.publish_policy(self, mode)
-
-    def _should_stop(self) -> bool:
-        return coordinator_learning.should_stop(self)
-
     def _external_stop_requested(self) -> bool:
-        return coordinator_learning.external_stop_requested(self)
+        """Subclasses can check an experiment budget at this boundary."""
+        return bool(self.external_stop is not None and self.external_stop.is_set())
 
-    def _checkpoint(
-        self,
-        evaluated_policy: coordinator_checkpoint.EvaluatedPolicyCheckpoint | None = None,
-    ) -> Path:
-        return coordinator_checkpoint.checkpoint(self, evaluated_policy)
+    # Bind the RPC handlers and recovery operations to their single owner.
+    # This keeps their signatures next to the implementation.
+    _log_run_failure = coordinator_runtime.log_run_failure
+    _close_runtime = coordinator_runtime.close_runtime
+    _prepare_training = coordinator_runtime.prepare_training
+    _start_server = coordinator_rpc.start_server
+    _request = coordinator_rpc.request
+    _response = coordinator_rpc.response
+    _log_rollout_rejected = coordinator_rpc.log_rollout_rejected
+    _register = coordinator_rpc.register
+    _submit = coordinator_rpc.submit
+    _policy = coordinator_rpc.policy
+    _heartbeat = coordinator_rpc.heartbeat
+    _epsilon = coordinator_rpc.epsilon
 
-    def restore_checkpoint(
-        self, path: Path, mode: ReplayRestoreMode = ReplayRestoreMode.FULL
-    ) -> None:
-        coordinator_checkpoint.restore_checkpoint(self, path, mode)
-
-    def _recover_journal(self, watermark: int) -> None:
-        coordinator_ingest.recover_journal(self, watermark)
-
-    def _log_execution(self) -> None:
-        coordinator_learning.log_execution(self)
+    _import_demonstrations = coordinator_offline.import_demonstrations
+    _offline_pretrain = coordinator_offline.offline_pretrain
+    _learn = coordinator_learning.learn
+    _should_stop = coordinator_policy.should_stop
+    _publish_policy = coordinator_policy.publish_policy
+    _log_wal_error = coordinator_ingest.log_wal_error
+    _journal_rows = coordinator_ingest.journal_rows
+    _decode_journal_payload = coordinator_ingest.decode_journal_payload
+    _ingest = coordinator_ingest.ingest
+    _log_episode = coordinator_ingest.log_episode
+    _drain_rollouts = coordinator_ingest.drain_rollouts
+    _recover_journal = coordinator_ingest.recover_journal
+    _finish_evaluation_batch = coordinator_evaluation.finish_evaluation_batch
+    _record_evaluation_stop = coordinator_evaluation.record_evaluation_stop
+    _record_evaluation_leaders = coordinator_leaders.record_evaluation_leaders
+    _checkpoint = coordinator_checkpoint.checkpoint
+    restore_checkpoint = coordinator_checkpoint.restore_checkpoint

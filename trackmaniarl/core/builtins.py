@@ -39,6 +39,21 @@ class IdentityFeaturePipeline:
         }
 
 
+class TensorFeaturePipeline:
+    """Pass tensor observations through and let replay collate the standard fields.
+
+    The resulting TrainingBatch has no duplicate raw lists in its data mapping.
+    In particular, continuous actions returned as NumPy arrays are stacked once
+    in batch.actions and reach Torch learners as tensors.
+    """
+
+    def transform_observation(self, observation: Any) -> Any:
+        return observation
+
+    def collate(self, transitions: list[Transition]) -> dict[str, Any]:
+        return {}
+
+
 class ZeroPolicy:
     """Safe policy used only by the synthetic validation path."""
 
@@ -168,21 +183,24 @@ def _load_torch_checkpoint(path: Path) -> Mapping[str, Any]:
         )
 
 
-def _write_zstd_checkpoint(state: Mapping[str, Any], temporary: Path) -> None:
+def _write_zstd_checkpoint(state: Mapping[str, Any], temporary: Path) -> int:
     import torch
     import zstandard
 
     from trackmaniarl.core import checkpoint_pickle
 
+    compressor = zstandard.ZstdCompressor(level=3)
     with temporary.open("wb") as destination:
-        with zstandard.ZstdCompressor(level=3).stream_writer(
-            destination, closefd=False
-        ) as compressed:
+        with compressor.stream_writer(destination, closefd=False) as compressed:
             # The weights-only unpickler cannot parse pickle protocol >= 4;
             # torch's default protocol keeps checkpoints loadable safely.
             torch.save(dict(state), compressed, pickle_module=checkpoint_pickle)
+            # The compressor counts all input, including Torch's ZIP framing.
+            # A compressed file's size cannot predict its decompressed size.
+            uncompressed, _, _ = compressor.frame_progression()
         destination.flush()
         os.fsync(destination.fileno())
+    return int(uncompressed)
 
 
 class TorchCheckpointCodec:
@@ -200,7 +218,13 @@ class TorchCheckpointCodec:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
         try:
-            _write_zstd_checkpoint(state, temporary)
+            size = _write_zstd_checkpoint(state, temporary)
+            if size > self.max_decompressed_bytes:
+                raise ValueError(
+                    f"decompressed checkpoint ({size} bytes) exceeds configured limit of "
+                    f"{self.max_decompressed_bytes} bytes. Previous checkpoint retained. "
+                    "Reduce replay capacity or increase max_decompressed_bytes for a new run."
+                )
             os.replace(temporary, path)
         except BaseException:
             # Clean up failures reported inside Python. Abrupt process exit or

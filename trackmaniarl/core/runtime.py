@@ -7,7 +7,6 @@ import inspect
 import random
 from contextlib import ExitStack
 from dataclasses import dataclass
-from math import isclose
 from pathlib import Path
 from typing import Any
 
@@ -48,8 +47,11 @@ def _instantiate(spec: ComponentSpec, **injected: Any) -> Any:
         parameters: dict[str, inspect.Parameter] = dict(inspect.signature(factory).parameters)
     except (TypeError, ValueError):
         parameters = {}
+    # Typed **options constructors opt in to known runtime inputs. Arbitrary
+    # user factories keep receiving only explicitly named parameters.
+    accepted = getattr(factory, "runtime_parameters", ())
     for key, value in injected.items():
-        if key in parameters and key not in kwargs:
+        if (key in parameters or key in accepted) and key not in kwargs:
             kwargs[key] = value
     try:
         return factory(**kwargs)
@@ -112,6 +114,10 @@ def _validate_training_contract(spec: RunSpec, components: _TrainingComponents) 
 
 def _validate_sequence_contract(spec: RunSpec, components: _TrainingComponents) -> None:
     sequence_length = spec.training.sequence_length
+    factory = getattr(components.learner, "model_factory", None)
+    minimum = getattr(factory, "minimum_sequence_length", 1)
+    if sequence_length < minimum:
+        raise ValueError(f"Recurrent training requires training.sequence_length >= {minimum}")
     if sequence_length == 1:
         return
     sampler = components.sampler
@@ -151,20 +157,9 @@ def _validate_history_contract(spec: RunSpec, pipeline: object) -> None:
 
 
 def _validate_reward_discount(spec: RunSpec, environment_factory: object | None) -> None:
-    from trackmaniarl.trackmania.environment import OpenPlanetEnvironmentFactory
-    from trackmaniarl.trackmania.vision_environment import VisionEnvironmentFactory
-
-    if not isinstance(
-        environment_factory, (OpenPlanetEnvironmentFactory, VisionEnvironmentFactory)
-    ):
-        return
-    factory: Any = environment_factory
-    reward_gamma = float(factory.config.reward_gamma)
-    if not isclose(spec.training.gamma, reward_gamma, rel_tol=0.0, abs_tol=1.0e-12):
-        raise ValueError(
-            "Potential-based reward shaping requires training.gamma to equal "
-            f"environment.config.reward_gamma; got {spec.training.gamma} and {reward_gamma}"
-        )
+    validate = getattr(environment_factory, "validate_training_discount", None)
+    if callable(validate):
+        validate(spec.training.gamma)
 
 
 def _redact_config(value: Any) -> Any:
@@ -198,12 +193,25 @@ class ResolvedRun:
     evaluator: Evaluator | None
     base_dir: Path = Path(".")
 
+    def learner_context(self, *, restoring_checkpoint: bool = False) -> dict[str, Any]:
+        """Build the same initialization context for every training runtime."""
+        return {
+            "seed": self.spec.training_seed,
+            "run_dir": self.run_dir,
+            "model_factory": self.model_factory,
+            "feature_pipeline": self.feature_pipeline,
+            "total_transitions": self.spec.training.total_transitions,
+            "restoring_checkpoint": restoring_checkpoint,
+        }
+
 
 def resolve_run(spec: RunSpec, *, base_dir: str | Path = ".") -> ResolvedRun:
-    project_dir = Path(base_dir)
+    project_dir = Path(base_dir).resolve()
     with ExitStack() as resources:
         resolver = _RunResolver(
-            _resolve_evaluation_paths(spec, project_dir), project_dir, resources
+            _resolve_evaluation_paths(spec.model_copy(deep=True), project_dir),
+            project_dir,
+            resources,
         )
         run = resolver.resolve()
         resources.pop_all()
@@ -266,7 +274,7 @@ class _RunResolver:
     def _instantiate_learner(self) -> Any:
         return _instantiate(
             self.spec.components.learner,
-            seed=self.spec.seed,
+            seed=self.spec.training_seed,
             model_factory=self.model_factory,
             base_dir=self.project_dir,
         )

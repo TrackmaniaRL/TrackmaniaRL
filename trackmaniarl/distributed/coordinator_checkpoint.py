@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 from trackmaniarl.core.checkpoint_milestones import CheckpointProgress, preserve_milestones
 from trackmaniarl.core.checkpoints import prune_checkpoint_family
 from trackmaniarl.core.fingerprint import fingerprint_details, fingerprint_mismatch_details
+from trackmaniarl.core.training_support import restored_training_run_id
 from trackmaniarl.distributed.coordinator_support import (
     _CheckpointWrite,
     _Counters,
@@ -221,6 +222,8 @@ def _checkpoint_state(plan: _CheckpointPlan) -> dict[str, Any]:
         "journal_contract_version": _JOURNAL_CONTRACT_VERSION,
         "journal_id": coordinator.journal.identity,
         "run_fingerprint": coordinator.fingerprint,
+        "training_run_id": coordinator.training_run_id,
+        "training_seed": coordinator.run.spec.training_seed,
         "fingerprint_manifest": _coordinator_fingerprint_manifest(coordinator),
         "learner": snapshot_value(_learner_state(plan)),
         "replay_store": snapshot_value(state_dict(coordinator.run.replay_store)),
@@ -317,6 +320,8 @@ def restore_checkpoint(
     request = _RestoreRequest(coordinator, path, mode)
     state = coordinator.run.checkpoint_codec.load(path)
     _validate_checkpoint_state(request, state)
+    # A reset of replay still uses the source optimizer and trained weights.
+    coordinator.training_run_id = restored_training_run_id(state, coordinator.run.spec)
     if request.mode is ReplayRestoreMode.LEARNER_ONLY:
         _restore_learner_only(request, state)
         coordinator._initialize_metrics()
@@ -354,7 +359,13 @@ def _validate_checkpoint_keys(state: Mapping[str, Any]) -> None:
     unexpected = (
         state.keys()
         - _CHECKPOINT_KEYS
-        - {"fingerprint_manifest", "pending_evaluation_promotions", "training_learner"}
+        - {
+            "fingerprint_manifest",
+            "pending_evaluation_promotions",
+            "training_learner",
+            "training_run_id",
+            "training_seed",
+        }
     )
     if missing or unexpected:
         raise ValueError(

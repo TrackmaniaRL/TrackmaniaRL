@@ -36,7 +36,9 @@ def fingerprint_details(spec: RunSpec, base_dir: Path) -> tuple[str, dict[str, A
     config["component_manifest"] = sorted(manifest, key=_canonical_sort_key)
     config["trackmaniarl_source_sha256"] = source_digest
     if _uses_trackmania(manifest):
-        config["builtin_contracts"] = _trackmania_contracts()
+        from trackmaniarl.trackmania.evaluation_contract import fingerprint_contracts
+
+        config["builtin_contracts"] = fingerprint_contracts()
     config = _hash_asset_paths(config, base_dir)
     _remove_evaluation_map_paths(config)
     canonical = json.dumps(config, sort_keys=True, separators=(",", ":"))
@@ -278,19 +280,6 @@ def _semantic_parameters(symbol: Any, provided: Mapping[str, Any]) -> dict[str, 
         if parameter.default is not inspect.Parameter.empty:
             parameters[name] = parameter.default
     return parameters
-
-
-def _trackmania_contracts() -> dict[str, Any]:
-    from trackmaniarl.trackmania.actions import build_brake_tap_action_table
-    from trackmaniarl.trackmania.features import LidarFeaturePipeline
-
-    _, action_table = build_brake_tap_action_table()
-    action_bytes = b"".join(item.tobytes() for item in action_table)
-    return {
-        "action_table_sha256": hashlib.sha256(action_bytes).hexdigest(),
-        "feature_schema": LidarFeaturePipeline.schema_version,
-        "feature_fields": LidarFeaturePipeline.source_fields,
-    }
 
 
 def _hash_asset_paths(value: Any, base_dir: Path) -> Any:

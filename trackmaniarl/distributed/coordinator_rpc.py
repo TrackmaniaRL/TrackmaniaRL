@@ -62,6 +62,7 @@ def start_server(coordinator: Coordinator) -> None:
 def _server_options(coordinator: Coordinator) -> tuple[tuple[str, int], ...]:
     maximum = coordinator.run.spec.distributed.max_message_bytes
     return (
+        ("grpc.so_reuseport", 0),
         ("grpc.max_receive_message_length", maximum),
         ("grpc.max_send_message_length", maximum),
     )
@@ -87,11 +88,17 @@ def _rpc_handlers(coordinator: Coordinator) -> dict[str, grpc.RpcMethodHandler]:
 def _bind_server(
     coordinator: Coordinator, server: grpc.Server, executor: ThreadPoolExecutor
 ) -> None:
-    bound_port = server.add_insecure_port(coordinator.bind)
-    if bound_port == 0:
+    try:
+        bound_port = server.add_insecure_port(coordinator.bind)
+        if bound_port == 0:
+            raise RuntimeError("gRPC returned no listening port")
+        server.start()
+    except RuntimeError as exc:
         executor.shutdown(wait=False, cancel_futures=True)
-        raise RuntimeError(f"could not bind distributed learner to {coordinator.bind}")
-    server.start()
+        raise RuntimeError(
+            f"Could not bind the learner to {coordinator.bind}. Check distributed.port "
+            "or --bind and choose an unused endpoint."
+        ) from exc
     coordinator._server = server
     coordinator._bound_port = bound_port
     coordinator._rpc_executor = executor

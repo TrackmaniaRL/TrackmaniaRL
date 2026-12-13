@@ -4,8 +4,42 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from math import isclose
 from pathlib import Path
 from typing import Any
+
+from trackmaniarl.core.spec import RunSpec
+
+
+def restored_training_run_id(state: Mapping[str, Any], spec: RunSpec) -> str | None:
+    """Keep lineage across resumes, including an unknown legacy identity."""
+    identifier = state.get("training_run_id")
+    if identifier is None:
+        return None
+    if not (
+        isinstance(identifier, str)
+        and len(identifier) == 32
+        and all(c in "0123456789abcdef" for c in identifier)
+    ):
+        raise ValueError("Invalid training_run_id in checkpoint")
+    seed = state.get("training_seed")
+    if isinstance(seed, bool) or not isinstance(seed, int) or seed != spec.training_seed:
+        raise ValueError("Checkpoint training_seed does not match the effective learner seed")
+    return identifier
+
+
+def update_credit(spec: RunSpec, credit: float, accepted: range) -> float:
+    """Accrue credit after warmup, independently of when replay can spend it."""
+    training = spec.training
+    start = max(training.warmup_transitions, accepted.start)
+    credit += max(0, accepted.stop - start) * training.updates_per_transition
+    # Ten single-row chunks at UTD 0.1 must also earn one whole update.
+    nearest = round(credit)
+    if nearest > 0 and isclose(credit, nearest, rel_tol=0.0, abs_tol=1e-12):
+        credit = float(nearest)
+    if spec.distributed.strict_update_budget:
+        return credit
+    return min(credit, float(spec.distributed.max_update_credit))
 
 
 @dataclass(frozen=True, slots=True)

@@ -32,7 +32,7 @@ def has_active_actor(coordinator: Coordinator) -> bool:
 
 def can_update(coordinator: Coordinator) -> bool:
     return not coordinator._external_stop_requested() and (
-        coordinator._has_active_actor()
+        has_active_actor(coordinator)
         or coordinator.counters.transitions >= coordinator.run.spec.training.total_transitions
         or drain_requested(coordinator)
     )
@@ -59,8 +59,10 @@ def _publication_due(publication: _PolicyPublication) -> bool:
     coordinator = publication.coordinator
     if coordinator.counters.updates == coordinator._last_policy_update:
         return False
+    settings = coordinator.run.spec.distributed
+    lag = coordinator.counters.updates - coordinator._last_policy_update
     elapsed = publication.now - coordinator._last_policy_publish
-    return elapsed >= coordinator.run.spec.distributed.policy_refresh_s
+    return lag >= settings.hard_policy_lag_updates or elapsed >= settings.policy_refresh_s
 
 
 def _policy_payload(coordinator: Coordinator) -> bytes:
@@ -96,10 +98,6 @@ def should_stop(coordinator: Coordinator) -> bool:
 def drain_requested(coordinator: Coordinator) -> bool:
     requested = getattr(coordinator.external_stop, "drain_requested", None)
     return bool(callable(requested) and requested())
-
-
-def external_stop_requested(coordinator: Coordinator) -> bool:
-    return bool(coordinator.external_stop is not None and coordinator.external_stop.is_set())
 
 
 def log_execution(coordinator: Coordinator) -> None:

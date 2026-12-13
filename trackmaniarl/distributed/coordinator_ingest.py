@@ -7,12 +7,14 @@ from queue import Empty
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
+from trackmaniarl.core.training_support import update_credit
 from trackmaniarl.distributed import coordinator_episode_ingest, coordinator_leaders
 from trackmaniarl.distributed.coordinator_evaluation import (
     _bucket_key,
     _evaluation_batch_stats,
     _progress_bin_metrics,
     recover_evaluation_stop,
+    timed_race_finish,
 )
 from trackmaniarl.distributed.coordinator_learning import ready_to_update
 from trackmaniarl.distributed.coordinator_support import snapshot_value
@@ -116,6 +118,7 @@ def ingest(coordinator: Coordinator, value: Mapping[str, Any], row_id: int) -> N
             evaluations = []
     batch = _ingest_batch(coordinator, value, row_id)
     before = coordinator.counters.transitions
+    coordinator._checkpoint_safe = False
     _append_transitions(batch)
     _credit_updates(coordinator, before)
     _record_actor_sequence(coordinator, value)
@@ -129,6 +132,7 @@ def ingest(coordinator: Coordinator, value: Mapping[str, Any], row_id: int) -> N
     _ingest_evaluation_summaries(coordinator, value, evaluations)
     coordinator.counters.journal_applied_frontier = row_id
     _finish_ingest(batch, evaluations)
+    coordinator._checkpoint_safe = True
 
 
 def _ingest_batch(coordinator: Coordinator, value: Mapping[str, Any], row_id: int) -> _IngestBatch:
@@ -152,16 +156,9 @@ def _append_transitions(batch: _IngestBatch) -> None:
 
 
 def _credit_updates(coordinator: Coordinator, before: int) -> None:
-    ready = coordinator.run.spec.training.warmup_transitions
-    newly_trainable = max(0, coordinator.counters.transitions - ready) - max(0, before - ready)
-    credit = coordinator.counters.update_credit + (
-        newly_trainable * coordinator.run.spec.training.updates_per_transition
-    )
-    config = coordinator.run.spec.distributed
-    # Strict runs preserve every update; max_update_credit becomes the threshold
-    # for actor backpressure at episode boundaries, not a lossy accumulator cap.
-    coordinator.counters.update_credit = (
-        credit if config.strict_update_budget else min(config.max_update_credit, credit)
+    counters = coordinator.counters
+    counters.update_credit = update_credit(
+        coordinator.run.spec, counters.update_credit, range(before, counters.transitions)
     )
 
 
@@ -229,6 +226,7 @@ def _ingest_evaluation_summary(
         return
     payload = {
         **summary,
+        "finish_time_s": summary["finish_time_s"] if finished else None,
         "index": coordinator.counters.evaluations,
         "finish_rate": coordinator.counters.evaluation_finishes / coordinator.counters.evaluations,
         **bucket_metrics,
@@ -244,7 +242,9 @@ def _evaluation_bucket_metrics(evaluation: _EvaluationSummary) -> dict[str, floa
     finish_time_s = float(evaluation.summary["finish_time_s"])
     for bucket in coordinator._time_buckets:
         key = _bucket_key(bucket)
-        hit = evaluation.finished and finish_time_s < bucket
+        hit = (
+            evaluation.finished and timed_race_finish(evaluation.summary) and finish_time_s < bucket
+        )
         count = coordinator.counters.evaluation_bucket_finishes.get(key, 0) + int(hit)
         coordinator.counters.evaluation_bucket_finishes[key] = count
         metrics[key] = float(hit)
@@ -274,6 +274,7 @@ def _ingest_payload(batch: _IngestBatch) -> dict[str, Any]:
             0, coordinator.counters.updates - int(batch.value["policy_version"])
         ),
         "utd": coordinator.counters.updates / max(1, trainable),
+        "update_credit": coordinator.counters.update_credit,
         "queue_delay_s": max(0.0, batch.now - float(batch.value.get("_enqueued_at", batch.now))),
         "rollout_queue_depth": coordinator._rollouts.qsize(),
     }
@@ -321,6 +322,7 @@ def _episode_payload(
 ) -> dict[str, Any]:
     return {
         **summary,
+        "finish_time_s": summary["finish_time_s"] if summary["finished"] else None,
         "index": coordinator.counters.episodes,
         "finish_count": coordinator.counters.finishes,
         "finish_rate": coordinator.counters.finishes / coordinator.counters.episodes,
