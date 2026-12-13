@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 import socket
 import sys
 import threading
@@ -108,6 +109,20 @@ class ActorRuntime:
     def _initialize_spool(self) -> None:
         actor_directory = "actor-" + hashlib.sha256(self.actor_id.encode("utf-8")).hexdigest()
         self.spool_dir = self._spool_directory(actor_directory)
+        legacy_name = re.sub(r"[^A-Za-z0-9_.-]", "_", self.actor_id)
+        if legacy_name not in ("", ".", ".."):
+            legacy = self._spool_directory(legacy_name)
+            if (
+                legacy != self.spool_dir
+                and legacy.is_dir()
+                and any(
+                    p.stem.isdigit() and p.suffix in {".rollout", ".tmp"} for p in legacy.iterdir()
+                )
+            ):
+                raise RuntimeError(
+                    f"Pending actor spool at {legacy}. Verify ownership and drain it "
+                    "with the previous actor version before restarting."
+                )
         self.spool_dir.mkdir(parents=True, exist_ok=True)
         self._recover_spool_temporaries()
         self._spool_lock = threading.Lock()

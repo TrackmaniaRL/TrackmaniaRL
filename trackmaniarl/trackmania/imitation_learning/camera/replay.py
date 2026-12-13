@@ -33,7 +33,7 @@ def load_demonstration_transitions(
     pipeline_config = getattr(context.pipeline, "config", None)
     if getattr(pipeline_config, "control_history", "measured") == "issued":
         raise ValueError(
-            "v1 human demonstrations contain measured controls, not issued commands; "
+            "human demonstrations contain measured controls, not issued commands; "
             "use measured control history in a separate demonstration experiment"
         )
     expected, points = build_recording_contract(config, context.capture)
@@ -77,7 +77,7 @@ def load_demonstration_transitions(
         )
         if scored.terminated:
             raise ValueError(f"camera demonstration reward terminated early: {scored.reason}")
-        # v1 recordings omit the finish image: retain only measured pairs and bootstrap
+        # Recordings omit the finish image: retain only measured pairs and bootstrap
         # at their truncated end, without fabricating a finish bonus or observation.
         transitions.append(
             Transition(

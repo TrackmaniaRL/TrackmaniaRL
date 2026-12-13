@@ -130,6 +130,7 @@ def _verify_manifest(run: BenchmarkRun, paths: dict[str, Path], payload: dict[st
     item = suite.maps[0]
     if (
         manifest.get("run_id") != spec.run_id
+        or run.run_id != spec.run_id
         or spec.seed != run.training_seed
         or (item.id, item.expected_map_uid) != (run.map_id, run.map_uid)
         or suite.trials_per_map != run.expected_trials

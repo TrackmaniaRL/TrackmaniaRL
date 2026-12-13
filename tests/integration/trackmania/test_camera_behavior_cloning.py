@@ -64,17 +64,17 @@ def _prepare(tmp_path: Path) -> tuple[Path, Path]:
     demos.mkdir()
     contract = recording_contract(config_path)
     for index in range(3):
-        frames = np.random.default_rng(index).integers(0, 255, (6, 90, 160, 3), dtype=np.uint8)
-        telemetry = np.zeros((6, 33), dtype=np.float32)
-        telemetry[:, 3] = np.arange(6) * 50
+        frames = np.random.default_rng(index).integers(0, 255, (64, 90, 160, 3), dtype=np.uint8)
+        telemetry = np.zeros((64, 33), dtype=np.float32)
+        telemetry[:, 3] = 10 + np.arange(64) * 50
         telemetry[:, 12], telemetry[:, 14] = 1, 1
         np.savez_compressed(
             demos / f"lap-{index}.npz",
             frames=frames,
             telemetry=telemetry,
-            actions=np.full(6, 40, dtype=np.int64),
+            actions=np.full(64, 40, dtype=np.int64),
             timestamps_ms=telemetry[:, 3],
-            finish_time_s=1.0,
+            finish_time_s=3.25,
             metadata=json.dumps(contract),
         )
     return config_path, demos
@@ -205,7 +205,7 @@ def test_camera_demos_replay_real_pairs_with_bootstrap_and_imitation(tmp_path: P
     factory = VisionEnvironmentFactory(**config["components"]["environment"]["kwargs"])
     pipeline = DrivingVisionFeaturePipeline()
     transitions = factory.load_demonstration(demos / "lap-0.npz", pipeline)
-    assert len(transitions) == 5  # Six measured images provide only five next-state pairs.
+    assert len(transitions) == 63  # The last image has no measured successor.
     assert transitions[-1].truncated
     assert not transitions[-1].terminated
     assert all(t.info["is_demo"] and not t.terminated for t in transitions)

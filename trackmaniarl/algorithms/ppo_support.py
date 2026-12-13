@@ -46,6 +46,37 @@ class _AdvantageRecurrence:
     gae_lambda: float
 
 
+def _valid_mapping_key(key: Any) -> bool:
+    match key:
+        case ["tuple", list(items)]:
+            return all(_valid_mapping_key(item) for item in items)
+        case ["float", str(value)]:
+            number = float.fromhex(value)
+            return not math.isnan(number) and number.hex() == value
+        case ["bytes", str(value)]:
+            return bytes.fromhex(value).hex() == value
+        case ["numpy", str(dtype), str(value)]:
+            scalar = np.dtype(dtype)
+            return not scalar.hasobject and len(bytes.fromhex(value)) == scalar.itemsize
+        case [tag, value] if type(value) in (str, int, bool, type(None)):
+            return bool(tag == type(value).__name__)
+    return False
+
+
+def _validate_path(path: str) -> None:
+    try:
+        parts = json.loads(path)
+        if not isinstance(parts, list) or json.dumps(parts, separators=(",", ":")) != path:
+            raise ValueError
+        for kind, key in parts:
+            if kind == "tuple" and type(key) is int and key >= 0:
+                continue
+            if kind != "mapping" or not _valid_mapping_key(key):
+                raise ValueError
+    except (ValueError, TypeError, OverflowError) as error:
+        raise ValueError("invalid PPO observation normalizer path") from error
+
+
 class _ObservationNormalizer:
     def __init__(self, config: NormalizerConfig) -> None:
         self.enabled = config.enabled
@@ -55,7 +86,23 @@ class _ObservationNormalizer:
     def normalize(self, value: Any, sample_dimensions: int) -> Any:
         if not self.enabled:
             return value
-        return _map_tensor_tree(value, self._normalize_leaf)
+        if not self._moments:
+            return value
+        seen: set[str] = set()
+
+        def normalize_leaf(path: str, leaf: torch.Tensor) -> torch.Tensor:
+            seen.add(path)
+            moments = self._moments.get(path)
+            if moments is None or moments.mean.shape != leaf.shape[sample_dimensions:]:
+                raise ValueError(f"PPO observation statistics mismatch for {path}")
+            mean = moments.mean.to(leaf.device)
+            variance = moments.variance.to(leaf.device)
+            return ((leaf - mean) / (variance + 1e-8).sqrt()).clamp(-self.clip, self.clip)
+
+        result = _map_tensor_tree(value, normalize_leaf)
+        if seen != self._moments.keys():
+            raise ValueError("unexpected PPO observation statistics")
+        return result
 
     def update(self, value: Any, sample_dimensions: int) -> None:
         if not self.enabled:
@@ -64,14 +111,6 @@ class _ObservationNormalizer:
             value,
             lambda path, leaf: self._update_leaf(path, leaf, sample_dimensions),
         )
-
-    def _normalize_leaf(self, path: str, value: torch.Tensor) -> torch.Tensor:
-        moments = self._moments.get(path)
-        if moments is None:
-            return value
-        mean = moments.mean.to(value.device)
-        variance = moments.variance.to(value.device)
-        return ((value - mean) / (variance + 1e-8).sqrt()).clamp(-self.clip, self.clip)
 
     def _update_leaf(self, path: str, value: torch.Tensor, sample_dimensions: int) -> torch.Tensor:
         dimensions = tuple(range(sample_dimensions))
@@ -96,10 +135,14 @@ class _ObservationNormalizer:
         path_format = state.get("path_format")
         if type(path_format) is not int or path_format != 2:
             raise ValueError("unsupported PPO observation normalizer path format")
-        self._moments = {
-            str(key): _Moments.from_state(cast(Mapping[str, Any], value))
-            for key, value in cast(Mapping[str, Any], state["moments"]).items()
-        }
+        moments = {}
+        for key, value in state["moments"].items():
+            _validate_path(key)
+            item = _Moments.from_state(value)
+            if item.mean.shape != item.variance.shape:
+                raise ValueError("inconsistent PPO observation statistics")
+            moments[key] = item
+        self._moments = moments
 
 
 class _RewardNormalizer:

@@ -5,6 +5,7 @@ import threading
 from collections.abc import Mapping
 from pathlib import Path
 from queue import Queue
+from types import SimpleNamespace
 from typing import Any, cast
 
 import grpc
@@ -84,6 +85,15 @@ def test_fsynced_actor_spool_survives_exit_and_is_removed_only_after_ack(
     assert actor.client.calls == 1
     assert not path.exists()
     assert actor._spool_bytes_total == 0
+    actor.base_dir = tmp_path
+    actor.spec = SimpleNamespace(artifacts_dir="artifacts", run_id="run")
+    legacy = actor._spool_directory(actor.actor_id)
+    legacy.mkdir(parents=True)
+    pending = legacy / "00000000000000000007.rollout"
+    pending.write_bytes(b"pending")
+    with pytest.raises(RuntimeError, match="spool"):
+        actor._initialize_spool()
+    assert pending.read_bytes() == b"pending"
 
 
 class _ImmediateStop:

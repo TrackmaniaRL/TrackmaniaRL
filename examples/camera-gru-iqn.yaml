@@ -90,6 +90,8 @@ components:
       capacity: 100000
   sampler:
     class_path: trackmaniarl.core.replay:PrioritizedSampler
+    kwargs:
+      allow_padded_history: true
   evaluator:
     class_path: trackmaniarl.trackmania.evaluation:TrackmaniaEvaluator
 evaluation:

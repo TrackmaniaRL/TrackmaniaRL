@@ -17,6 +17,7 @@ from trackmaniarl.core.contracts import ReplayStore
 from trackmaniarl.core.data import BatchRequest, PriorityUpdate, TrainingBatch, TransitionId
 from trackmaniarl.core.replay.batches import (
     _BatchBuild,
+    _eligible_n_step_ids,
     _make_batch,
 )
 from trackmaniarl.core.replay.store import _IncrementalReplayStore, _is_incremental_store
@@ -171,6 +172,26 @@ class PrioritizedSampler:
             self._maximum_priority = 1.0
         # First binding after checkpoint restore keeps the restored priorities.
         self._replay_store = store
+
+    def _eligible_counts(self, store: ReplayStore, request: BatchRequest) -> tuple[int, int]:
+        if not _is_incremental_store(store):
+            ids = _eligible_n_step_ids(store, request)
+            flags = prioritized_fallback._fallback_flags(self, ids, store.get(ids))
+            return len(ids), sum(flags.expert.values())
+        with store.sampling_transaction(), self._lock:
+            self._bind_store(store)
+            self._synchronize_incremental_store(store, request.n_step, request.sequence_length)
+            return self._active_count, self._expert_active_count
+
+    def validate_expert_pool(self, store: ReplayStore, request: BatchRequest) -> None:
+        fraction = max(
+            self._expert_fraction_at(request.transition_count), self.expert_fraction_final or 0.0
+        )
+        if round(request.batch_size * fraction) and not self._eligible_counts(store, request)[1]:
+            raise ValueError("expert_fraction requires eligible demonstrations before training")
+
+    def can_sample(self, store: ReplayStore, request: BatchRequest) -> bool:
+        return self._eligible_counts(store, request)[0] >= request.batch_size
 
     def sample(self, store: ReplayStore, request: BatchRequest) -> TrainingBatch:
         if _is_incremental_store(store):

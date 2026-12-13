@@ -156,7 +156,8 @@ class TrackBenchmarkPolicy:
         values = self._enforce_envelope(values, progress)
         if spec.drive_exit and 0.568 <= progress < spec.drive_stop:
             allowed = torch.arange(78, device=values.device) == 75
-            values = values.masked_fill(~allowed, -torch.inf)
+            force_drive = torch.isfinite(values[..., 75:76])
+            values = values.masked_fill(force_drive & ~allowed, -torch.inf)
         self.current["changed"] += int(values.argmax() != original.argmax())
         return values
 

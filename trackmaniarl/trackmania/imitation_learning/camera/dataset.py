@@ -93,9 +93,18 @@ def load_recording(path: Path, contract: dict[str, Any]) -> dict[str, Any]:
     if (times < 0).any() or not np.array_equal(times, telemetry[:, 3]):
         raise ValueError("demo telemetry and image timestamps must agree")
     finish = float(data["finish_time_s"].item())
-    if not np.isfinite(finish) or times[-1] >= finish * 1000:
-        raise ValueError("demo must finish after its last observation")
+    validate_lap(times, finish, interval)
     return data
+
+
+def validate_lap(times: np.ndarray, finish_s: float, interval_ms: float) -> None:
+    if len(times) < 64 or not 0 < times[0] <= 500:
+        raise ValueError(
+            "a complete lap must start within 500 ms and include at least 64 decisions"
+        )
+    # The recorder drops the unfinished control window at the finish line.
+    if not 0 < finish_s * 1000 - float(times[-1]) <= 4 * interval_ms:
+        raise ValueError("demo must finish shortly after its last observation")
 
 
 def sequence_batch(

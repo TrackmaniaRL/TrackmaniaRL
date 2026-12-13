@@ -44,6 +44,12 @@ def _policy(name: str) -> TrackBenchmarkPolicy:
 
 
 def test_envelope_chooses_highest_q_allowed_and_respects_window() -> None:
+    for name in ("envelope-drive", "envelope-drive-long", "drive-neighbors"):
+        drive = _policy(name)
+        drive.base._q_values = lambda features, mode: torch.arange(78).float()[None]
+        drive.envelope[:] = False
+        drive.envelope[:, 69] = True
+        assert drive._values(torch.zeros(1, 256), 0.58).argmax().item() == 69
     policy = _policy("envelope")
     policy.envelope[:] = False
     policy.envelope[:, [69, 75]] = True

@@ -48,7 +48,7 @@ evaluation map. If the reward points specify a map checksum, also supply the
 map file. Set a run ID and memory budget. Check the capture rectangle before
 recording. The recorder saves everything inside it.
 
-For v1 human demonstrations, use a fixed crop, telemetry, measured controls
+For human demonstrations, use a fixed crop, telemetry, measured controls
 and the full set of 78 actions. During RL you can use the commands the agent
 issued by setting `control_history: issued` and enabling both
 `include_command_history` and `include_telemetry`.
@@ -65,6 +65,15 @@ python -m examples.camera_behavior_cloning train run-bc.yaml demos
 python -m examples.camera_behavior_cloning export run.yaml path/to/bc-best-validation.pt
 ```
 
+Record new laps if you have v1 camera archives. The v2 recorder keeps the
+measured controls from the decision packet. It averages subsequent inputs
+only to label the action. Each lap must start within 500 ms of the start
+and contain at least 64 decisions.
+
+Export transfers weights only. Both examples can train on online replay
+alone. To reserve batch slots for expert laps, import demonstrations before
+training and set the sampler's `expert_fraction` and `expert_demo_time_s`.
+
 The example uses `trackmaniarl.trackmania.imitation_learning.camera`.
 The exporter writes `iqn-bc-initialized.pt` beside the selected checkpoint
 and `run-warm.yaml` beside your configuration. It copies the encoder and
@@ -75,7 +84,7 @@ head starts at zero.
 Review `run-warm.yaml` before starting the new run. The warmup lasts 1,000
 transitions. Pass `--preserve-exploration` to keep your exploration settings.
 
-If you also load v1 demonstrations into replay, the last measured transition
+If you also load camera demonstrations into replay, the last measured transition
 is truncated because the recording has no image of the finish.
 
 ## Evaluate your own policy

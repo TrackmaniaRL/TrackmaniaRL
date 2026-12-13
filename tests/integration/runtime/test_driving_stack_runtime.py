@@ -29,7 +29,7 @@ def test_stack_iqn_replay_target_history_update_and_restore(tmp_path: Path) -> N
     config["components"].pop("evaluator")
     config["artifacts_dir"] = str(tmp_path)
     config["components"]["replay_store"]["kwargs"]["capacity"] = 64
-    config["components"]["sampler"]["kwargs"].update(expert_fraction=1, expert_fraction_final=1)
+    config["components"]["sampler"]["kwargs"].update(expert_fraction=1, expert_demo_time_s=30)
     config["components"]["learner"]["kwargs"]["execution"] = {
         "device": "cpu",
         "precision": "float32",

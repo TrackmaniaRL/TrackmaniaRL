@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from trackmaniarl.core.replay.readiness import validate_replay
 from trackmaniarl.core.runtime import prepare_run, record_run_attempt, resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.core.training import TrainingResult
@@ -39,6 +40,7 @@ def _run_forever(coordinator: Coordinator) -> TrainingResult:
     coordinator._prepare_training()
     _restore_or_validate_run(coordinator)
     coordinator._import_demonstrations()
+    validate_replay(coordinator.run, coordinator.counters.transitions)
     if coordinator.resume_checkpoint is None or coordinator.demo_paths:
         coordinator._offline_pretrain()
     coordinator._publish_policy(PolicyPublicationMode.FORCED)

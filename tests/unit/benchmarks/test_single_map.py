@@ -382,3 +382,7 @@ def test_confirmatory_seeds_require_the_same_map_asset_and_trial_budget(
     else:
         result = aggregate_registry(path)
         assert result["groups"][0]["independent_training_seeds"] == 2
+        registry["runs"][0]["run_id"] = "unrelated-run"
+        _json(path, registry)
+        with pytest.raises(ValueError, match="manifest"):
+            aggregate_registry(path)

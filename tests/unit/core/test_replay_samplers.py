@@ -60,6 +60,12 @@ def test_prioritized_sampler_state_round_trips_current_schema() -> None:
     restored.load_state_dict(state)
 
     assert restored.sample(store, BatchRequest(batch_size=4)).transition_ids == expected
+    sibling = PrioritizedSampler(IdentityFeaturePipeline())
+    sibling.load_state_dict(state)
+    sibling.sample(store, BatchRequest(batch_size=4))
+    before = float(state["priorities"][0])
+    restored.update_priorities(PriorityUpdate([0], [20.0]))
+    assert state["priorities"][0] == sibling.state_dict()["priorities"][0] == before
 
 
 def test_sequence_sampler_uses_linked_episode_windows_and_n_step_targets() -> None:

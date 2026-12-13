@@ -90,6 +90,14 @@ def test_owed_updates_preserve_durable_rows_and_release_submit_wakeups(
     coordinator: Coordinator,
 ) -> None:
     coordinator.counters.update_credit = 2.0
+    training = coordinator.run.spec.training
+    original = coordinator.run
+    spec = original.spec.model_copy(
+        update={"training": training.model_copy(update={"batch_size": 2})}
+    )
+    coordinator.run = replace(original, spec=spec)
+    assert _policy_response(coordinator, 0, -1)["collect_allowed"]
+    coordinator.run = original
     _append(coordinator, 3)
     coordinator._drain_rollouts(64)
     assert coordinator._rollouts.empty()

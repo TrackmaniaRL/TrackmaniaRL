@@ -15,6 +15,7 @@ from torch.nn import functional as F
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.actions import select_brake_tap_actions
 from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.imitation_learning.camera.dataset import validate_lap
 from trackmaniarl.trackmania.reward_points import RewardPoints
 from trackmaniarl.trackmania.session import OpenPlanetSessionClient
 from trackmaniarl.trackmania.telemetry import OpenPlanetClient, OpenPlanetClientConfig
@@ -37,7 +38,7 @@ def _recording_setup(config_path: Path) -> tuple[dict[str, Any], TrackmaniaEnvir
         raise ValueError("driving recordings require a vision environment")
     factory = VisionEnvironmentFactory(**{"base_dir": config_path.parent, **component.kwargs})
     if factory.window_capture is not None or not factory.include_telemetry:
-        raise ValueError("v1 demonstrations require fixed capture with telemetry")
+        raise ValueError("camera demonstrations require fixed capture with telemetry")
     if factory.include_command_history:
         raise ValueError("human demonstrations do not include issued commands")
     contract, _ = build_recording_contract(factory.config, factory.capture.model_dump())
@@ -53,7 +54,7 @@ def build_recording_contract(
         raise ValueError("driving demonstrations require decision_interval_ms")
     points = RewardPoints(config.reward_points_path, expected_map_uid=config.expected_map_uid)
     return {
-        "format": "trackmaniarl-driving-demo-v1",
+        "format": "trackmaniarl-driving-demo-v2",
         "map_uid": points.map_uid,
         "reward_sha256": points.sha256,
         "interval_ms": config.decision_interval_ms,
@@ -112,7 +113,6 @@ def _record_episode(client: OpenPlanetClient, source: Any, interval_ms: float) -
         frame = client.read().values
     print("Recording active; drive to the finish.", flush=True)
     images, telemetry, actions, timestamps = [], [], [], []
-    previous_controls = np.zeros(3, dtype=np.float32)
     _, action_table = select_brake_tap_actions(None)
     table = np.asarray(action_table)
     allowed = np.flatnonzero(table[:, 1] >= 0)
@@ -139,15 +139,14 @@ def _record_episode(client: OpenPlanetClient, source: Any, interval_ms: float) -
         label_controls = np.mean(controls, axis=0)
         distances = np.square(table[allowed] - label_controls).sum(axis=1)
         action = int(allowed[np.argmin(distances)])
-        # Only the preceding control window is observable; current labels never enter state.
-        state[30:33] = previous_controls[[2, 0, 1]]
-        previous_controls = label_controls
+        # Keep the decision packet intact. Only the label uses later controls.
         images.append(rgb)
         telemetry.append(state)
         actions.append(action)
         timestamps.append(started)
-    if not bool(frame[2]) or len(actions) < 64:
-        raise ValueError("a complete lap with at least 64 decisions is required")
+    if not bool(frame[2]):
+        raise ValueError("lap did not finish")
+    validate_lap(np.asarray(timestamps), float(frame[3]) / 1000, interval_ms)
     return {
         "frames": np.stack(images),
         "telemetry": np.stack(telemetry),

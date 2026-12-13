@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -29,6 +30,7 @@ from trackmaniarl.algorithms import (
     TruncatedQuantileCritic,
 )
 from trackmaniarl.algorithms.ppo_support import AdvantageInputs, generalized_advantage_estimate
+from trackmaniarl.algorithms.ppo_update import PPOUpdater
 from trackmaniarl.algorithms.truncated_quantile_critic import _truncate_quantile_mixture
 from trackmaniarl.core.data import TrainingBatch
 
@@ -216,6 +218,17 @@ def test_ppo_sequence_updates_anneal_and_persist_runtime_state(
     ppo_sequence_case: tuple[ProximalPolicyOptimization, TrainingBatch],
 ) -> None:
     learner, batch = ppo_sequence_case
+    zero = torch.zeros(1, 1)
+    singleton = SimpleNamespace(
+        rewards=torch.ones_like(zero),
+        old_values=zero,
+        next_observations=zero,
+        discounts=zero,
+        episode_ends=torch.ones_like(zero, dtype=torch.bool),
+    )
+    owner = SimpleNamespace(model=SimpleNamespace(value=lambda obs: zero), gae_lambda=0.95)
+    advantage, returns = PPOUpdater(owner)._advantages(singleton)
+    assert advantage.item() == returns.item() == 1
     learner.update(batch)
 
     annealed = learner.update(batch)

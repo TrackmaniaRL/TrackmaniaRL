@@ -150,10 +150,6 @@ components:
   sampler:
     class_path: trackmaniarl.core.replay:PrioritizedSampler
     kwargs:
-      expert_demo_time_s: 30.0
-      expert_fraction: 0.25
-      expert_fraction_final: 0.1
-      expert_fraction_anneal_transitions: 200000
       uniform_mix: 0.1
   evaluator:
     class_path: trackmaniarl.trackmania.evaluation:TrackmaniaEvaluator

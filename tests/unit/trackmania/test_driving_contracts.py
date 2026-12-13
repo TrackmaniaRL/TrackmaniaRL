@@ -9,6 +9,10 @@ import numpy as np
 import pytest
 import torch
 
+from trackmaniarl.core.builtins import IdentityFeaturePipeline
+from trackmaniarl.core.data import Transition
+from trackmaniarl.core.replay import InMemoryReplayStore, PrioritizedSampler
+from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.models.composite import BatchLayout, CompositeModules
 from trackmaniarl.models.driving_stack import DrivingStackValueModel
 from trackmaniarl.models.encoders.driving_stack import DrivingStackEncoder
@@ -17,6 +21,7 @@ from trackmaniarl.models.strategies import ScalarValueStrategy
 from trackmaniarl.models.temporal import IdentityTemporalCore
 from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
 from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.imitation_learning.camera.dataset import validate_lap
 from trackmaniarl.trackmania.imitation_learning.camera.recording import _record_episode
 from trackmaniarl.trackmania.imitation_learning.camera.replay import (
     DrivingReplayContext,
@@ -63,14 +68,16 @@ class _RecordedLap:
     read_next = read
 
 
-def test_recording_uses_only_previous_control_window_as_observation() -> None:
+def test_recording_keeps_decision_packet_separate_from_action_labels() -> None:
     data = _record_episode(_RecordedLap(), _Frames(), 50)
     assert data["frames"].shape == (64, 90, 160, 3)
     np.testing.assert_array_equal(data["actions"], [3, 75] * 32)
-    np.testing.assert_array_equal(data["telemetry"][0, 30:33], [0, 0, 0])
-    np.testing.assert_array_equal(data["telemetry"][1, 30:33], [-1, 1, 0])
-    np.testing.assert_array_equal(data["telemetry"][2, 30:33], [1, 1, 0])
-    assert data["finish_time_s"] > data["timestamps_ms"][-1] / 1000
+    np.testing.assert_array_equal(data["telemetry"][:, 30:33], [[1, 1, 0]] * 64)
+    times = data["timestamps_ms"]
+    with pytest.raises(ValueError, match="complete lap"):
+        validate_lap(times + 10000, 13.25, 50)
+    with pytest.raises(ValueError, match="finish"):
+        validate_lap(times, 63, 50)
 
 
 def test_issued_command_is_causal_independent_of_lagged_telemetry_and_resets() -> None:
@@ -136,3 +143,28 @@ def test_masked_stack_uses_first_real_frame_and_matches_live_reset(channels: int
                 )
                 if position >= 3:
                     torch.testing.assert_close(actual[row, position - 3], expected[0])
+
+
+def test_camera_examples_can_sample_online_after_warmup() -> None:
+    for name, length in (("stack", 251), ("gru", 50)):
+        spec = RunSpec.from_yaml(Path(f"examples/camera-{name}-iqn.yaml"))
+        rows = spec.training.warmup_transitions + 100
+        store = InMemoryReplayStore(rows)
+        for i in range(rows):
+            step = i % length
+            store.append(
+                Transition(
+                    float(i),
+                    3,
+                    1.0,
+                    float(i + 1),
+                    step == length - 1,
+                    False,
+                    episode_id=str(i // length),
+                    step=step,
+                )
+            )
+        sampler = PrioritizedSampler(IdentityFeaturePipeline(), **spec.components.sampler.kwargs)
+        request = spec.training.batch_request(transition_count=rows)
+        assert sampler.can_sample(store, request)
+        sampler.sample(store, request)

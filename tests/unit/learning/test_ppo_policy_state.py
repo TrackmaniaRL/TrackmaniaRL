@@ -75,6 +75,12 @@ def test_rejected_normalizer_leaves_ppo_weights_and_optimizer_untouched() -> Non
     learner = _learner()
     original = deepcopy(learner.state_dict())
     invalid = deepcopy(original)
+    normalizer = _normalizer()
+    normalizer.update({"speed": torch.ones(2, 1)}, 1)
+    state = dict(normalizer.state_dict())
+    state["moments"] = {"root.speed": next(iter(state["moments"].values()))}
+    with pytest.raises(ValueError, match="path"):
+        normalizer.load_state_dict(state)
     invalid["observation_normalizer"]["path_format"] = 1
     invalid["optimizer"]["param_groups"][0]["lr"] = 22.0
     next(iter(invalid["model"].values())).add_(1)

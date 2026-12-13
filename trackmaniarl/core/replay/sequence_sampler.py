@@ -151,19 +151,33 @@ class SequenceSampler:
         shape = _SequenceBatchShape(batch, request.batch_size, length, next_observations)
         return _reshape_training_batch(shape)
 
+    def can_sample(self, store: ReplayStore, request: BatchRequest) -> bool:
+        length = request.sequence_length if request.sequence_length > 1 else self.sequence_length
+        if type(store) is InMemoryReplayStore:
+            with store.sampling_transaction():
+                index = self._synchronized_index(store, length, request.n_step)
+                return index.tree.total >= request.batch_size
+        return len(self._window_starts(store, request, length)) >= request.batch_size
+
+    def _synchronized_index(
+        self, store: InMemoryReplayStore, length: int, n_step: int
+    ) -> SequenceIndex:
+        if (
+            self._incremental_index is None
+            or self._incremental_index.store is not store
+            or self._incremental_index.length != length
+            or self._incremental_index.n_step != n_step
+        ):
+            self._incremental_index = SequenceIndex(store, length, n_step)
+        index = self._incremental_index
+        index.synchronize()
+        return index
+
     def _sample_windows(
         self, store: ReplayStore, request: BatchRequest, length: int
     ) -> list[list[int]]:
         if type(store) is InMemoryReplayStore:
-            if (
-                self._incremental_index is None
-                or self._incremental_index.store is not store
-                or self._incremental_index.length != length
-                or self._incremental_index.n_step != request.n_step
-            ):
-                self._incremental_index = SequenceIndex(store, length, request.n_step)
-            index = self._incremental_index
-            index.synchronize()
+            index = self._synchronized_index(store, length, request.n_step)
             chosen = index.draw(self._rng, request.batch_size)
             return [store.history_ids(final_id, length) for final_id in chosen]
         starts = self._window_starts(store, request, length)

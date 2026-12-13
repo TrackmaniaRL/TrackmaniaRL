@@ -176,6 +176,8 @@ class PPOUpdater:
                     self.owner.gae_lambda,
                 )
             )
+            if advantages.numel() == 1:
+                return advantages, returns
             scale = advantages.std(unbiased=False).clamp_min(1e-8)
             return (advantages - advantages.mean()) / scale, returns
 
