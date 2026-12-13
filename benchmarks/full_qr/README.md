@@ -16,10 +16,9 @@ checkpoint or accepted replay. They require explicitly supplied, pinned evidence
 and toolchain inputs. Run repository tools as Python modules from the checkout.
 `scripts/diagnostic_inputs.py` rejects absent or noncanonical evidence paths.
 
-The optional `openplanet/Headless*` diagnostic probes are repository-only
-research tools; the Python wheel does not install them. They and the Windows
-comparison helpers require deliberately configured local inputs. They are
-separate from training and are not needed by a qualified headless deployment.
+The [Openplanet diagnostics](openplanet/README.md) are for local comparisons.
+Training and headless deployments run without them. The Windows comparison
+helpers require local inputs.
 Missing observations, stale pointers, EOF and unqualified constants remain
 failures rather than substitute training data.
 

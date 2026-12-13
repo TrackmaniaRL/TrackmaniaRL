@@ -11,9 +11,6 @@ from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, TrainingBatch, Transition
 from trackmaniarl.core.replay import InMemoryReplayStore, SequenceSampler
 from trackmaniarl.models.composite import CompositeModules, CompositeValueModel
-from trackmaniarl.models.contracts import (
-    ValueSupport,
-)
 from trackmaniarl.models.encoders import MlpSensorEncoder
 from trackmaniarl.models.heads import (
     FixedQuantileHead,
@@ -33,52 +30,6 @@ from trackmaniarl.models.temporal import GruTemporalCore, IdentityTemporalCore, 
 from trackmaniarl.models.temporal.selective_scan import SelectiveScanInput
 
 
-class CountingScalarHead(ScalarQHead):
-    def __init__(self, feature_dim: int, action_count: int) -> None:
-        super().__init__(feature_dim, action_count, ScalarQMode.DUELING)
-        self.all_calls = 0
-        self.selected_calls = 0
-
-    def evaluate_all(self, features: torch.Tensor, support: ValueSupport) -> torch.Tensor:
-        self.all_calls += 1
-        return super().evaluate_all(features, support)
-
-    def evaluate_actions(
-        self, features: torch.Tensor, support: ValueSupport, actions: torch.Tensor
-    ) -> torch.Tensor:
-        self.selected_calls += 1
-        return super().evaluate_actions(features, support, actions)
-
-
-class StatefulTestScaler:
-    def __init__(self, scale: float = 1.0) -> None:
-        self.current_scale = scale
-
-    def scale(self, outputs: torch.Tensor) -> torch.Tensor:
-        return outputs * self.current_scale
-
-    def unscale_(self, optimizer: torch.optim.Optimizer) -> None:
-        del optimizer
-
-    def step(self, optimizer: torch.optim.Optimizer) -> None:
-        optimizer.step()
-
-    def update(self) -> None:
-        self.current_scale += 1.0
-
-    def state_dict(self) -> dict[str, float]:
-        return {"current_scale": self.current_scale}
-
-    def load_state_dict(self, state: dict[str, object]) -> None:
-        self.current_scale = float(state["current_scale"])
-
-
-class FailingNativeMamba(MambaTemporalCore):
-    @staticmethod
-    def _native_scan() -> object:
-        raise ImportError("native kernel unavailable in test")
-
-
 def _differentiable_native_scan(scan: SelectiveScanInput) -> torch.Tensor:
     state_values = torch.einsum(
         "btn,in->bti", scan.input_matrix * scan.output_matrix, scan.state_matrix
@@ -90,25 +41,6 @@ class FunctionalNativeMamba(MambaTemporalCore):
     @staticmethod
     def _native_scan() -> Any:
         return _differentiable_native_scan
-
-
-class NonFiniteOutputMamba(MambaTemporalCore):
-    @staticmethod
-    def _native_scan() -> Any:
-        def scan(operands: SelectiveScanInput) -> torch.Tensor:
-            return _differentiable_native_scan(operands) * float("nan")
-
-        return scan
-
-
-class NonFiniteGradientMamba(MambaTemporalCore):
-    @staticmethod
-    def _native_scan() -> Any:
-        def scan(operands: SelectiveScanInput) -> torch.Tensor:
-            operands.inputs.register_hook(lambda gradient: torch.full_like(gradient, float("nan")))
-            return _differentiable_native_scan(operands)
-
-        return scan
 
 
 def _batch(batch_size: int = 3) -> TrainingBatch:

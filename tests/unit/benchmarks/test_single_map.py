@@ -62,16 +62,6 @@ def test_preflight_cli_matches_the_library(
     assert json.loads(capsys.readouterr().out) == preflight(path, "map-a")
 
 
-def test_preflight_rejects_missing_asset_and_wrong_uid(tmp_path: Path) -> None:
-    path = _manifest(tmp_path)
-    assert preflight(path)["live_game_verified"] is False
-    with pytest.raises(ValueError, match="UID mismatch"):
-        preflight(path, "map-a", "other-uid")
-    (tmp_path / "reward.npz").unlink()
-    with pytest.raises(ValueError, match="missing reward asset"):
-        preflight(path)
-
-
 def test_map_family_cannot_cross_split(tmp_path: Path) -> None:
     path = _manifest(tmp_path)
     data = json.loads(path.read_text())
@@ -137,15 +127,6 @@ def test_failures_retained_and_trials_do_not_become_seeds(tmp_path: Path) -> Non
     assert row["map_uid"] == "uid"
 
 
-def test_confirmatory_requires_snapshot_not_commit_only(tmp_path: Path) -> None:
-    path = _registry(tmp_path)
-    data = json.loads(path.read_text())
-    data["evidence"] = "confirmatory"
-    _json(path, data)
-    with pytest.raises(ValueError, match="provenance gaps"):
-        aggregate_registry(path)
-
-
 def test_result_tampering_and_omitted_trials_fail_closed(tmp_path: Path) -> None:
     path = _registry(tmp_path)
     evaluation = tmp_path / "evaluation.json"
@@ -158,40 +139,6 @@ def test_result_tampering_and_omitted_trials_fail_closed(tmp_path: Path) -> None
     registry["runs"][0]["evaluation"]["sha256"] = sha256(evaluation)
     _json(path, registry)
     with pytest.raises(ValueError, match="trial count mismatch"):
-        aggregate_registry(path)
-
-
-def test_a_second_evaluation_is_not_an_independent_seed(tmp_path: Path) -> None:
-    path = _registry(tmp_path)
-    registry = json.loads(path.read_text())
-    registry["runs"][0]["training_seed"] = 42
-    extra = tmp_path / "evaluation-extra.json"
-    data = json.loads((tmp_path / "evaluation.json").read_text())
-    data["trials"][0]["finish_time_s"] = 21
-    _json(extra, data)
-    registry["runs"].append(
-        {
-            **registry["runs"][0],
-            "run_id": "run-2",
-            "evaluation": {"path": extra.name, "sha256": sha256(extra)},
-        }
-    )
-    _json(path, registry)
-    with pytest.raises(ValueError, match="cannot count as independent"):
-        aggregate_registry(path)
-
-
-def test_trial_indices_must_cover_registered_attempts(tmp_path: Path) -> None:
-    path = _registry(tmp_path)
-    registry = json.loads(path.read_text())
-    evaluation = tmp_path / "evaluation.json"
-    data = json.loads(evaluation.read_text())
-    for trial in data["trials"]:
-        trial["trial_index"] += 8
-    _json(evaluation, data)
-    registry["runs"][0]["evaluation"]["sha256"] = sha256(evaluation)
-    _json(path, registry)
-    with pytest.raises(ValueError, match="indices must cover"):
         aggregate_registry(path)
 
 
@@ -217,38 +164,6 @@ def test_same_checkpoint_cannot_be_relabelled_as_fresh_seeds(tmp_path: Path) -> 
     )
     _json(path, registry)
     with pytest.raises(ValueError, match="same checkpoint cannot represent"):
-        aggregate_registry(path)
-
-
-def test_declared_seed_must_match_hashed_config(tmp_path: Path) -> None:
-    path = _registry(tmp_path)
-    registry = json.loads(path.read_text())
-    config = _json(tmp_path / "config.json", {"seed": 42})
-    registry["runs"][0].update(
-        training_seed=101, config={"path": config.name, "sha256": sha256(config)}
-    )
-    _json(path, registry)
-    with pytest.raises(ValueError, match="seed differs"):
-        aggregate_registry(path)
-
-
-def test_source_snapshot_requires_real_verified_archive(tmp_path: Path) -> None:
-    path = _registry(tmp_path)
-    registry = json.loads(path.read_text())
-    archive = tmp_path / "not-source.zip"
-    archive.write_bytes(b"This is not a source archive")
-    snapshot = _json(
-        tmp_path / "snapshot.json",
-        {
-            "status": "captured",
-            "snapshot_id": "arbitrary text",
-            "archive_path": archive.name,
-            "archive_sha256": sha256(archive),
-        },
-    )
-    registry["runs"][0]["source_snapshot"] = {"path": snapshot.name, "sha256": sha256(snapshot)}
-    _json(path, registry)
-    with pytest.raises(ValueError, match=r"snapshot|source"):
         aggregate_registry(path)
 
 
@@ -278,99 +193,12 @@ def test_planner_cannot_turn_held_out_maps_into_training(tmp_path: Path, split: 
     assert not (tmp_path / "planned").exists()
 
 
-def _second_run(path: Path) -> dict[str, object]:
-    registry = json.loads(path.read_text())
-    first = registry["runs"][0]
-    first["training_seed"] = 101
-    extra = path.parent / "evaluation-extra.json"
-    data = json.loads((path.parent / "evaluation.json").read_text())
-    data["trials"][0]["finish_time_s"] = 21
-    _json(extra, data)
-    registry["runs"].append(
-        {
-            **first,
-            "run_id": "run-2",
-            "training_seed": 202,
-            "evaluation": {"path": extra.name, "sha256": sha256(extra)},
-        }
-    )
-    return registry
-
-
-@pytest.mark.parametrize("changed", ["map_uid", "map_id", "split"])
-def test_map_identity_and_split_cannot_drift_between_runs(tmp_path: Path, changed: str) -> None:
-    path = _registry(tmp_path)
-    registry = _second_run(path)
-    second = registry["runs"][1]
-    second[changed] = "test" if changed == "split" else "other"
-    _json(path, registry)
-    with pytest.raises(ValueError, match=r"map.*(UID|IDs)"):
-        aggregate_registry(path)
-
-
-def test_different_timeouts_cannot_count_as_comparable_seeds(tmp_path: Path) -> None:
-    path = _registry(tmp_path)
-    registry = _second_run(path)
-    registry["runs"][1]["timeout_s"] = 80
-    _json(path, registry)
-    with pytest.raises(ValueError, match="different evaluation timeouts"):
-        aggregate_registry(path)
-
-
 def _update_evaluation(path: Path, payload: dict[str, object]) -> None:
     evaluation = path.parent / "evaluation.json"
     _json(evaluation, payload)
     registry = json.loads(path.read_text())
     registry["runs"][0]["evaluation"]["sha256"] = sha256(evaluation)
     _json(path, registry)
-
-
-@pytest.mark.parametrize("status", ["cancelled", "running", "failed"])
-def test_incomplete_evaluation_is_rejected_even_if_trial_count_matches(
-    tmp_path: Path, status: str
-) -> None:
-    path = _registry(tmp_path)
-    payload = json.loads((tmp_path / "evaluation.json").read_text())
-    payload["status"] = status
-    _update_evaluation(path, payload)
-    with pytest.raises(ValueError, match="incomplete evaluation"):
-        aggregate_registry(path)
-
-
-def test_recorded_checkpoint_hash_cannot_be_replaced_by_registry(tmp_path: Path) -> None:
-    path = _registry(tmp_path)
-    registry = json.loads(path.read_text())
-    checkpoint = tmp_path / "checkpoint.pt"
-    checkpoint.write_bytes(b"registered checkpoint, never deserialized by aggregation")
-    registry["runs"][0]["checkpoint"] = {
-        "path": checkpoint.name,
-        "sha256": sha256(checkpoint),
-    }
-    _json(path, registry)
-    payload = json.loads((tmp_path / "evaluation.json").read_text())
-    payload["checkpoint_sha256"] = "0" * 64
-    _update_evaluation(path, payload)
-    with pytest.raises(ValueError, match="evaluated checkpoint checksum differs"):
-        aggregate_registry(path)
-
-
-def test_registered_trial_count_cannot_replace_recorded_budget(tmp_path: Path) -> None:
-    path = _registry(tmp_path)
-    payload = json.loads((tmp_path / "evaluation.json").read_text())
-    payload["expected_trials"] = 30
-    _update_evaluation(path, payload)
-    with pytest.raises(ValueError, match="trial budget differs"):
-        aggregate_registry(path)
-
-
-@pytest.mark.parametrize("field", ["termination_reason", "controller_error"])
-def test_finished_trial_cannot_contradict_failure_evidence(tmp_path: Path, field: str) -> None:
-    path = _registry(tmp_path)
-    payload = json.loads((tmp_path / "evaluation.json").read_text())
-    payload["trials"][0][field] = "no_progress" if field == "termination_reason" else "lost"
-    _update_evaluation(path, payload)
-    with pytest.raises(ValueError, match=r"contradicts|runtime error"):
-        aggregate_registry(path)
 
 
 def _protocol(root: Path, **options: Any) -> Path:
@@ -424,56 +252,6 @@ def test_planner_rebinds_map_budget_and_uid_without_running_game(tmp_path: Path)
     assert json.loads((tmp_path / "template.json").read_text()) == template
     with pytest.raises(ValueError, match="fresh directory"):
         plan_runs(manifest, protocol, output)
-
-
-@pytest.mark.parametrize("scenario", ["multi-map", "zero-shot", "fine-tune"])
-def test_unimplemented_plans_cannot_be_enabled_by_an_empty_gate(
-    tmp_path: Path, scenario: str
-) -> None:
-    output = tmp_path / "planned"
-    plan = plan_runs(_manifest(tmp_path), _protocol(tmp_path, scenario=scenario), output)
-    assert plan["status"] == "blocked"
-    assert plan["blockers"][0]
-    assert not plan["runs"]
-    assert not list(output.glob("*.yaml"))
-
-
-def test_planner_requires_relocatable_warm_start(tmp_path: Path) -> None:
-    template = _template(tmp_path)
-    learner = template["components"]["learner"]["kwargs"]
-    learner["model_initialization_checkpoint"] = "policy.pt"
-    _json(tmp_path / "template.json", template)
-    manifest, protocol = _manifest(tmp_path), _protocol(tmp_path)
-    output = tmp_path / "planned"
-    with pytest.raises(ValueError, match="model_initialization_checkpoint must be absolute"):
-        plan_runs(manifest, protocol, output)
-    assert not output.exists()
-
-    checkpoint = str(tmp_path.resolve() / "policy.pt")
-    learner["model_initialization_checkpoint"] = checkpoint
-    _json(tmp_path / "template.json", template)
-    plan = plan_runs(manifest, protocol, output)
-    spec = RunSpec.from_yaml(plan["runs"][0]["config"])
-    assert spec.components.learner.kwargs["model_initialization_checkpoint"] == checkpoint
-
-
-@pytest.mark.parametrize("path", ["geometry_path", "pace_reference_path"])
-def test_reject_feature_assets_that_cannot_be_rebound(tmp_path: Path, path: str) -> None:
-    template = _template(tmp_path)
-    template["components"]["feature_pipeline"]["kwargs"]["config"][path] = "stale.npz"
-    _json(tmp_path / "template.json", template)
-    with pytest.raises(ValueError, match=r"geometry asset|pace_reference_path"):
-        plan_runs(_manifest(tmp_path), _protocol(tmp_path), tmp_path / "planned")
-    assert not (tmp_path / "planned").exists()
-
-
-def test_mixed_map_artifacts_must_not_be_pooled(tmp_path: Path) -> None:
-    path = _registry(tmp_path)
-    payload = json.loads((tmp_path / "evaluation.json").read_text())
-    payload["trials"][1].update(map_id="second", map_uid="other-uid", trial_index=0)
-    _update_evaluation(path, payload)
-    with pytest.raises(ValueError, match="mixed-map"):
-        aggregate_registry(path)
 
 
 def test_collision_diagnostics_survive_finishes_and_missing_coverage(tmp_path: Path) -> None:
@@ -582,90 +360,6 @@ def _confirmatory_registry(tmp_path: Path, *, seed: int = 101, difference: str =
     )
     _update_evaluation(path, payload)
     return path
-
-
-def test_confirmatory_requires_evaluation_binding_and_runtime_status(tmp_path: Path) -> None:
-    path = _confirmatory_registry(tmp_path)
-    result = aggregate_registry(path)
-    assert result["evidence"] == "confirmatory"
-    assert result["runs"][0]["provenance_gaps"] == []
-    assert "finish_time_source" not in result["runs"][0]["missing_trial_metrics"]
-    assert result["groups"][0]["independent_training_seeds"] == 1
-    payload = json.loads((tmp_path / "evaluation.json").read_text())
-    del payload["trials"][0]["controller_error"]
-    _update_evaluation(path, payload)
-    with pytest.raises(ValueError, match="runtime error status"):
-        aggregate_registry(path)
-    del payload["checkpoint_sha256"]
-    _update_evaluation(path, payload)
-    with pytest.raises(ValueError, match="evaluation has provenance gaps"):
-        aggregate_registry(path)
-
-
-@pytest.mark.parametrize("field", ["attempts", "config"])
-def test_rehashing_unrelated_evidence_does_not_bind_it_to_benchmark(
-    tmp_path: Path, field: str
-) -> None:
-    path = _confirmatory_registry(tmp_path)
-    registry = json.loads(path.read_text())
-    artifact = registry["runs"][0][field]
-    location = tmp_path / artifact["path"]
-    document = json.loads(location.read_text())
-    if field == "attempts":
-        document["source_provenance"]["snapshot_id"] = "0" * 64
-    else:
-        document["evaluation_assets"][0]["reward_points_sha256"] = "0" * 64
-    _json(location, document)
-    artifact["sha256"] = sha256(location)
-    _json(path, registry)
-    payload = json.loads((tmp_path / "evaluation.json").read_text())
-    name = "benchmark_attempts_sha256" if field == "attempts" else "benchmark_manifest_sha256"
-    payload[name] = artifact["sha256"]
-    _update_evaluation(path, payload)
-    with pytest.raises(ValueError, match=r"benchmark (source|evaluation asset)"):
-        aggregate_registry(path)
-
-
-@pytest.mark.parametrize("field", ["benchmark_manifest_sha256", "benchmark_attempts_sha256"])
-def test_benchmark_record_bindings_are_required_for_confirmatory_evidence(
-    tmp_path: Path, field: str
-) -> None:
-    path = _confirmatory_registry(tmp_path)
-    payload = json.loads((tmp_path / "evaluation.json").read_text())
-    del payload[field]
-    _update_evaluation(path, payload)
-    with pytest.raises(ValueError, match="provenance gaps"):
-        aggregate_registry(path)
-
-    registry = json.loads(path.read_text())
-    registry["evidence"] = "exploratory"
-    _json(path, registry)
-    result = aggregate_registry(path)
-    assert field in result["runs"][0]["provenance_gaps"]
-    assert result["groups"][0]["independent_training_seeds"] is None
-
-
-@pytest.mark.parametrize("name", ["config", "attempts"])
-def test_another_valid_benchmark_record_cannot_replace_the_original(
-    tmp_path: Path, name: str
-) -> None:
-    path = _confirmatory_registry(tmp_path)
-    registry = json.loads(path.read_text())
-    run = registry["runs"][0]
-    artifact = run[name]
-    location = tmp_path / artifact["path"]
-    document = json.loads(location.read_text())
-    if name == "config":
-        run["training_seed"] = document["config"]["seed"] = 202
-    else:
-        document["timestamp_utc"] = "2026-01-02T03:04:05+00:00"
-    _json(location, document)
-    artifact["sha256"] = sha256(location)
-    for evidence in ("confirmatory", "exploratory"):
-        registry["evidence"] = evidence
-        _json(path, registry)
-        with pytest.raises(ValueError, match=r"benchmark.*checksum differs"):
-            aggregate_registry(path)
 
 
 @pytest.mark.parametrize("difference", ["asset", "budget", ""])

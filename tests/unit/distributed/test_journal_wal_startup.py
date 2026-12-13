@@ -1,12 +1,26 @@
 """Transient Windows WAL index mappings can outlive a terminated writer."""
 
 import sqlite3
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
 import pytest
 
 from trackmaniarl.distributed import journal
+
+
+def test_unsupported_journal_is_rejected_without_upgrading(tmp_path: Path) -> None:
+    path = tmp_path / "rollouts.sqlite3"
+    with sqlite3.connect(path) as connection:
+        connection.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        connection.execute("INSERT INTO metadata VALUES ('schema_version', '1')")
+    try:
+        with pytest.raises(journal.JournalSchemaError, match="schema"):
+            journal.RolloutJournal(path)
+        assert connection.execute("SELECT value FROM metadata").fetchall() == [("1",)]
+    finally:
+        connection.close()
 
 
 def _failure(code: int) -> sqlite3.OperationalError:

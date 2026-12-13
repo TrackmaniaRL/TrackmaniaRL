@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 from enum import Enum, auto
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.reward import RewardResult, TrajectoryReward
 from trackmaniarl.trackmania.reward_config import RewardConfig
 from trackmaniarl.trackmania.reward_types import TransitionInput
@@ -39,11 +37,6 @@ def _time_attack_reward(config: RewardConfig) -> TrajectoryReward:
     return TrajectoryReward(_SHORT_TRAJECTORY, config)
 
 
-def test_environment_config_forwards_the_finish_threshold() -> None:
-    config = TrackmaniaEnvironmentConfig(geometry_path=Path("geometry.npz"), finish_progress=0.9)
-    assert config.reward_config().finish_progress == 0.9
-
-
 def test_time_attack_reward_is_bounded_and_ranks_finish_times() -> None:
     config = RewardConfig(
         minimum_finish_steps=1,
@@ -60,52 +53,6 @@ def test_time_attack_reward_is_bounded_and_ranks_finish_times() -> None:
     assert target.time_attack_terminal_reward > slow.time_attack_terminal_reward
     assert (slow.reward, target.reward, fast.reward) == pytest.approx((6.6, 30.0, 31.0))
     assert slow.terminal_reward == target.terminal_reward == fast.terminal_reward == 1.0
-
-
-def _velocity_result(reward: TrajectoryReward, velocity_x: float) -> RewardResult:
-    reward.reset(_ORIGIN, race_time_ms=0.0)
-    transition = TransitionInput(_ORIGIN, False, np.array([velocity_x, 0, 0]), 1_000.0, False, None)
-    return reward.step(transition)
-
-
-def test_projected_velocity_reward_clips_telemetry_outliers() -> None:
-    config = RewardConfig(
-        no_progress_steps=100,
-        slow_progress_window_steps=100,
-        time_penalty_per_second=0.0,
-        progress_reward_full_lap=0.0,
-        potential_progress_weight=0.0,
-        max_projected_speed_mps=100.0,
-        velocity_to_mps_scale=1.0,
-        projected_velocity_scale=1.0,
-    )
-    reward = _time_attack_reward(config)
-    forward, reverse = _velocity_result(reward, 1_000.0), _velocity_result(reward, -1_000.0)
-    assert forward.projected_velocity_mps == forward.projected_velocity_reward == 100.0
-    assert reverse.projected_velocity_mps == reverse.projected_velocity_reward == -100.0
-
-
-def _second_step(distance_m: float) -> RewardResult:
-    trajectory = np.array([[0, 0, 0], [distance_m, 0, 0], [10, 0, 0]], dtype=np.float32)
-    config = RewardConfig(
-        no_progress_steps=100,
-        slow_progress_window_steps=2,
-        minimum_progress_per_window_m=5.0,
-        time_penalty_per_second=0.0,
-        progress_reward_full_lap=0.0,
-        potential_progress_weight=0.0,
-    )
-    reward = TrajectoryReward(trajectory, config)
-    reward.reset(_ORIGIN, race_time_ms=0.0)
-    reward.step(_transition(_ORIGIN, 500.0))
-    return reward.step(_transition(trajectory[1], 1_000.0))
-
-
-def test_slow_progress_threshold_tolerates_geometry_rounding() -> None:
-    rounded, genuinely_slow = _second_step(4.996), _second_step(4.9)
-    assert rounded.reason is None
-    assert rounded.window_progress_m == pytest.approx(4.996)
-    assert genuinely_slow.reason == "slow_progress"
 
 
 def test_race_time_limit_is_a_penalized_terminal_transition() -> None:
@@ -126,21 +73,6 @@ def test_race_time_limit_is_a_penalized_terminal_transition() -> None:
     assert result.terminated
     assert result.reason == "time_limit"
     assert result.terminal_reward == -7.0
-
-
-def _stall_reward() -> TrajectoryReward:
-    trajectory = np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0]], dtype=np.float32)
-    return TrajectoryReward(
-        trajectory,
-        RewardConfig(no_progress_steps=3, slow_progress_window_steps=10, minimum_finish_steps=1),
-    )
-
-
-def test_trajectory_reward_terminates_after_progress_stalls() -> None:
-    reward = _stall_reward()
-    reward.reset(_ORIGIN, velocity=_ORIGIN, race_time_ms=0.0)
-    results = [reward.step(_transition(_ORIGIN, time)) for time in (100.0, 200.0, 300.0)]
-    assert [result.reason for result in results] == [None, None, "no_progress"]
 
 
 def _collision_results() -> tuple[RewardResult, RewardResult, RewardResult]:

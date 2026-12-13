@@ -1,4 +1,4 @@
-"""Contract tests for all-step recurrent sequence training and demo protection."""
+"""Preserve demonstrations and sequence history in replay."""
 
 from __future__ import annotations
 

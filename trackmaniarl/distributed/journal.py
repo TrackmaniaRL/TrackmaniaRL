@@ -20,8 +20,11 @@ from trackmaniarl.distributed.journal_evaluation import EvaluationJournalMixin
 
 _RECOVERY_BATCH_ROWS = 256
 _JOURNAL_SCHEMA_VERSION = "2"
-_LEGACY_TABLES = frozenset({"chunks", "actor_profiles", "receipts", "metadata"})
-_SCHEMA_TABLES = _LEGACY_TABLES | {
+_SCHEMA_TABLES = {
+    "chunks",
+    "actor_profiles",
+    "receipts",
+    "metadata",
     "evaluation_due",
     "evaluation_snapshots",
     "evaluation_assignments",
@@ -117,13 +120,10 @@ class RolloutJournal(EvaluationJournalMixin):
 
     def _initialize_database(self) -> None:
         self._configure_connection()
-        # Take the write reservation before inspecting the schema. Independent
-        # openers must not both decide that the same new database is empty or
-        # that the same legacy schema still needs migration.
+        # Serialize first-time schema creation across independent connections.
         with self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             if self._database_tables():
-                self._migrate_schema()
                 self._validate_schema()
             else:
                 self._create_schema()
@@ -156,23 +156,6 @@ class RolloutJournal(EvaluationJournalMixin):
             self._connection.execute(statement)
         self._connection.execute("CREATE INDEX receipts_row_id ON receipts(row_id)")
 
-    def _migrate_schema(self) -> None:
-        if self._database_tables() != _LEGACY_TABLES:
-            return
-        if self._metadata_value("schema_version") != "1":
-            return
-        # Schema and version move together; legacy evaluation JSON remains
-        # untouched until its contents have been migrated transactionally.
-        self._validate_receipts()
-        # Called within the initialization transaction; DDL and version move
-        # together, and concurrent openers observe the completed migration.
-        for statement in _EVALUATION_SCHEMA:
-            self._connection.execute(statement)
-        self._connection.execute(
-            "UPDATE metadata SET value = ? WHERE key = 'schema_version'",
-            (_JOURNAL_SCHEMA_VERSION,),
-        )
-
     def _initialize_metadata(self) -> None:
         self._connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
@@ -191,13 +174,16 @@ class RolloutJournal(EvaluationJournalMixin):
 
     def _validate_schema(self) -> None:
         tables = self._database_tables()
+        if (
+            "metadata" in tables
+            and self._metadata_value("schema_version") != _JOURNAL_SCHEMA_VERSION
+        ):
+            raise JournalSchemaError("unsupported rollout journal schema, expected version 2")
         if tables != _SCHEMA_TABLES:
             raise JournalSchemaError(
                 f"rollout journal tables differ: expected={sorted(_SCHEMA_TABLES)}, "
                 f"actual={sorted(tables)}"
             )
-        if self._metadata_value("schema_version") != _JOURNAL_SCHEMA_VERSION:
-            raise JournalSchemaError("rollout journal schema version is unsupported")
         self._validate_receipts()
 
     def _validate_receipts(self) -> None:

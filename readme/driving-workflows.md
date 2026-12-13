@@ -82,8 +82,8 @@ is truncated because the recording has no image of the finish.
 
 Run `trackmaniarl benchmark --help` for the installed checkpoint evaluator.
 For custom evaluators, import `EvaluationResult` and `aggregate_results` from
-`trackmaniarl.evaluation`. The previous `trackmaniarl.experiments.evaluation`
-import remains supported.
+`trackmaniarl.evaluation`. Update imports from `trackmaniarl.experiments.evaluation`
+to this path before running an older project.
 
 To check a saved benchmark for one map, create `run.json` with the fields in
 [`BenchmarkRun`](../trackmaniarl/evaluation/artifacts.py). Record the expected

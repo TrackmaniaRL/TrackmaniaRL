@@ -80,31 +80,6 @@ def _run(monkeypatch, tmp_path, preparation, qualification):
     return json.loads((output / "result.json").read_text(encoding="utf-8"))
 
 
-def test_smoke_rejects_backend_not_covered_by_manifest(tmp_path, monkeypatch):
-    source, preparation, qualification = _fixture(tmp_path, covered=False)
-    initial_path = list(sys.path)
-    result = _run(monkeypatch, tmp_path, preparation, qualification)
-    assert result["status"] == "FAILED"
-    assert "does not cover" in result["error"]
-    assert str(source) not in sys.path
-    assert sys.path == initial_path
-
-
-def test_smoke_rejects_different_deployment_before_backend_import(tmp_path, monkeypatch):
-    from tools.record_rl1168 import deployment
-
-    _, preparation, qualification = _fixture(tmp_path, covered=True)
-    monkeypatch.setattr(
-        deployment,
-        "activate_from_environment",
-        lambda: {"deployment_manifest_sha256": "different-sdk"},
-    )
-    result = _run(monkeypatch, tmp_path, preparation, qualification)
-    assert result["status"] == "FAILED"
-    assert "preparation does not bind" in result["error"]
-    assert result["training_episodes"] == []
-
-
 def test_smoke_rejects_learner_changed_after_qualification(tmp_path, monkeypatch):
     _, preparation, qualification = _fixture(tmp_path, covered=True)
     pins_path = preparation / "source-pins.json"

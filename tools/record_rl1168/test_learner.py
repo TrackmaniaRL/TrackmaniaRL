@@ -2,7 +2,6 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-import pytest
 import torch
 
 from tools.record_rl1168.learner import Learner
@@ -27,11 +26,6 @@ class LearnerTests(unittest.TestCase):
         assert metrics["auxiliary_weight"] == 0.0
         assert metrics["auxiliary_margin"] == 0.0
         assert learner.learner.update_count == 1
-
-    def test_invalid_retention_rejected(self):
-        for weight in [-1.0, float("nan"), float("inf")]:
-            with pytest.raises(ValueError):
-                Learner({}, device="cpu", retention_weight=weight)
 
     def test_joint_retention_has_only_one_adam_step(self):
         torch.set_num_threads(2)

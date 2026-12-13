@@ -90,6 +90,5 @@ Run source-provenance archives contain source and configuration bytes. Obvious
 credential and environment files are excluded; a narrow common plaintext
 credential/privacy-signature check also rejects a snapshot before it is
 written, reporting only a non-secret category. It is not a general secret
-scanner, so review source archives before sharing. New snapshots retain an
-empty patch file rather than storing Git diffs, which can reintroduce removed
-secrets.
+scanner, so review source archives before sharing. Snapshots store current file contents.
+They omit Git diffs because deleted lines can contain secrets.

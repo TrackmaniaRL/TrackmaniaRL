@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 
 from trackmaniarl.core.spec import EvaluationMapSpec
-from trackmaniarl.experiments.evaluation import EvaluationResult
+from trackmaniarl.evaluation import EvaluationResult
 from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator, _EpisodeOutcome
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
 from trackmaniarl.trackmania.native_headless._runtime.continuous import ContinuousControl

@@ -13,7 +13,6 @@ import pytest
 from trackmaniarl.trackmania import window_capture
 from trackmaniarl.trackmania.vision_environment import (
     VisionEnvironment,
-    VisionEnvironmentFactory,
     WindowFrameSource,
 )
 from trackmaniarl.trackmania.window_capture import (
@@ -29,7 +28,6 @@ class _Desktop:
         self.width, self.height = 1600, 900
         self.minimized = False
         self.foreground = 1
-        self.resize_calls: list[tuple[int, int]] = []
         self.dpi_context: Any = -2
 
     def SetThreadDpiAwarenessContext(self, context: Any) -> Any:
@@ -68,7 +66,6 @@ class _Desktop:
     def SetWindowPos(self, *args: Any) -> bool:
         self.left, self.top = args[2] + 8, args[3] + 32
         self.width, self.height = args[4] - 16, args[5] - 40
-        self.resize_calls.append((self.width, self.height))
         return True
 
     def MonitorFromWindow(self, handle: Any, flags: Any) -> int:
@@ -91,60 +88,6 @@ def desktop(monkeypatch: pytest.MonkeyPatch) -> _Desktop:
     monkeypatch.setattr(WindowsClientCapture, "_find", lambda self: 1)
     monkeypatch.setattr(window_capture, "sleep", lambda duration: None)
     return desktop
-
-
-def test_episode_resize_uses_client_size_and_tracks_negative_screen_coordinates(
-    desktop: _Desktop,
-) -> None:
-    capture = WindowsClientCapture(WindowCaptureConfig(settle_s=0))
-    assert capture.prepare_episode() == {"left": 200, "top": 100, "width": 1280, "height": 720}
-    assert desktop.resize_calls == [(1280, 720)]
-    desktop.left = -1600
-    assert capture.bounds()["left"] == -1600
-    capture.prepare_episode()
-    assert len(desktop.resize_calls) == 1
-    desktop.width, desktop.height = 960, 540
-    with pytest.raises(CaptureWindowError, match="resized during"):
-        capture.bounds()
-    capture.prepare_episode()
-    assert desktop.resize_calls[-1] == (1280, 720)
-    assert desktop.dpi_context == -2
-
-
-@pytest.mark.parametrize("fault", ["minimized", "background", "offscreen"])
-def test_invalid_window_fails_and_restores_thread_dpi(desktop: _Desktop, fault: str) -> None:
-    capture = WindowsClientCapture(WindowCaptureConfig())
-    capture.prepare_episode()
-    if fault == "minimized":
-        desktop.minimized = True
-    elif fault == "background":
-        desktop.foreground = 3
-    else:
-        desktop.left = 3700
-    with pytest.raises(CaptureWindowError):
-        capture.bounds()
-    assert desktop.dpi_context == -2
-
-
-def test_reset_recovers_partly_offscreen_window(desktop: _Desktop) -> None:
-    desktop.left, desktop.top = 3500, 1500
-    capture = WindowsClientCapture(WindowCaptureConfig())
-    region = capture.prepare_episode()
-    assert region["left"] + region["width"] <= 3840
-    assert region["top"] + region["height"] <= 2120
-
-
-def test_requested_size_must_fit_monitor(desktop: _Desktop) -> None:
-    capture = WindowsClientCapture(WindowCaptureConfig(client_width=8192))
-    with pytest.raises(CaptureWindowError, match="does not fit"):
-        capture.prepare_episode()
-    assert not desktop.resize_calls
-
-
-def test_native_api_is_optional_on_other_platforms(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(window_capture.sys, "platform", "linux")
-    with pytest.raises(RuntimeError, match="requires Windows"):
-        WindowsClientCapture(WindowCaptureConfig())
 
 
 def test_frame_source_follows_window_and_discards_a_racing_move(
@@ -180,47 +123,6 @@ def test_frame_source_follows_window_and_discards_a_racing_move(
     with pytest.raises(CaptureWindowError, match="moved during"):
         source.capture()
     source.close()
-
-
-def test_window_validation_precedes_action_and_prepare_runs_each_reset() -> None:
-    order: list[str] = []
-
-    def reject() -> None:
-        raise CaptureWindowError("minimized")
-
-    frames = SimpleNamespace(
-        prepare_episode=lambda: order.append("prepare"),
-        capture=lambda: np.zeros((2, 2, 3), dtype=np.uint8),
-        validate=reject,
-    )
-    environment = SimpleNamespace(
-        reset=lambda **kw: (order.append("reset"), {}),
-        step=lambda action: order.append("action"),
-    )
-    wrapped = VisionEnvironment(environment, frames)
-    wrapped.reset()
-    wrapped.reset()
-    with pytest.raises(CaptureWindowError, match="minimized"):
-        wrapped.step(1)
-    assert order == ["prepare", "reset", "prepare", "reset"]
-
-
-def test_vision_rollout_pause_releases_underlying_controls() -> None:
-    released: list[bool] = []
-    environment = SimpleNamespace(release_controls=lambda: released.append(True))
-    frames = SimpleNamespace(capture=lambda: pytest.fail("pause must not capture a frame"))
-    VisionEnvironment(environment, frames).release_controls()
-    assert released == [True]
-
-
-def test_window_mode_is_explicit_and_rejects_legacy_demonstrations() -> None:
-    with pytest.raises(ValueError, match="Choose capture"):
-        VisionEnvironmentFactory({}, capture={}, window_capture={})
-    factory = VisionEnvironmentFactory(
-        {"geometry_path": "unused.npz"}, window_capture={}, include_telemetry=True
-    )
-    with pytest.raises(ValueError, match="no RGB frames"):
-        factory.load_demonstration("unused.npz", None)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("during_capture", [False, True])

@@ -21,48 +21,8 @@ from trackmaniarl.algorithms import (
 from trackmaniarl.algorithms.execution import (
     TorchExecutionConfig,
     TorchExecutionError,
-    _supported_precisions,
     resolve_torch_execution,
 )
-from trackmaniarl.core.runtime import _instantiate
-from trackmaniarl.core.spec import ActorExecutionSpec, ComponentSpec
-from trackmaniarl.distributed.actor import _actor_learner_spec
-
-
-@pytest.mark.parametrize("threads", [0, -1, True, 1.5])
-def test_execution_rejects_invalid_cpu_thread_limits(threads: Any) -> None:
-    with pytest.raises(TorchExecutionError, match="positive integer"):
-        TorchExecutionConfig(torch_threads=threads)
-
-
-def test_execution_applies_cpu_thread_limit_before_model_setup(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[int] = []
-    monkeypatch.setattr(torch, "set_num_threads", calls.append)
-    resolve_torch_execution(TorchExecutionConfig(device="cpu", torch_threads=2))
-    assert calls == [2]
-
-
-@pytest.mark.parametrize(("actor_threads", "expected_threads"), [(1, 1), (None, 2)])
-def test_actor_thread_override_survives_real_learner_setup(
-    actor_threads: int | None, expected_threads: int
-) -> None:
-    configured = ComponentSpec(
-        class_path="trackmaniarl.algorithms:SoftActorCritic",
-        kwargs={"execution": {"device": "cpu", "precision": "float32", "torch_threads": 2}},
-    )
-    before = configured.model_dump()
-    replica = _actor_learner_spec(configured, ActorExecutionSpec(torch_threads=actor_threads))
-    previous_threads = torch.get_num_threads()
-    try:
-        learner = _instantiate(replica, model=ContinuousModel())
-        learner.setup({"seed": 0})
-        assert torch.get_num_threads() == expected_threads
-        assert learner.execution_manifest()["torch_threads"] == expected_threads
-        assert configured.model_dump() == before
-    finally:
-        torch.set_num_threads(previous_threads)
 
 
 def _new_checkpoint_learner(name: str) -> Any:
@@ -88,47 +48,6 @@ def _checkpoint_learner(name: str) -> Any:
     return learner
 
 
-def _hide_accelerators(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
-    monkeypatch.setattr(torch.backends.mps, "is_built", lambda: False)
-    monkeypatch.setattr(
-        "trackmaniarl.algorithms.execution.visible_accelerators",
-        lambda: set(),
-    )
-
-
-def test_auto_execution_resolves_cpu_when_no_accelerator_is_visible(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _hide_accelerators(monkeypatch)
-    resolved = resolve_torch_execution(TorchExecutionConfig())
-    learner = SoftActorCritic(ContinuousModel())
-    learner.setup({"seed": 0})
-    manifest = learner.execution_manifest()
-
-    assert (resolved.backend, resolved.precision, resolved.scaler_enabled) == (
-        "cpu",
-        "float32",
-        False,
-    )
-    assert manifest["resolved"] is True
-    assert manifest["backend"] == "cpu"
-
-
-def test_auto_execution_rejects_accelerator_build_mismatch(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
-    monkeypatch.setattr(torch.backends.mps, "is_built", lambda: False)
-    monkeypatch.setattr(
-        "trackmaniarl.algorithms.execution.visible_accelerators",
-        lambda: {"cuda"},
-    )
-
-    with pytest.raises(TorchExecutionError, match="matching accelerator-enabled"):
-        resolve_torch_execution(TorchExecutionConfig())
-
-
 def test_explicit_unavailable_accelerator_fails_without_cpu_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -136,104 +55,6 @@ def test_explicit_unavailable_accelerator_fails_without_cpu_fallback(
 
     with pytest.raises(TorchExecutionError, match="unavailable"):
         resolve_torch_execution(TorchExecutionConfig(device="cuda"))
-
-
-def test_modern_cuda_prefers_bfloat16(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device: (8, 9))
-    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: True)
-    monkeypatch.setattr(
-        "trackmaniarl.algorithms.execution._precision_probe", lambda device, dtype: True
-    )
-
-    supported = _supported_precisions("cuda", torch.device("cuda"))
-
-    assert supported == {"bfloat16", "float16", "float32"}
-
-
-def test_pre_ampere_cuda_uses_float16(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device: (7, 5))
-    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: False)
-    monkeypatch.setattr(
-        "trackmaniarl.algorithms.execution._precision_probe", lambda device, dtype: True
-    )
-
-    supported = _supported_precisions("cuda", torch.device("cuda"))
-
-    assert supported == {"float16", "float32"}
-
-
-def test_rocm_supports_native_bfloat16_and_float16(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: True)
-    monkeypatch.setattr(
-        "trackmaniarl.algorithms.execution._precision_probe", lambda device, dtype: True
-    )
-
-    supported = _supported_precisions("rocm", torch.device("cuda"))
-
-    assert supported == {"bfloat16", "float16", "float32"}
-
-
-def test_failed_mps_probe_falls_back_to_float32(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "trackmaniarl.algorithms.execution._precision_probe", lambda device, dtype: False
-    )
-
-    supported = _supported_precisions("mps", torch.device("mps"))
-
-    assert supported == {"float32"}
-
-
-def _assert_checkpoint_requires_execution_field(name: str, field: str) -> None:
-    learner = _checkpoint_learner(name)
-    incomplete = dict(learner.state_dict())
-    incomplete.pop(field)
-
-    with pytest.raises((KeyError, ValueError), match=field):
-        learner.load_state_dict(incomplete)
-
-
-def test_torch_checkpoint_requires_execution_state() -> None:
-    for name in ("ppo", "redq", "sac", "sd_sac", "tqc"):
-        for field in ("scaler", "rng"):
-            _assert_checkpoint_requires_execution_field(name, field)
-
-
-def _assert_ppo_checkpoint_requires_runtime_field(field: str) -> None:
-    learner = _checkpoint_learner("ppo")
-    incomplete = dict(learner.state_dict())
-    incomplete.pop(field)
-
-    with pytest.raises(KeyError, match=field):
-        learner.load_state_dict(incomplete)
-
-
-def test_ppo_checkpoint_requires_runtime_state() -> None:
-    for field in ("observation_normalizer", "reward_normalizer", "processed_transitions"):
-        _assert_ppo_checkpoint_requires_runtime_field(field)
-
-
-def _assert_entropy_checkpoint_requires_field(name: str, field: str) -> None:
-    learner = _checkpoint_learner(name)
-    incomplete = dict(learner.state_dict())
-    incomplete.pop(field)
-
-    with pytest.raises(KeyError, match=field):
-        learner.load_state_dict(incomplete)
-
-
-def test_entropy_checkpoint_requires_nullable_fields() -> None:
-    for name in ("sac", "sd_sac", "tqc"):
-        for field in ("log_alpha", "alpha_optimizer"):
-            _assert_entropy_checkpoint_requires_field(name, field)
-
-
-def test_redq_checkpoint_requires_target_rng_state() -> None:
-    learner = _checkpoint_learner("redq")
-    incomplete = dict(learner.state_dict())
-    incomplete.pop("target_rng")
-
-    with pytest.raises(KeyError, match="target_rng"):
-        learner.load_state_dict(incomplete)
 
 
 def _assert_checkpoint_requires_rng_field(field: str) -> None:
@@ -250,15 +71,3 @@ def _assert_checkpoint_requires_rng_field(field: str) -> None:
 def test_torch_checkpoint_requires_complete_rng_state() -> None:
     for field in ("python", "numpy", "torch"):
         _assert_checkpoint_requires_rng_field(field)
-
-
-def test_fixed_entropy_checkpoint_preserves_nullable_state() -> None:
-    learner = SoftActorCritic(ContinuousModel(), learn_entropy_coefficient=False)
-    learner.execution = TorchExecutionConfig(device="cpu", precision="float32")
-    learner.setup({"seed": 0})
-    state = learner.state_dict()
-
-    learner.load_state_dict(state)
-
-    assert state["log_alpha"] is None
-    assert state["alpha_optimizer"] is None

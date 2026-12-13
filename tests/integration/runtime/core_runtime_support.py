@@ -7,7 +7,6 @@ from pathlib import Path
 import torch
 
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest
-from trackmaniarl.core.data import Transition, TransitionId
 from trackmaniarl.core.spec import RunSpec
 
 
@@ -34,18 +33,6 @@ class FakeEnvironmentFactory:
     def create(self, *, seed: int) -> FakeEnvironment:
         del seed
         return FakeEnvironment()
-
-
-class FailingEnvironment(FakeEnvironment):
-    def step(self, action: object) -> tuple[dict[str, float], float, bool, bool, dict[str, object]]:
-        del action
-        raise RuntimeError("simulated environment failure")
-
-
-class FailingEnvironmentFactory:
-    def create(self, *, seed: int) -> FailingEnvironment:
-        del seed
-        return FailingEnvironment()
 
 
 class PpoFakeEnvironment:
@@ -85,32 +72,6 @@ class RecordingEvaluator:
         return {"eval/finish_rate": 1.0}
 
 
-class CapturingLogger:
-    def __init__(self, **kwargs: object) -> None:
-        self.kwargs = kwargs
-
-
-class BasicReplayStore:
-    def __init__(self) -> None:
-        self.transitions: list[Transition] = []
-
-    def append(self, transition: Transition) -> TransitionId:
-        self.transitions.append(transition)
-        return len(self.transitions) - 1
-
-    def get(self, transition_ids: list[TransitionId]) -> list[Transition]:
-        return [self.transitions[index] for index in transition_ids]
-
-    def available_ids(self) -> list[TransitionId]:
-        return list(range(len(self.transitions)))
-
-    def contains(self, transition_id: TransitionId) -> bool:
-        return 0 <= transition_id < len(self.transitions)
-
-    def __len__(self) -> int:
-        return len(self.transitions)
-
-
 def runtime_spec(tmp_path: Path) -> RunSpec:
     return RunSpec.model_validate(
         {
@@ -125,5 +86,48 @@ def runtime_spec(tmp_path: Path) -> RunSpec:
                     "class_path": "trackmaniarl.core.builtins:IdentityFeaturePipeline"
                 },
             },
+        }
+    )
+
+
+_PPO_COMPONENTS = {
+    "learner": {
+        "class_path": (
+            "trackmaniarl.algorithms.proximal_policy_optimization:ProximalPolicyOptimization"
+        ),
+        "kwargs": {
+            "update_epochs": 1,
+            "minibatch_size": 2,
+            "execution": {"device": "cpu"},
+        },
+    },
+    "environment": {
+        "class_path": ("tests.integration.runtime.core_runtime_support:PpoFakeEnvironmentFactory")
+    },
+    "model_factory": {
+        "class_path": "trackmaniarl.trackmania.baseline:TelemetryPpoModelFactory",
+        "kwargs": {"input_dim": 33, "hidden_dim": 8},
+    },
+    "replay_store": {"class_path": "trackmaniarl.core.replay:InMemoryReplayStore"},
+    "sampler": {"class_path": "trackmaniarl.core.replay:OnPolicySequenceSampler"},
+    "feature_pipeline": {"class_path": "trackmaniarl.trackmania.features:TelemetryFeaturePipeline"},
+}
+_PPO_TRAINING = {
+    "total_transitions": 4,
+    "max_episode_steps": 2,
+    "batch_size": 2,
+    "sequence_length": 2,
+    "checkpoint_interval_updates": None,
+}
+
+
+def ppo_spec(tmp_path: Path) -> RunSpec:
+    return RunSpec.model_validate(
+        {
+            "api_version": "2.0",
+            "run_id": "ppo-train",
+            "artifacts_dir": str(tmp_path / "artifacts"),
+            "components": _PPO_COMPONENTS,
+            "training": _PPO_TRAINING,
         }
     )

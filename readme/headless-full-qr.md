@@ -16,10 +16,9 @@ kwargs:
     # runtime, assets, geometry, reward and event_source bindings
 ```
 
-`NativeTelemetryEnvironment` and `NativeTelemetryEnvironmentFactory` export the
-existing implementation. Historical `full_qr` import paths remain valid, so a
-renamed factory path is an explicit new run configuration, not a checkpoint
-migration. The V8 wire profile and native source pins keep their original names.
+For an application, use the SDK factory above. The Full QR campaign checks
+the exact path `trackmaniarl.trackmania.native_headless.full_qr.factory:FullQrEnvironmentFactory`
+in its pinned configuration. Changing a factory path changes the run fingerprint.
 
 ## Install and prerequisites
 
@@ -203,7 +202,7 @@ qualification durations remain 14,400 and 25,200 seconds.
 
 ## Package boundaries
 
-The environment entry is
+The Full QR campaign requires
 `trackmaniarl.trackmania.native_headless.full_qr.factory:FullQrEnvironmentFactory`.
 Its explicit `config` binds runtime paths, the whole asset-manifest SHA, map
 identity, geometry, historical rewards, archive location and a qualified event

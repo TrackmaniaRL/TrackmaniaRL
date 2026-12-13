@@ -1,6 +1,5 @@
-"""Evaluation suites and reproducible hyperparameter studies."""
+"""Experiment orchestration and graph encoders."""
 
-from trackmaniarl.evaluation import EvaluationResult, aggregate_results
 from trackmaniarl.experiments.graph_iqn import (
     TrackArcLengthGnnSimbaEncoder,
     TrackDirectionalGnnSimbaEncoder,
@@ -10,7 +9,6 @@ from trackmaniarl.experiments.graph_iqn import (
 from trackmaniarl.experiments.orchestration import FallbackStrategy, StudyRunner, StudySpec
 
 __all__ = [
-    "EvaluationResult",
     "FallbackStrategy",
     "StudyRunner",
     "StudySpec",
@@ -18,5 +16,4 @@ __all__ = [
     "TrackDirectionalGnnSimbaEncoder",
     "TrackGnnSimbaEncoder",
     "TrackGtnSimbaEncoder",
-    "aggregate_results",
 ]

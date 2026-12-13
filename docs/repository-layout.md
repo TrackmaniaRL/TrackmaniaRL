@@ -6,6 +6,7 @@ custom components in a separate project created with `trackmaniarl init`.
 | Path | Purpose |
 | --- | --- |
 | `trackmaniarl/` | Published library and bundled project templates |
+| [`openplanet/SAC_GetData/`](../openplanet/SAC_GetData/README.md) | Source for the signed TrackmaniaRL Connect plugin |
 | `examples/` | Runnable Python examples and portable configurations |
 | `readme/` | User guides and API documentation |
 | `tests/` | Automated checks |

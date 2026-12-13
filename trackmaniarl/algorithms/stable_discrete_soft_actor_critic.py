@@ -129,11 +129,7 @@ class _DiscreteUpdate:
 
 
 class StableDiscreteSoftActorCritic(TorchLearnerBase):
-    """Experimental double-average SAC with behavior or legacy entropy anchoring.
-
-    Retained for isolated research and checkpoint compatibility. Trackmania pilots
-    have not qualified this implementation for the multi-computer campaign.
-    """
+    """Experimental double-average SAC with behavior or target-policy entropy anchoring."""
 
     accepted_model_contracts = frozenset({ModelContract.DISCRETE_ACTOR_CRITIC})
     supports_sequence_training = False
@@ -155,7 +151,6 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
         self._configure(config)
 
     def _configure(self, config: SDSACConfig) -> None:
-        self.priority_td_error = config.priority_td_error
         self.learning_rate = config.learning_rate
         self.actor_learning_rate = (
             config.learning_rate
@@ -554,8 +549,7 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
     ) -> tuple[Mapping[str, float], PriorityUpdate]:
         # Absolute residuals must be taken before averaging the twin critics.
         # Otherwise q1 = target + e, q2 = target - e gives priority zero even
-        # though both regressions are wrong. Keep the old rule only for exact
-        # continuation of checkpoints that explicitly select mean_value.
+        # though both regressions are wrong.
         residuals = torch.stack(
             (
                 update.critic.q1.detach() - update.critic.targets,
@@ -563,10 +557,6 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
             )
         )
         mean_absolute = residuals.abs().mean(0)
-        # Preserve the historical arithmetic order for exact legacy resume.
-        mean_value = (
-            0.5 * (update.critic.q1.detach() + update.critic.q2.detach()) - update.critic.targets
-        ).abs()
         metrics = {
             "loss/actor": float(update.actor.loss.item()),
             "loss/critic": float(update.critic.loss.item()),
@@ -605,9 +595,8 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
             **{key: float(value.item()) for key, value in update.actor.diagnostics.items()},
             **{key: float(value.item()) for key, value in update.critic.diagnostics.items()},
         }
-        td_errors = mean_absolute if self.priority_td_error == "mean_absolute" else mean_value
         return metrics, PriorityUpdate(
-            batch.source.transition_ids, td_errors.detach().cpu().tolist()
+            batch.source.transition_ids, mean_absolute.detach().cpu().tolist()
         )
 
     def policy(self) -> _DiscretePolicy:
@@ -658,6 +647,7 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
     def _checkpoint_options(self) -> Mapping[str, Any]:
         options: dict[str, Any] = {
             "actor_objective": self.actor_objective,
+            "priority_td_error": "mean_absolute",
             "learning_rate": self.learning_rate,
             "actor_learning_rate": self.actor_learning_rate,
             "entropy_learning_rate": self.entropy_learning_rate,
@@ -671,10 +661,6 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
             "entropy_penalty_coefficient": self.entropy_penalty_coefficient,
             "entropy_penalty_reference": self.entropy_penalty_reference,
         }
-        # Missing priority metadata means the historical mean-value residual.
-        # Exact resume of that rule requires an explicit mean_value selection.
-        if self.priority_td_error != "mean_value":
-            options["priority_td_error"] = self.priority_td_error
         if self.terminal_value_loss_coefficient:
             options["terminal_value_loss_coefficient"] = self.terminal_value_loss_coefficient
         if self.actor_temperature != "learned":
@@ -693,22 +679,8 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
         for required in ("log_alpha", "alpha_optimizer"):
             if required not in state:
                 raise KeyError(required)
-        saved = state.get("sd_sac_options")
-        if saved is not None:
-            if saved != self._checkpoint_options():
-                raise ValueError("checkpoint SD-SAC options do not match the learner")
-        elif (
-            self.priority_td_error != "mean_value"
-            or self.actor_objective != "sac"
-            or self.terminal_value_loss_coefficient != 0
-            or self.entropy_learning_rate != self.learning_rate
-            or self.entropy_coefficient_min is not None
-            or self.entropy_coefficient_max is not None
-            or self.actor_temperature != "learned"
-            or self.backup_entropy_coefficient is not None
-            or "hyperspherical_projection" in self._checkpoint_options()
-        ):
-            raise ValueError("legacy checkpoint cannot resume with new SD-SAC options")
+        if state.get("sd_sac_options") != self._checkpoint_options():
+            raise ValueError("checkpoint SD-SAC options do not match the learner")
         for name, expected_rate in (
             ("actor_optimizer", self.actor_learning_rate),
             ("critic_optimizer", self.learning_rate),

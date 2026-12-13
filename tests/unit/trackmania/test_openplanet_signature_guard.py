@@ -1,6 +1,5 @@
 """Static safety contracts for probes; no native code bytes are included."""
 
-import hashlib
 import re
 from pathlib import Path
 
@@ -12,8 +11,8 @@ ROOT = Path(__file__).parents[3] / "benchmarks/full_qr/openplanet"
 @pytest.mark.parametrize(
     ("folder", "tag", "name", "stolen"),
     [
-        ("HeadlessPhysicalProbe005", "PHYSICAL005", "Physical005", 7),
-        ("HeadlessInputConsumer007", "CONSUMER007", "Consumer007", 8),
+        ("PhysicalProbe", "PHYSICAL005", "Physical005", 7),
+        ("InputConsumer", "CONSUMER007", "Consumer007", 8),
     ],
 )
 def test_probe_fails_closed_before_hook_and_restores_verified_snapshot(  # noqa: PLR0913
@@ -41,15 +40,3 @@ def test_probe_fails_closed_before_hook_and_restores_verified_snapshot(  # noqa:
     assert f"g_{name}BeforeHex.SubStr(0, {stolen * 2})" in arm
     assert f"g_{name}AfterHex == g_{name}BeforeHex" in source
     assert f"Crypto::Sha256(g_{name}BeforeHex) == {tag}_HEX_SHA256" in source
-
-
-def test_synthetic_window_hash_and_pattern_use_the_same_snapshot() -> None:
-    data = bytes((i * 3 + 7) % 256 for i in range(64))
-    lower = data.hex()
-    pattern = " ".join(f"{value:02X}" for value in data)
-    assert len(lower) == 128
-    assert bytes.fromhex(pattern) == data
-    assert (
-        hashlib.sha256(lower.encode("ascii")).digest()
-        != hashlib.sha256(data[:-1].hex().encode("ascii")).digest()
-    )

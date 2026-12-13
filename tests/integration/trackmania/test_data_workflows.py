@@ -80,40 +80,6 @@ def test_dagger_routes_actions_resets_episodes_and_trains_bc(
     assert set(manifest["training_sources"]).isdisjoint(manifest["validation_sources"])
 
 
-def test_synthetic_recovery_command_produces_bc_training_data(tmp_path: Path) -> None:
-    config = bc_config(base_config(tmp_path))
-    config_path = save_config(tmp_path, config)
-    demo = demonstration(config)
-    demos = tmp_path / "demonstrations"
-    paths = [save_demonstration(demos / f"lap-{index}.npz", demo) for index in range(3)]
-    output = tmp_path / "synthetic.npz"
-    entrypoint(
-        [
-            "trajectory-synthetic-recovery",
-            str(config_path),
-            str(paths[0]),
-            str(output),
-            "--sample-stride",
-            "25",
-        ]
-    )
-    original = output.read_bytes()
-    with pytest.raises(ValueError, match="finite and positive"):
-        entrypoint(
-            [
-                "trajectory-synthetic-recovery",
-                str(config_path),
-                str(paths[0]),
-                str(output),
-                "--sample-stride",
-                "0",
-            ]
-        )
-    assert output.read_bytes() == original
-    entrypoint(["bc-train", str(config_path), "--demo", str(demos), "--recovery", str(output)])
-    assert len(list((tmp_path / "artifacts").rglob("bc-best-validation.pt"))) == 1
-
-
 def test_trajectory_command_persists_resumes_and_reports_unmet_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

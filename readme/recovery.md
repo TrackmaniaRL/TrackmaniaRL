@@ -16,12 +16,34 @@ not restore an in-progress game session.
    important run. Do not run old and new actors against the same spool at the
    same time.
 
-The distributed journal upgrades schema 1 to schema 2 on opening. Schema and
-version are changed in one transaction, and legacy evaluation delivery state is
-migrated on load. Keep the pre-upgrade backup if you may need the old version;
-the upgrade is not a guarantee of downgrade compatibility. The journal is tied
-to its checkpoint by identity and progress; replacing it with a fresh file is
-not equivalent to recovery.
+## Updating an existing project
+
+- Import `EvaluationResult`, `STANDARD_METRICS` and `aggregate_results` from
+  `trackmaniarl.evaluation`. Remove imports from `trackmaniarl.experiments.evaluation`.
+- Replace `DiscreteSACConfig` and `DiscreteSACOptions` with `SDSACConfig` and
+  `SDSACOptions` in `trackmaniarl.algorithms.sac_config`. Remove `priority_td_error`
+  from learner settings. SD-SAC uses the mean absolute error across the two critics.
+- In Full QR scripts, replace `for_four_hour_budget` with `for_wall_clock_budget`.
+  Set `requested_wall_time_seconds` explicitly in the run metadata.
+- In progress-bin dashboards, use `action_histogram_entropy_normalized`.
+  Learner metrics keep their existing names.
+- Source snapshots use manifest schema 2. Keep `manifest.json` and `source.zip`
+  together. Verify older snapshots with the version that created them.
+
+### Continuing a run
+
+For exact resume, keep the original code and configuration. Distributed runs
+require a schema 2 journal with its original identity and progress. To finish
+a run that still uses a schema 1 journal or JSON evaluation assignments, use
+the original release. Replacing the journal with an empty file loses pending
+work and breaks the checkpoint binding.
+
+PPO requires observation paths in format 2. SD-SAC checks the saved learner
+options, including the replay priority rule. Duration-based update budgets
+require the exact elapsed fraction. Full distributed checkpoints must include
+both evaluation rankings and the stop counters. If any required fields are missing,
+keep it with the original installation. For a new run with compatible model
+weights, see [warm starts](quickstart.md).
 
 ## Stop and resume
 
@@ -87,14 +109,9 @@ files are retained as `.invalid` for inspection. The sender retries retained
 rollouts after restart. A file remaining on disk is durable evidence, not proof
 that the learner accepted it: inspect the actor and learner logs.
 
-Legacy actor directories used a sanitized actor ID. The new actor migrates
-pending files only when their recorded ownership is unambiguous. Invalid legacy
-temporary files are retained under
-`actors/<sanitized-actor-id>/spool-quarantine/`. Mixed ownership,
-an unidentifiable rollout or an existing destination can stop migration with an
-error. Preserve both directories and inspect their contents rather than deleting
-or merging files blindly. A spool produced with a different run fingerprint may
-still be rejected by the learner; moving it does not make versions compatible.
+The actor reads only its hashed spool directory. If pending rollouts still live
+under `actors/<sanitized-actor-id>/spool/`, drain them with the original actor
+and learner before switching versions. Leave the backup intact.
 
 ## Telemetry quality
 

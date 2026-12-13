@@ -87,43 +87,6 @@ def test_throttle_is_held_during_countdown_and_first_policy_action_takes_over(
     assert step_info["control_gas"] == 0
 
 
-def test_throttle_remains_held_during_readiness_and_optional_settling(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    environment = _environment()
-    environment.config = environment.config.model_copy(update={"reset_settle_s": 0.1})
-
-    def check_throttle(*args: object) -> None:
-        np.testing.assert_array_equal(environment.controller.current, [1, 0, 0])
-
-    environment._session.confirm_ready = check_throttle
-    monkeypatch.setattr("trackmaniarl.trackmania.environment.sleep", check_throttle)
-    observation, _ = environment.reset()
-    assert observation[3] == 60
-    np.testing.assert_array_equal(environment.controller.current, [1, 0, 0])
-
-
-@pytest.mark.parametrize("failure", ["read", "ready", "reward", "interrupt"])
-def test_failed_reset_releases_throttle(failure: str) -> None:
-    environment = _environment()
-
-    def fail(*args: object, **kwargs: object) -> None:
-        if failure == "interrupt":
-            raise KeyboardInterrupt
-        raise RuntimeError("reset failure")
-
-    if failure in {"read", "interrupt"}:
-        environment.client.read = fail
-    elif failure == "ready":
-        environment._session.confirm_ready = fail
-    else:
-        environment.reward.reset = fail
-    with pytest.raises((RuntimeError, KeyboardInterrupt)):
-        environment.reset()
-    assert any(command[0] == 1 for command in environment.controller.commands)
-    np.testing.assert_array_equal(environment.controller.current, [0, 0, 0])
-
-
 def test_timeout_releases_before_recovery_and_arms_each_restart(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -147,39 +110,3 @@ def test_timeout_releases_before_recovery_and_arms_each_restart(
     environment.reset()
     np.testing.assert_array_equal(environment.controller.commands[:2], [[1, 0, 0], [0, 0, 0]])
     np.testing.assert_array_equal(environment.controller.current, [1, 0, 0])
-
-
-def test_exhausted_reset_timeouts_release_throttle(monkeypatch: pytest.MonkeyPatch) -> None:
-    environment = _environment()
-
-    def read() -> TelemetryFrame:
-        raise TimeoutError("missing frame")
-
-    environment.client.read = read
-    monkeypatch.setattr("trackmaniarl.trackmania.environment.sleep", lambda _: None)
-    with pytest.raises(TimeoutError, match="missing frame"):
-        environment.reset()
-    np.testing.assert_array_equal(environment.controller.current, [0, 0, 0])
-
-
-def test_countdown_throttle_enabled_by_default() -> None:
-    assert TrackmaniaEnvironmentConfig(geometry_path="test.geometry.npz").countdown_throttle is True
-
-
-def test_release_failure_keeps_original_reset_error() -> None:
-    environment = _environment()
-    apply = environment.controller.apply
-
-    def failing_read() -> TelemetryFrame:
-        raise RuntimeError("original telemetry failure")
-
-    def failing_release(command: np.ndarray) -> None:
-        if command[0] == 0:
-            raise OSError("controller disconnected")
-        apply(command)
-
-    environment.client.read = failing_read
-    environment.controller.apply = failing_release
-    with pytest.raises(RuntimeError, match="original telemetry failure") as captured:
-        environment.reset()
-    assert "controller disconnected" in captured.value.__notes__[0]

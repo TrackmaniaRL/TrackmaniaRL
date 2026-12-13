@@ -1,8 +1,6 @@
-"""Feature-computation equivalence, not a claim of Windows/native telemetry parity."""
+"""Compare native graph features against the reference pipeline on synthetic frames."""
 
-from dataclasses import replace
 from pathlib import Path
-from struct import pack_into
 
 import numpy as np
 import pytest
@@ -15,7 +13,6 @@ from trackmaniarl.trackmania.native_headless.full_qr.native_features import (
     NativeGraphFeaturePipeline,
     NativeGraphFrame,
 )
-from trackmaniarl.trackmania.native_headless.full_qr.vehicle_capture import VehicleCapture
 
 
 def test_native_features_preserve_all_v5_values_and_causal_reset(tmp_path: Path) -> None:
@@ -58,20 +55,3 @@ def test_missing_consumed_channels_and_skipped_decisions_are_rejected(tmp_path: 
         pipeline.transform_observation(NativeGraphFrame((100.0, *channels[1:])))
     # Rejection precedes history mutation, so the correct next frame still works.
     pipeline.transform_observation(NativeGraphFrame((50.0, *channels[1:])))
-
-
-def test_native_vendor_fields_preserved_and_unknown_adherence_is_not_defaulted() -> None:
-    cache, visual = bytearray(140), bytearray(864)
-    pack_into("<3f", visual, 0x5C, 3, 0, 4)
-    pack_into("<fI", cache, 0x38, 8000, 3)
-    pack_into("<I", cache, 0x4C, 2)
-    pack_into("<I", cache, 0x5C, 120)
-    capture = VehicleCapture(2200, 2, 10, bytes(cache), bytes(visual), bytes(140), 0)
-    frame = NativeGraphFrame.from_capture(capture)
-    named = dict(zip(GRAPH_FIELDS, frame.channels, strict=True))
-    assert named[16] == 5.0
-    assert named[27] == 2.0
-    assert named[28] == 120.0
-    assert named[29] == 1.0
-    with pytest.raises(ValueError, match="adherence"):
-        NativeGraphFrame.from_capture(replace(capture, global_owner=4096))

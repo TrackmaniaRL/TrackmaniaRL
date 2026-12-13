@@ -117,7 +117,8 @@ _TRACKMANIA_README = """
 
 1. In Openplanet's Plugin Manager, install the signed
    [**TrackmaniaRL Connect**](https://openplanet.dev/plugin/sac_getdata) plugin
-   (`SAC_GetData`) version **2.4.0** and enable **School Mode**.
+   (`SAC_GetData`) version **2.4.0** on Openplanet 1.26.0 or newer.
+   Enable **School Mode** for local play. This blocks online play and official times.
 2. Replace every `REPLACE_WITH_YOUR_MAP_UID` value in `run.yaml`, record both
    boundaries, and rebuild geometry with the configured local `.Map.Gbx`.
 3. Enter that map with a visible vehicle, then run:
@@ -126,10 +127,6 @@ _TRACKMANIA_README = """
 uv run trackmaniarl track check --config run.yaml
 uv run trackmaniarl smoke run.yaml --transitions 100
 ```
-
-The `openplanet` directory is a developer-reference source snapshot, not a
-second plugin installation path. Do not run its loose script alongside the
-managed Plugin Manager installation.
 
 ## Actor-critic configurations
 

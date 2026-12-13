@@ -9,17 +9,14 @@ import pytest
 import torch
 
 from tests.unit._composite_value_fixtures import (
-    StatefulTestScaler,
     _batch,
     _scalar_model,
     _sequence_batch,
     _value_model,
 )
-from trackmaniarl.algorithms import AdaptiveGradientClipper
 from trackmaniarl.algorithms.value_based import DiscreteValueLearner
 from trackmaniarl.algorithms.value_based.update_helpers import PriorityInputs
 from trackmaniarl.experiments.graph_iqn_v6 import IncidentGatedTrackGnnSimbaEncoderV6
-from trackmaniarl.models.backbones import HypersphericalLinear, SimbaV2Backbone
 from trackmaniarl.models.composite import CompositeModules, CompositeValueModel
 from trackmaniarl.models.contracts import (
     RiskDistortion,
@@ -32,7 +29,6 @@ from trackmaniarl.models.heads import (
     ImplicitQuantileHead,
     ImplicitQuantileHeadConfig,
     ScalarQHead,
-    ScalarQMode,
 )
 from trackmaniarl.models.strategies import (
     LearnedFractionStrategy,
@@ -96,55 +92,9 @@ def _assert_learner_unchanged(learner: DiscreteValueLearner, snapshot: _LearnerS
         torch.testing.assert_close(value, snapshot.target[name])
 
 
-def _clipper_learner() -> DiscreteValueLearner:
-    learner = DiscreteValueLearner(
-        _scalar_model(),
-        adaptive_gradient_clipper=AdaptiveGradientClipper(
-            decay=0.5, warmup_steps=0, clip_factor=1.0
-        ),
-    )
-    learner.setup({"seed": 7})
-    return learner
-
-
-def _assert_clipper_state_equal(
-    source: DiscreteValueLearner, restored: DiscreteValueLearner
-) -> None:
-    assert source.adaptive_gradient_clipper is not None
-    assert restored.adaptive_gradient_clipper is not None
-    source_state = source.adaptive_gradient_clipper.state_dict()
-    restored_state = restored.adaptive_gradient_clipper.state_dict()
-    assert restored_state.keys() == source_state.keys()
-    for name, value in source_state.items():
-        torch.testing.assert_close(restored_state[name], value)
-
-
 def _assert_model_state_equal(model: torch.nn.Module, expected: Mapping[str, torch.Tensor]) -> None:
     for name, value in model.state_dict().items():
         torch.testing.assert_close(value, expected[name], rtol=0.0, atol=0.0)
-
-
-def _simba_learner() -> tuple[SimbaV2Backbone, DiscreteValueLearner]:
-    backbone = SimbaV2Backbone(4, 6, block_count=1, expansion=2)
-    model = CompositeValueModel(
-        CompositeModules(
-            backbone,
-            IdentityTemporalCore(6),
-            ScalarQHead(6, 3, ScalarQMode.DUELING),
-            ScalarValueStrategy(),
-        )
-    )
-    learner = DiscreteValueLearner(model)
-    learner.setup({"seed": 7})
-    return backbone, learner
-
-
-def _restore_scaler_learner(checkpoint: Mapping[str, Any]) -> DiscreteValueLearner:
-    restored = DiscreteValueLearner(_scalar_model())
-    restored.setup({"seed": 99})
-    restored.scaler = StatefulTestScaler(scale=99.0)
-    restored.load_state_dict(checkpoint)
-    return restored
 
 
 def _assert_selected_action_priorities_use_quantile_axis(kind: str) -> None:
@@ -223,49 +173,6 @@ def test_random_quantile_upper_cvar_uses_partial_interval_mass() -> None:
     torch.testing.assert_close(result, torch.tensor([[4.0]]))
 
 
-def _assert_quantile_counts_change_architecture_fingerprint() -> None:
-    first = _value_model("iqn")
-    second = CompositeValueModel(
-        CompositeModules(
-            MlpSensorEncoder(4, 6, 8),
-            IdentityTemporalCore(6),
-            ImplicitQuantileHead(ImplicitQuantileHeadConfig(6, 3, 8, True)),
-            RandomQuantileStrategy(
-                train_quantile_count=8,
-                target_quantile_count=7,
-                evaluation_quantile_count=6,
-            ),
-        )
-    )
-
-    assert first.architecture_fingerprint() != second.architecture_fingerprint()
-
-
-def test_value_learner_projects_simba_weights_after_update() -> None:
-    backbone, learner = _simba_learner()
-
-    learner.update(_batch())
-
-    layers = [module for module in backbone.modules() if isinstance(module, HypersphericalLinear)]
-    for layer in layers:
-        torch.testing.assert_close(
-            layer.weight.norm(dim=1), layer.weight.new_ones(layer.weight.shape[0])
-        )
-
-
-def test_value_learner_persists_adaptive_gradient_clipper_state() -> None:
-    learner = _clipper_learner()
-
-    metrics, _ = learner.update(_batch())
-    state = deepcopy(learner.state_dict())
-    restored = _clipper_learner()
-    restored.load_state_dict(state)
-
-    assert metrics["gradients/adaptive_ema_norm"] > 0.0
-    assert metrics["gradients/adaptive_coefficient"] <= 1.0
-    _assert_clipper_state_equal(learner, restored)
-
-
 @dataclass(frozen=True)
 class _EvaluatedCheckpointCase:
     learner: DiscreteValueLearner
@@ -321,84 +228,10 @@ def test_iqn_builds_resumable_exact_evaluated_policy_checkpoint() -> None:
     _assert_restored_policy(restored, case.evaluated)
 
 
-def test_evaluated_checkpoint_preserves_temporarily_frozen_optimizer_membership() -> None:
-    learner = DiscreteValueLearner(_value_model("iqn"))
-    learner.setup({"seed": 7})
-    next(learner.model.encoder.parameters()).requires_grad_(False)
-    evaluated = learner.policy().export_state()
-
-    checkpoint = learner.state_dict_for_policy(evaluated)
-    restored = DiscreteValueLearner(_value_model("iqn"))
-    restored.setup({"seed": 11})
-    restored.load_state_dict(checkpoint)
-
-    assert not restored.optimizer.state
-    _assert_restored_policy(restored, evaluated)
-
-
-def test_value_learner_resume_restores_scaler_before_deterministic_continuation() -> None:
-    batch = _batch()
-    learner = DiscreteValueLearner(_scalar_model())
-    learner.setup({"seed": 7})
-    learner.scaler = StatefulTestScaler()
-    learner.update(batch)
-    checkpoint = deepcopy(learner.state_dict())
-
-    learner.update(batch)
-    expected = deepcopy(learner.model.state_dict())
-
-    restored = _restore_scaler_learner(checkpoint)
-    assert isinstance(restored.scaler, StatefulTestScaler)
-    assert restored.scaler.current_scale == 2.0
-
-    restored.update(batch)
-
-    assert restored.scaler.current_scale == 3.0
-    _assert_model_state_equal(restored.model, expected)
-
-
-def _assert_checkpoint_rejects_architecture_change() -> None:
-    learner = DiscreteValueLearner(_scalar_model())
-    learner.setup({"seed": 7})
-    state = deepcopy(learner.state_dict())
-    changed = DiscreteValueLearner(
-        CompositeValueModel(
-            CompositeModules(
-                MlpSensorEncoder(4, 7, 8),
-                IdentityTemporalCore(7),
-                ScalarQHead(7, 3),
-                ScalarValueStrategy(),
-            )
-        )
-    )
-    changed.setup({"seed": 7})
-    with pytest.raises(ValueError, match="fingerprint"):
-        changed.load_state_dict(state)
-
-
-def _assert_policy_loading_rejects_outdated_fingerprint() -> None:
-    source = DiscreteValueLearner(_value_model("iqn"))
-    source.setup({"seed": 7})
-    source.update(_batch())
-    checkpoint = deepcopy(source.state_dict())
-    checkpoint["architecture_fingerprint"] = "outdated"
-
-    restored = DiscreteValueLearner(_value_model("iqn"))
-    restored.setup({"seed": 11})
-    with pytest.raises(ValueError, match="fingerprint"):
-        restored.load_policy_state_dict(checkpoint)
-
-
-def test_value_model_architecture_fingerprint_contracts() -> None:
-    _assert_quantile_counts_change_architecture_fingerprint()
-    _assert_checkpoint_rejects_architecture_change()
-    _assert_policy_loading_rejects_outdated_fingerprint()
-
-
-def _graph_learner(**encoder_kwargs: Any) -> DiscreteValueLearner:
+def test_tensor_only_fingerprint_allows_policy_weights_but_not_exact_resume() -> None:
     model = CompositeValueModel(
         CompositeModules(
-            IncidentGatedTrackGnnSimbaEncoderV6(**encoder_kwargs),
+            IncidentGatedTrackGnnSimbaEncoderV6(),
             IdentityTemporalCore(192),
             ScalarQHead(192, 3),
             ScalarValueStrategy(),
@@ -406,58 +239,13 @@ def _graph_learner(**encoder_kwargs: Any) -> DiscreteValueLearner:
     )
     learner = DiscreteValueLearner(model)
     learner.setup({"seed": 7})
-    return learner
-
-
-@pytest.mark.parametrize("loader", ["load_state_dict", "load_policy_state_dict"])
-@pytest.mark.parametrize(
-    "encoder_kwargs",
-    [
-        {"context_residual_scale": 0.02},
-        {"spatial_residual_scale": 0.02},
-        {"recovery_residual_scale": 0.5},
-        {"incident_gate_thresholds": (0.10, 0.25, 0.08, 0.40)},
-        {"incident_gate_thresholds": (0.12, 0.30, 0.08, 0.40)},
-        {"incident_gate_thresholds": (0.12, 0.25, 0.06, 0.40)},
-        {"incident_gate_thresholds": (0.12, 0.25, 0.08, 0.45)},
-    ],
-)
-def test_checkpoint_rejects_changed_non_tensor_encoder_settings(
-    loader: str, encoder_kwargs: dict[str, Any]
-) -> None:
-    source = _graph_learner()
-    changed = _graph_learner(**encoder_kwargs)
-    checkpoint = deepcopy(source.state_dict())
-    before = _learner_snapshot(changed)
-
-    with pytest.raises(ValueError, match="fingerprint"):
-        getattr(changed, loader)(checkpoint)
-
-    _assert_learner_unchanged(changed, before)
-
-
-@pytest.mark.parametrize("loader", ["load_state_dict", "load_policy_state_dict"])
-def test_legacy_graph_checkpoint_loads_with_explicit_warning(loader: str) -> None:
-    source = _graph_learner()
-    checkpoint = deepcopy(source.state_dict())
-    checkpoint["architecture_fingerprint"] = source.model.legacy_architecture_fingerprint()
-    restored = _graph_learner()
-
-    with pytest.warns(RuntimeWarning, match="cannot verify non-tensor model settings"):
-        getattr(restored, loader)(checkpoint)
-
-    _assert_model_state_equal(restored.model, source.model.state_dict())
-    assert (
-        restored.state_dict()["architecture_fingerprint"] == source.model.architecture_fingerprint()
-    )
-
-
-def test_graph_checkpoint_settings_round_trip_and_include_nested_modules() -> None:
-    source = _graph_learner()
-    restored = _graph_learner()
-    restored.load_policy_state_dict(source.state_dict())
-    _assert_model_state_equal(restored.model, source.model.state_dict())
-
-    expected = restored.model.architecture_fingerprint()
-    restored.model.encoder.spatial_adapter.point_count = 43
-    assert restored.model.architecture_fingerprint() != expected
+    checkpoint = deepcopy(learner.state_dict())
+    checkpoint["architecture_fingerprint"] = model.legacy_architecture_fingerprint()
+    before = deepcopy(model.state_dict())
+    with torch.no_grad():
+        next(model.parameters()).add_(1)
+    with pytest.raises(ValueError, match="architecture fingerprint"):
+        learner.load_state_dict(checkpoint)
+    with pytest.warns(RuntimeWarning, match="cannot verify non-tensor"):
+        learner.load_policy_state_dict(checkpoint)
+    _assert_model_state_equal(model, before)

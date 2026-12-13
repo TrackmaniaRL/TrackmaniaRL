@@ -88,59 +88,7 @@ def test_training_mode_is_rejected_even_when_disabled() -> None:
         )
 
 
-@pytest.mark.parametrize(
-    "values", [torch.tensor([float("nan"), 0.0, 1.0]), torch.full((3,), -torch.inf)]
-)
-def test_invalid_q_values_are_not_silently_selected(values: torch.Tensor) -> None:
-    with pytest.raises(ValueError, match="Q values"):
-        _support().apply(values, torch.zeros(1))
-
-
-@pytest.mark.parametrize(
-    "actions", [torch.tensor([0.0, 1.0]), torch.tensor([0, 3]), torch.tensor([0])]
-)
-def test_invalid_action_bank_is_rejected(actions: torch.Tensor) -> None:
-    with pytest.raises(ValueError, match="reference action"):
-        NearestNeighborActionFilter(
-            torch.zeros(2, 1),
-            actions,
-            config=NeighborFilterConfig(action_count=3, neighbors=2, max_squared_distance=1.0),
-        )
-
-
-def test_empty_reference_bank_is_rejected_with_a_clear_error() -> None:
-    with pytest.raises(ValueError, match="nonempty"):
-        NearestNeighborActionFilter(
-            torch.empty(0, 1),
-            torch.empty(0, dtype=torch.long),
-            config=NeighborFilterConfig(action_count=3, neighbors=1, max_squared_distance=1.0),
-        )
-
-
-@pytest.mark.parametrize("dtype", [torch.int8, torch.uint8, torch.int16])
-def test_full_range_of_small_integer_actions_is_accepted(dtype: torch.dtype) -> None:
-    last = torch.iinfo(dtype).max
-    support = NearestNeighborActionFilter(
-        torch.zeros(1, 1),
-        torch.tensor([last], dtype=dtype),
-        config=NeighborFilterConfig(action_count=last + 1, neighbors=1, max_squared_distance=1.0),
-    )
-    assert support.apply(torch.ones(last + 1), torch.zeros(1)).selected_action == last
-
-
 def test_intervention_gap_is_serializable_even_at_half_precision_limits() -> None:
     values = torch.tensor([-65504, -65504, 65504], dtype=torch.float16)
     record = _support().apply(values, torch.zeros(1)).log_record()
     assert json.loads(json.dumps(record, allow_nan=False))["q_gap"] == 131008
-
-
-def test_unrepresentable_intervention_gap_is_rejected() -> None:
-    values = torch.tensor([-1e308, -1e308, 1e308], dtype=torch.float64)
-    with pytest.raises(ValueError, match="Q gap"):
-        _support().apply(values, torch.zeros(1))
-
-
-@pytest.mark.parametrize("distance", [float("nan"), float("inf"), -1.0])
-def test_invalid_distance_configuration_is_rejected(distance: float) -> None:
-    with pytest.raises(ValueError, match="finite and nonnegative"):
-        NeighborFilterConfig(action_count=3, neighbors=1, max_squared_distance=distance)

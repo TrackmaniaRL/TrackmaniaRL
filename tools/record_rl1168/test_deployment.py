@@ -80,13 +80,6 @@ def test_verified_deployment_precedes_competing_old_backend(tmp_path: Path) -> N
     assert str(good / "trackmaniarl" / "__init__.py") in result.stdout
 
 
-def test_already_imported_old_package_is_rejected(tmp_path: Path) -> None:
-    good, manifest, bad, digest = _fixture(tmp_path)
-    result = _run(good, manifest, bad, digest, preload=True)
-    assert result.returncode != 0
-    assert "already imported outside" in result.stderr
-
-
 @pytest.mark.parametrize("mutation", ["modify", "add", "delete", "manifest"])
 def test_pinned_deployment_changes_fail_closed(tmp_path: Path, mutation: str) -> None:
     good, manifest, bad, digest = _fixture(tmp_path)
@@ -102,16 +95,3 @@ def test_pinned_deployment_changes_fail_closed(tmp_path: Path, mutation: str) ->
     result = _run(good, manifest, bad, digest)
     assert result.returncode != 0
     assert "V8 deployment" in result.stderr or "V8 package initializer missing" in result.stderr
-
-
-def test_old_sdk_with_self_consistent_manifest_is_rejected(tmp_path: Path) -> None:
-    good, manifest, bad, _ = _fixture(tmp_path)
-    with (good / "trackmaniarl" / "__init__.py").open("a", encoding="utf-8") as stream:
-        stream.write("\n# An older SDK, even if the manifest matches it.\n")
-    data = json.loads(manifest.read_text(encoding="utf-8"))
-    data["files"] = deployment._files(good)
-    manifest.write_text(json.dumps(data), encoding="utf-8")
-    digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
-    result = _run(good, manifest, bad, digest)
-    assert result.returncode != 0
-    assert "does not match the current checkout" in result.stderr

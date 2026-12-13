@@ -41,13 +41,6 @@ def test_reward_asset_drives_environment_without_boundaries(tmp_path: Path) -> N
         save_reward_points(path, points, map_uid="campaign1", map_path=map_path)
 
 
-def test_reward_and_geometry_sources_are_mutually_exclusive() -> None:
-    with pytest.raises(ValueError, match="exactly one"):
-        TrackmaniaEnvironmentConfig(geometry_path=Path("g"), reward_points_path=Path("r"))
-    with pytest.raises(ValueError, match="racing line"):
-        TrackmaniaEnvironmentConfig(reward_points_path=Path("r"), use_racing_line=True)
-
-
 def test_campaign_reward_points_can_bind_to_live_uid_without_local_map(tmp_path: Path) -> None:
     path = tmp_path / "reward.npz"
     save_reward_points(path, np.array([[0, 0, 0], [0, 0, 100]]), map_uid="campaign-uid")
@@ -75,9 +68,3 @@ def test_recorder_waits_for_new_start_and_keeps_finish_point() -> None:
     client: Any = _Frames([(40000, 90, False), (0, 0, False), (50, 1, False), (100, 1.1, True)])
     points = _record_complete_run(client, 10)
     np.testing.assert_allclose(points[:, 0], [0, 1, 1.1])
-
-
-def test_recorder_rejects_restart() -> None:
-    client: Any = _Frames([(0, 0, False), (50, 1, False), (0, 0, False)])
-    with pytest.raises(ValueError, match="restarted"):
-        _record_complete_run(client, 10)

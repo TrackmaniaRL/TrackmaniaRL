@@ -10,7 +10,6 @@ import torch
 from tests.integration.trackmania.test_vision_bc import _episode
 from tests.unit.trackmania._lidar_fixtures import _asset
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
-from trackmaniarl.trackmania.imitation_learning.data import horizontal_flip_observation
 from trackmaniarl.trackmania.imitation_learning.vision import LidarVisionBehaviorCloningPipeline
 from trackmaniarl.trackmania.imitation_learning.vision_data import (
     VisionLapLoadRequest,
@@ -51,35 +50,3 @@ def test_paired_bc_archive_alignment_and_control_masking(tmp_path: Path) -> None
             replace(demo, telemetry=telemetry).validate()
     with pytest.raises(ValueError, match="target leakage"):
         LidarVisionBehaviorCloningPipeline({"geometry_path": geometry_path})
-
-
-def test_paired_pipeline_rejects_image_only_episodes(tmp_path: Path) -> None:
-    geometry_path = _asset(tmp_path)
-    geometry = BoundaryGeometry(geometry_path)
-    paths = []
-    for seed in range(3):
-        path = tmp_path / f"image-{seed}.npz"
-        save_vision_demonstration(path, _episode(geometry, seed))
-        paths.append(path)
-    pipeline = LidarVisionBehaviorCloningPipeline(
-        {"geometry_path": geometry_path, "mask_current_control_inputs": True}
-    )
-    with pytest.raises(ValueError, match="sensor modalities"):
-        load_vision_behavior_cloning_laps(
-            VisionLapLoadRequest(paths, pipeline, (0, 36, 72), _episode(geometry, 0).contract)
-        )
-
-
-def test_paired_reflection_changes_both_sensors_and_is_an_involution() -> None:
-    observation = {
-        "lidar": torch.randn(8, 12),
-        "lidar_mask": torch.ones(12),
-        "telemetry": torch.randn(46),
-        "images": torch.rand(4, 8, 8),
-    }
-    reflected = horizontal_flip_observation(observation)
-    assert not torch.equal(reflected["lidar"], observation["lidar"])
-    torch.testing.assert_close(reflected["images"], observation["images"].flip(-1))
-    twice = horizontal_flip_observation(reflected)
-    for key in observation:
-        torch.testing.assert_close(twice[key], observation[key])

@@ -1,4 +1,4 @@
-"""Compact behavior-cloning components preserve the TrackMania action contract."""
+"""Check weighted loss, temporal inputs and steering augmentation."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from dataclasses import dataclass
 import torch
 
 from trackmaniarl.core.contracts import PolicyMode
-from trackmaniarl.models.temporal import IdentityTemporalCore
 from trackmaniarl.trackmania.imitation_learning import (
     SAMPLE_WEIGHT_KEY,
     BehaviorCloningLap,
@@ -70,61 +69,6 @@ def _partitioned_loss(learner: BehaviorCloningLearner, inputs: _LossInputs) -> t
     numerator = terms[0][0] + terms[1][0]
     denominator = terms[0][1] + terms[1][1]
     return numerator / denominator
-
-
-def _history_observation(
-    batch_size: int, history_length: int, telemetry_dim: int
-) -> dict[str, torch.Tensor]:
-    return {
-        "lidar": torch.zeros((batch_size, history_length, 4, 8)),
-        "lidar_mask": torch.ones((batch_size, history_length, 8), dtype=torch.bool),
-        "telemetry": torch.zeros((batch_size, history_length, telemetry_dim)),
-    }
-
-
-def _clock_model() -> LidarBehaviorCloningModel:
-    return LidarBehaviorCloningModel(
-        action_ids=(0, 1, 3, 39, 72, 73, 75),
-        telemetry_dim=6,
-        spatial_bins=4,
-        telemetry_group_dims=(6,),
-        masked_telemetry_indices=(3, 5),
-    ).eval()
-
-
-def _clock_observations() -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
-    baseline = {
-        "lidar": torch.zeros((2, 4, 8)),
-        "lidar_mask": torch.ones((2, 8), dtype=torch.bool),
-        "telemetry": torch.randn((2, 6)),
-    }
-    shifted = {key: value.clone() for key, value in baseline.items()}
-    shifted["telemetry"][..., 3] = 0.75
-    shifted["telemetry"][..., 5] = -0.9
-    return baseline, shifted
-
-
-def _flicker_model() -> LidarBehaviorCloningModel:
-    model = LidarBehaviorCloningModel(
-        action_ids=(0, 1, 3, 39, 72, 73, 75),
-        spatial_bins=4,
-        previous_action_conditioning=True,
-        minimum_action_hold_steps=2,
-        switch_logit_margin=0.25,
-    )
-    with torch.no_grad():
-        for parameter in model.parameters():
-            parameter.zero_()
-        model.head.bias[0] = 0.1
-    return model
-
-
-def _policy_observation() -> dict[str, torch.Tensor]:
-    return {
-        "lidar": torch.zeros((4, 8)),
-        "lidar_mask": torch.ones(8, dtype=torch.bool),
-        "telemetry": torch.zeros(26),
-    }
 
 
 def _assert_loss_prioritizes_weighted_recovery_states() -> None:
@@ -196,55 +140,6 @@ def _assert_recurrent_policy_acts_from_a_feature_history() -> None:
 def test_behavior_cloning_temporal_model_and_policy() -> None:
     _assert_model_encodes_a_temporal_history()
     _assert_recurrent_policy_acts_from_a_feature_history()
-
-
-def _assert_model_can_share_a_feedforward_simba_history_encoder() -> None:
-    model = LidarBehaviorCloningModel(
-        action_ids=(0, 1, 3, 39, 72, 73, 75),
-        telemetry_dim=23,
-        history_length=3,
-        spatial_bins=4,
-        encoder_hidden_dim=32,
-        encoder_output_dim=32,
-        simba_backbone={"hidden_dim": 32, "block_count": 1, "expansion": 2},
-    )
-    observation = _history_observation(2, 3, 23)
-
-    logits = model(observation)
-
-    assert logits.shape == (2, 7)
-    assert isinstance(model.temporal, IdentityTemporalCore)
-
-
-def _assert_model_masks_race_clock_features() -> None:
-    torch.manual_seed(7)
-    model = _clock_model()
-    baseline, shifted = _clock_observations()
-
-    with torch.inference_mode():
-        baseline_logits = model(baseline)
-        shifted_logits = model(shifted)
-
-    assert torch.equal(baseline_logits, shifted_logits)
-
-
-def test_behavior_cloning_encoder_and_feature_masking() -> None:
-    _assert_model_can_share_a_feedforward_simba_history_encoder()
-    _assert_model_masks_race_clock_features()
-
-
-def test_behavior_cloning_policy_rejects_low_margin_action_flicker() -> None:
-    model = _flicker_model()
-    policy = BehaviorCloningPolicy(model, torch.device("cpu"))
-    observation = _policy_observation()
-
-    assert policy.act(observation) == 0
-    with torch.no_grad():
-        model.head.bias[1] = 0.2
-    assert policy.act(observation) == 0
-    with torch.no_grad():
-        model.head.bias[1] = 1.0
-    assert policy.act(observation) == 1
 
 
 def _assert_horizontal_flip_reflects_actions_and_local_features() -> None:

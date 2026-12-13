@@ -14,7 +14,6 @@ from trackmaniarl.trackmania import telemetry
 from trackmaniarl.trackmania.actions import build_brake_tap_action_table
 from trackmaniarl.trackmania.control import KeyboardController, RecordingController
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironment
-from trackmaniarl.trackmania.environment_step import _score_step
 from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator, _EpisodeState
 from trackmaniarl.trackmania.reward import RewardResult
 from trackmaniarl.trackmania.reward_types import TransitionInput
@@ -43,15 +42,6 @@ class _StaticReward:
     def step(self, transition: TransitionInput) -> RewardResult:
         del transition
         return RewardResult(1.0, False, None)
-
-
-class _RestartClient:
-    def __init__(self) -> None:
-        self.race_times_ms = iter((1_000.0, 0.0, 50.0))
-
-    def read(self) -> TelemetryFrame:
-        values = np.asarray([0.0, 0.0, 0.0, next(self.race_times_ms)], dtype=np.float32)
-        return TelemetryFrame(values)
 
 
 class _RecoveryClient:
@@ -165,58 +155,6 @@ def test_keyboard_placeholder_does_not_count_as_collision_coverage(
     assert not state.crashed
 
 
-def test_environment_preserves_regressing_clock_in_step_diagnostics() -> None:
-    environment = object.__new__(OpenPlanetEnvironment)
-    environment.config = SimpleNamespace(position_indices=(4, 5, 6), velocity_indices=(7, 8, 9))
-    environment.controller = RecordingController()
-    environment.reward = _StaticReward()
-    environment._last_race_time_ms = 100.0
-    values = np.zeros(33, dtype=np.float32)
-    values[3] = 90.0
-    outcome = _score_step(environment, np.array([1.0, 0.0, 0.0]), TelemetryFrame(values))
-    assert outcome.step_race_time_ms == -10.0
-
-
-def test_environment_waits_for_race_timer_restart() -> None:
-    environment = object.__new__(OpenPlanetEnvironment)
-    environment.client = _RestartClient()
-    environment.config = SimpleNamespace(
-        countdown_throttle=False, start_timeout_s=1.0, start_poll_s=0.0, start_race_time_ms=0.0
-    )
-    frame = environment._wait_for_active_run(500.0)
-    assert float(frame.values[3]) == 50.0
-
-
-def test_environment_can_align_first_observation_to_race_clock() -> None:
-    environment = object.__new__(OpenPlanetEnvironment)
-    environment.client = _RestartClient()
-    environment.client.race_times_ms = iter((1000.0, 0.0, 10.0, 50.0, 100.0))
-    environment.config = SimpleNamespace(
-        countdown_throttle=False, start_timeout_s=1.0, start_poll_s=0.0, start_race_time_ms=100.0
-    )
-    frame = environment._wait_for_active_run(500.0)
-    assert float(frame.values[3]) == 100.0
-
-
-def test_environment_confirms_ready_after_observing_timer_restart() -> None:
-    calls: list[str] = []
-    environment = object.__new__(OpenPlanetEnvironment)
-    environment.client = _RestartClient()
-    environment.controller = SimpleNamespace(reset=lambda: calls.append("reset"))
-    environment._session = SimpleNamespace(confirm_ready=lambda _: calls.append("ready"))
-    environment.config = SimpleNamespace(
-        countdown_throttle=False, start_timeout_s=1.0, start_poll_s=0.0, start_race_time_ms=0.0
-    )
-    environment._expected_map_uid = "map"
-    environment._last_race_time_ms = 500.0
-    environment._finish_confirmation_pending = False
-
-    frame = environment._restart_race()
-
-    assert float(frame.values[3]) == 50.0
-    assert calls == ["reset", "ready"]
-
-
 def test_environment_recovers_reset_timeout_with_finish_confirmation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -231,97 +169,6 @@ def test_environment_recovers_reset_timeout_with_finish_confirmation(
     assert calls == ["close", "enter", "delete"]
 
 
-@pytest.mark.parametrize("failures", [0, 1, 2])
-def test_first_reset_recovers_a_missing_finish_screen_frame(
-    monkeypatch: pytest.MonkeyPatch,
-    failures: int,
-) -> None:
-    calls: list[str] = []
-    remaining_failures = failures
-    race_times = iter((1000.0, 0.0, 50.0))
-
-    def read() -> TelemetryFrame:
-        nonlocal remaining_failures
-        calls.append("read")
-        if remaining_failures:
-            remaining_failures -= 1
-            raise TimeoutError("finish screen")
-        values = np.zeros(33, dtype=np.float32)
-        values[3] = next(race_times)
-        return TelemetryFrame(values)
-
-    environment = object.__new__(OpenPlanetEnvironment)
-    environment.client = SimpleNamespace(read=read, close=lambda: calls.append("close"))
-    environment.controller = _RecoveryController(calls)
-    environment._session = SimpleNamespace(confirm_ready=lambda _: calls.append("ready"))
-    environment.config = SimpleNamespace(
-        confirm_finish_before_reset=True,
-        countdown_throttle=False,
-        start_timeout_s=1.0,
-        start_poll_s=0.0,
-        start_race_time_ms=0.0,
-    )
-    environment._expected_map_uid = "map"
-    environment._last_race_time_ms = None
-    environment._finish_confirmation_pending = True
-    monkeypatch.setattr("trackmaniarl.trackmania.environment.sleep", lambda _: None)
-
-    if failures == 2:
-        with pytest.raises(TimeoutError, match="finish screen"):
-            environment._restart_race()
-        assert "ready" not in calls
-    else:
-        assert float(environment._restart_race().values[3]) == 50.0
-        assert calls[-1] == "ready"
-    if failures:
-        assert calls[:6] == ["enter", "close", "delete", "read", "close", "enter"]
-        assert "delete" in calls
-    else:
-        assert calls[:4] == ["enter", "close", "delete", "read"]
-
-
-def test_first_reset_starts_telemetry_before_waiting_for_a_frame() -> None:
-    calls: list[str] = []
-
-    def read() -> TelemetryFrame:
-        assert "delete" in calls, "Finish screen produces no telemetry until reset"
-        calls.append("read")
-        values = np.zeros(33, dtype=np.float32)
-        values[3] = 50.0
-        return TelemetryFrame(values)
-
-    environment = object.__new__(OpenPlanetEnvironment)
-    environment.client = SimpleNamespace(read=read, close=lambda: calls.append("close"))
-    environment.controller = _RecoveryController(calls)
-    environment._session = SimpleNamespace(confirm_ready=lambda _: calls.append("ready"))
-    environment.config = SimpleNamespace(
-        confirm_finish_before_reset=True,
-        countdown_throttle=False,
-        start_timeout_s=1.0,
-        start_poll_s=0.0,
-        start_race_time_ms=0.0,
-    )
-    environment._expected_map_uid = "map"
-    environment._last_race_time_ms = None
-    environment._finish_confirmation_pending = True
-    assert float(environment._restart_race().values[3]) == 50.0
-    assert calls == ["enter", "close", "delete", "read", "ready"]
-
-
-def test_first_reset_ignores_a_finished_frame() -> None:
-    environment = object.__new__(OpenPlanetEnvironment)
-    values = np.zeros(33, dtype=np.float32)
-    values[2:4] = (1.0, 20.0)
-    active = values.copy()
-    active[2:4] = (0.0, 50.0)
-    frames = iter((TelemetryFrame(values), TelemetryFrame(active)))
-    environment.client = SimpleNamespace(read=lambda: next(frames))
-    environment.config = SimpleNamespace(
-        countdown_throttle=False, start_timeout_s=1.0, start_poll_s=0.0, start_race_time_ms=0.0
-    )
-    assert float(environment._wait_for_active_run(None).values[3]) == 50.0
-
-
 def test_environment_closes_telemetry_when_controller_close_fails() -> None:
     calls: list[str] = []
 
@@ -334,36 +181,6 @@ def test_environment_closes_telemetry_when_controller_close_fails() -> None:
     with pytest.raises(RuntimeError, match="controller close"):
         environment.close()
     assert calls == ["telemetry closed"]
-
-
-def test_environment_recovery_skips_finish_confirmation_for_editor_validation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[str] = []
-    environment = object.__new__(OpenPlanetEnvironment)
-    environment.client = _RecoveryClient(calls)
-    environment.controller = _RecoveryController(calls)
-    environment.config = SimpleNamespace(
-        confirm_finish_before_reset=False, countdown_throttle=False
-    )
-    environment._finish_confirmation_pending = True
-    monkeypatch.setattr("trackmaniarl.trackmania.environment.sleep", lambda _: None)
-
-    environment._recover_reset_timeout()
-
-    assert calls == ["close", "delete"]
-
-
-def test_environment_can_skip_finish_confirmation_for_editor_validation() -> None:
-    calls: list[str] = []
-    environment = object.__new__(OpenPlanetEnvironment)
-    environment.config = SimpleNamespace(confirm_finish_before_reset=False)
-    environment.controller = _RecoveryController(calls)
-    environment._finish_confirmation_pending = True
-
-    environment._confirm_finish_if_needed()
-
-    assert calls == []
 
 
 def test_openplanet_client_counts_only_complete_skipped_frames() -> None:

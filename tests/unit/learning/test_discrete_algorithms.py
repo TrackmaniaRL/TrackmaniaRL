@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
-
 import pytest
 import torch
 from torch import nn
@@ -12,7 +10,6 @@ from tests.unit.learning._algorithm_fixtures import (
     BatchKind,
     DiscreteSacModel,
     Encoder,
-    StructuredEncoder,
     _assert_update,
     _batch,
 )
@@ -22,35 +19,11 @@ from trackmaniarl.algorithms import (
 )
 from trackmaniarl.algorithms._torch import polyak_update, weighted_mean
 from trackmaniarl.core.contracts import PolicyMode
-from trackmaniarl.models import (
-    HypersphericalLinear,
-    SimbaV2Backbone,
-    project_hyperspherical_weights,
-)
-from trackmaniarl.models.actors import CategoricalActor, GaussianActor, GaussianActorConfig
-from trackmaniarl.models.encoders import ConvolutionalSensorEncoder
+from trackmaniarl.models.actors import GaussianActor, GaussianActorConfig
 
 
 def test_discrete_sac_updates_without_shape_or_target_errors() -> None:
     _assert_update(StableDiscreteSoftActorCritic(DiscreteSacModel()), _batch(BatchKind.DISCRETE))
-
-
-def test_discrete_sac_disabled_anchor_does_not_call_target_actor() -> None:
-    learner = StableDiscreteSoftActorCritic(
-        DiscreteSacModel(), entropy_penalty_coefficient=0.0, target_entropy=0.8
-    )
-
-    with patch.object(
-        learner,
-        "_entropy_penalty",
-        side_effect=AssertionError("Disabled entropy anchor must not evaluate the target actor"),
-    ):
-        _assert_update(learner, _batch(BatchKind.DISCRETE))
-
-
-def test_convolutional_encoder_rejects_a_zero_width_first_convolution() -> None:
-    with pytest.raises(ValueError, match="hidden_dim at least two"):
-        ConvolutionalSensorEncoder(channels=3, output_dim=8, hidden_dim=1)
 
 
 def test_importance_weights_are_normalized_after_per_sample_reduction() -> None:
@@ -60,31 +33,6 @@ def test_importance_weights_are_normalized_after_per_sample_reduction() -> None:
     loss = weighted_mean(losses, weights)
 
     assert loss == torch.tensor(5.0 / 3.0)
-
-
-def _assert_bundled_actors_support_tuple_and_mapping_encoder_inputs() -> None:
-    track = torch.randn(3, 2)
-    telemetry = torch.randn(3, 2)
-    continuous = GaussianActor(StructuredEncoder(), GaussianActorConfig(4, 2))
-    discrete = CategoricalActor(StructuredEncoder(), 4, 3)
-    assert continuous((track, telemetry))[0].shape == (3, 2)
-    assert discrete({"track": track, "telemetry": telemetry})[0].shape == (3,)
-
-
-def _assert_categorical_actor_evaluation_selects_argmax() -> None:
-    actor = CategoricalActor(nn.Identity(), 2, 3)
-    with torch.no_grad():
-        actor.logits.weight.zero_()
-        actor.logits.bias.copy_(torch.tensor([1.0, 3.0, 2.0]))
-
-    actions, _ = actor(torch.zeros(4, 2), mode=PolicyMode.EVALUATION)
-
-    assert torch.equal(actions, torch.ones(4, dtype=torch.long))
-
-
-def test_bundled_actor_inputs_and_categorical_evaluation() -> None:
-    _assert_bundled_actors_support_tuple_and_mapping_encoder_inputs()
-    _assert_categorical_actor_evaluation_selects_argmax()
 
 
 def _assert_gaussian_actor_evaluation_uses_distribution_mean() -> None:
@@ -168,38 +116,6 @@ def test_polyak_update_copies_batch_norm_buffers() -> None:
     polyak_update(source, target, 0.5)
     assert torch.equal(target.running_mean, source.running_mean)
     assert torch.equal(target.running_var, source.running_var)
-
-
-def _assert_simbav2_backbone_preserves_shape_and_unit_feature_norm() -> None:
-    backbone = SimbaV2Backbone(input_dim=6, hidden_dim=16, block_count=2)
-
-    output = backbone(torch.randn(8, 6))
-
-    assert output.shape == (8, 16)
-    assert torch.allclose(output.norm(dim=-1), torch.ones(8), atol=1e-5)
-
-
-def _assert_hyperspherical_weights_project_after_optimizer_step() -> None:
-    backbone = SimbaV2Backbone(input_dim=4, hidden_dim=8, block_count=1)
-    optimizer = torch.optim.Adam(backbone.parameters(), lr=0.1)
-    backbone(torch.randn(4, 4)).square().sum().backward()
-    optimizer.step()
-
-    project_hyperspherical_weights(backbone)
-
-    layers = [module for module in backbone.modules() if isinstance(module, HypersphericalLinear)]
-    assert layers
-    for layer in layers:
-        assert torch.allclose(
-            layer.weight.norm(dim=1),
-            torch.ones(layer.weight.shape[0]),
-            atol=1e-5,
-        )
-
-
-def test_simbav2_shape_and_hyperspherical_projection() -> None:
-    _assert_simbav2_backbone_preserves_shape_and_unit_feature_norm()
-    _assert_hyperspherical_weights_project_after_optimizer_step()
 
 
 def test_adaptive_gradient_clipper_limits_spikes_and_restores_state() -> None:

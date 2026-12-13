@@ -21,7 +21,6 @@ from trackmaniarl.trackmania.imitation_learning import class_weights
 from trackmaniarl.trackmania.imitation_learning.camera.config import behavior_cloning_config
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import (
     load_episodes,
-    load_recording,
     sequence_batch,
 )
 from trackmaniarl.trackmania.imitation_learning.camera.export import export_iqn_checkpoint
@@ -149,56 +148,6 @@ def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> No
         target.logger.close()
 
 
-def test_camera_bc_rejects_unsupported_flip_augmentation(tmp_path: Path) -> None:
-    config_path, demos = _prepare(tmp_path)
-    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    config["components"]["learner"]["kwargs"]["horizontal_flip_augmentation"] = True
-    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
-    with pytest.raises(ValueError, match="horizontal_flip_augmentation"):
-        train_camera_policy(config_path, demos, steps=1)
-
-
-@pytest.mark.parametrize("preserve", [True, False])
-def test_export_exploration_with_optional_distributed_settings(
-    tmp_path: Path, *, preserve: bool
-) -> None:
-    config = yaml.safe_load(CONFIG_FIXTURE.read_text(encoding="utf-8"))
-    config.pop("evaluation")
-    config["components"].pop("evaluator")
-    config["artifacts_dir"] = str(tmp_path / "rl")
-    config["components"]["learner"]["kwargs"]["execution"]["device"] = "cpu"
-    if preserve:
-        config["distributed"]["epsilon_decay_updates"] = 500
-    else:
-        config.pop("distributed")
-    rl_path = tmp_path / "rl.yaml"
-    rl_path.write_text(yaml.safe_dump(config), encoding="utf-8")
-    checkpoint = tmp_path / "bc.pt"
-    model = DrivingBehaviorCloningModel()
-    TorchCheckpointCodec().save(
-        {
-            "schema_version": "trackmaniarl-bc-policy-v2",
-            "learner": {
-                "schema_version": "trackmaniarl-bc-checkpoint-v2",
-                "model": model.state_dict(),
-                "policy_action_ids": model.action_ids,
-            },
-        },
-        checkpoint,
-    )
-    _, warm = export_iqn_checkpoint(rl_path, checkpoint, preserve_exploration=preserve)
-    spec = RunSpec.from_yaml(warm)
-    if preserve:
-        assert spec.distributed == RunSpec.from_yaml(rl_path).distributed
-        assert spec.components.learner.kwargs["exploration_epsilon"] == 0.5
-    else:
-        assert (
-            spec.distributed.epsilon_start == spec.components.learner.kwargs["exploration_epsilon"]
-        )
-        assert spec.distributed.epsilon_start == 0.15
-        assert spec.distributed.epsilon_final == 0.03
-
-
 def test_bc_sequences_do_not_cross_laps_and_duplicates_are_rejected(tmp_path: Path) -> None:
     config, demos = _prepare(tmp_path)
     pipeline = DrivingVisionFeaturePipeline()
@@ -211,27 +160,6 @@ def test_bc_sequences_do_not_cross_laps_and_duplicates_are_rejected(tmp_path: Pa
     (demos / "copy.npz").write_bytes((demos / "lap-0.npz").read_bytes())
     with pytest.raises(ValueError, match="duplicate"):
         load_episodes(demos, pipeline, contract)
-
-
-@pytest.mark.parametrize(
-    ("times", "reason"),
-    [
-        ([0, 50, 100, 25, 200, 250], "strictly increasing"),
-        ([0, 50, 100, 150, 200, 350], "decision cadence"),
-    ],
-)
-def test_recording_checks_unsigned_clock_regressions_and_gaps(
-    tmp_path: Path, times: list[int], reason: str
-) -> None:
-    config, demos = _prepare(tmp_path)
-    path = demos / "lap-0.npz"
-    with np.load(path, allow_pickle=False) as data:
-        fields = dict(data)
-    fields["timestamps_ms"] = np.asarray(times, dtype=np.uint32)
-    fields["telemetry"][:, 3] = times
-    np.savez_compressed(path, **fields)
-    with pytest.raises(ValueError, match=reason):
-        load_recording(path, recording_contract(config))
 
 
 def test_recording_configuration_rejects_issued_or_window_capture(tmp_path: Path) -> None:

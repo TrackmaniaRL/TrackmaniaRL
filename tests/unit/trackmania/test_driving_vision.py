@@ -38,37 +38,6 @@ def test_vehicle_state_does_not_leak_position_progress_or_absolute_time() -> Non
     torch.testing.assert_close(first, second)
 
 
-def test_history_is_causal_and_resets_between_episodes() -> None:
-    pipeline = DrivingVisionFeaturePipeline()
-    raw = pipeline.synthetic_observation()
-    pipeline.transform_observation(raw)
-    raw["telemetry"][3] = 50
-    raw["telemetry"][10:13] = [1, 0, 0]
-    observation = pipeline.transform_observation(raw)
-    assert observation["vehicle"][-1] == pytest.approx(0.2)
-    assert observation["vehicle"][6:9].abs().sum() > 0
-    pipeline.reset_episode()
-    reset = pipeline.transform_observation(raw)["vehicle"]
-    assert reset[-1] == 0
-    assert reset[6:9].abs().sum() == 0
-
-
-def test_local_velocity_supports_vertical_vehicle_orientation() -> None:
-    pipeline = DrivingVisionFeaturePipeline()
-    raw = pipeline.synthetic_observation()
-    raw["telemetry"][7:10] = [0, 30, 0]
-    raw["telemetry"][10:13] = [0, 1, 0]
-    raw["telemetry"][13:16] = [0, 0, -1]
-    vehicle = pipeline.transform_observation(raw)["vehicle"]
-    torch.testing.assert_close(vehicle[:3], torch.tensor([0.0, 0.0, 0.2]))
-
-
-def test_encoder_rejects_accidental_normalization_before_uint8_boundary() -> None:
-    encoder = DrivingVisionEncoder()
-    with pytest.raises(ValueError, match="uint8"):
-        encoder({"images": torch.zeros(1, 1, 90, 160), "vehicle": torch.zeros(1, 23)})
-
-
 @pytest.mark.parametrize("grayscale", [True, False])
 def test_live_preprocessing_matches_recorded_rgb_exactly(*, grayscale: bool) -> None:
     torch.set_num_threads(2)

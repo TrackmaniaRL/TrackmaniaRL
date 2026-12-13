@@ -87,9 +87,8 @@ In Openplanet's **Plugin Manager**, install the signed
 (identifier `SAC_GetData`) and verify version **2.4.0**. Enable
 [School Mode](https://openplanet.dev/docs/school-mode) on Openplanet 1.26.0 or
 newer, which blocks online play and official leaderboard submissions while the
-plugin is active. Do not copy the bundled developer-reference `.as` file into
-`Scripts` or enable an unmanaged loose TrackmaniaRL script alongside the managed
-plugin.
+plugin is active. Connect is the only Openplanet plugin you need for this setup.
+Install it once per game installation. You can reuse it across Python projects.
 
 <p align="center">
   <img src="../docs/diagrams/trackmania-integration-preview.svg" alt="Trackmania and signed Openplanet plugin integration boundary" width="900">

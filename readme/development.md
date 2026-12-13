@@ -16,7 +16,7 @@ uv run trackmaniarl --help
 mode. Do not activate the environment manually and do not install dependencies
 with `pip`.
 
-Run the focused local gate before and after a change:
+Check formatting, types and tests before pushing a change.
 
 ```bash
 uv run poe fmt
@@ -24,13 +24,8 @@ uv run poe types
 uv run poe test
 ```
 
-This runs the maintained regression suite. The explicit full-suite command is:
-
-```bash
-uv run poe test-full
-```
-
-For a quick iteration, run a relevant test first, then the full gate:
+Use the same pytest selection as CI with `uv run poe test`. For a shorter run,
+choose a module or an individual test.
 
 ```bash
 uv run pytest tests/integration/runtime/test_core_runtime.py -q
@@ -131,12 +126,11 @@ concurrent prunes cannot move it backward after rows have been deleted. These
 narrow guarantees do not make multiple active coordinators on one journal safe:
 checkpoint validation, recovery, profile allocation and evaluation delivery
 require a single coordinator owner.
-Initial creation and supported schema migration also reserve the write
+Journal initialization reserves the write
 transaction before inspecting the schema, allowing independent openers to
 observe one complete result. A transient busy response while switching a new
 database to WAL is retried for up to five seconds; persistent lock errors remain
 visible to the caller.
-Journal schema and supported checkpoint formats are unchanged by this split.
 
 ## Adding a public component
 

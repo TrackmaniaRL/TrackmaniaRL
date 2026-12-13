@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import threading
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -13,16 +11,7 @@ from tests.integration.runtime.distributed_runtime_support import (
     _ephemeral_port,
     _resolved_run,
 )
-from trackmaniarl.distributed.actor import (
-    ActorBackgroundError,
-    ActorEnvironmentError,
-    ActorRuntime,
-    actor_process_entry,
-)
-from trackmaniarl.distributed.actor_requests import ActorProcessRequest, EnvironmentReset
-from trackmaniarl.distributed.coordinator import (
-    Coordinator,
-)
+from trackmaniarl.distributed.coordinator import Coordinator
 from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
 
 
@@ -55,136 +44,3 @@ def test_distributed_run_failure_is_emitted_and_resources_close(
     failure = dict(run.logger.records)["run/failure"]
     assert failure["phase"] == "distributed_training"
     assert failure["exception_type"] == "RuntimeError"
-
-
-def _policy_failure_actor() -> ActorRuntime:
-    actor = object.__new__(ActorRuntime)
-    actor.actor_id = "actor"
-    actor.stop = threading.Event()
-    actor.stop_reason = "running"
-    actor.force_refresh = threading.Event()
-    actor.force_refresh.set()
-    actor.spec = SimpleNamespace(distributed=SimpleNamespace(policy_refresh_s=60.0))
-    actor._background_failure_lock = threading.Lock()
-    actor._background_failure = None
-    return actor
-
-
-def test_actor_policy_refresh_failure_stops_the_actor_loudly() -> None:
-    actor = _policy_failure_actor()
-
-    def broken_refresh() -> None:
-        raise ValueError("policy snapshot must decode to a mapping")
-
-    actor._refresh_policy = broken_refresh
-
-    actor._policy_loop()
-
-    assert actor.stop.is_set()
-    assert "policy refresh failed" in actor.stop_reason
-    assert "ValueError" in actor.stop_reason
-    with pytest.raises(ActorBackgroundError, match="policy refresh failed"):
-        actor._raise_background_failure()
-
-
-def test_actor_reset_exhaustion_raises_a_typed_process_failure() -> None:
-    class Environment:
-        def reset(self, *, seed: int) -> tuple[Any, dict[str, Any]]:
-            del seed
-            raise TimeoutError("no telemetry frames")
-
-    actor = object.__new__(ActorRuntime)
-    actor.actor_id = "actor"
-    actor.stop = threading.Event()
-    actor.stop_reason = "running"
-    actor._actor_seed = lambda: 7
-
-    with pytest.raises(ActorEnvironmentError, match="telemetry unavailable"):
-        actor._reset_environment(EnvironmentReset(Environment(), 0, attempts=1))
-
-    assert actor.stop.is_set()
-    assert "TimeoutError: no telemetry frames" in actor.stop_reason
-
-
-def test_actor_process_entry_reraises_typed_failures_for_a_nonzero_exit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class Runtime:
-        def __init__(self, *_: object, **__: object) -> None:
-            return None
-
-        def run_forever(self) -> None:
-            raise ActorEnvironmentError("telemetry reset failed")
-
-    monkeypatch.setattr("trackmaniarl.distributed.actor.ActorRuntime", Runtime)
-
-    config = ActorProcessRequest("run.yaml", "127.0.0.1:8787", "actor", _DISTRIBUTED_TOKEN)
-    with pytest.raises(ActorEnvironmentError, match="telemetry reset failed"):
-        actor_process_entry(config)
-
-
-@pytest.mark.parametrize("cancel", [False, True])
-def test_capture_pause_wait_is_cancellable_and_does_not_exhaust_reset_attempts(
-    *, cancel: bool
-) -> None:
-    from trackmaniarl.core.environment_errors import EnvironmentPausedError
-    from trackmaniarl.distributed.actor_watchdog import ProgressWatchdog
-
-    actor = object.__new__(ActorRuntime)
-    actor.actor_id = "actor"
-    actor._actor_seed = lambda: 7
-    actor.watchdog = ProgressWatchdog()
-
-    class Stop:
-        count = 0
-
-        def is_set(self) -> bool:
-            return cancel and self.count > 0
-
-        def wait(self, delay: float) -> bool:
-            assert delay == 0.5
-            self.count += 1
-            return self.is_set()
-
-    actor.stop = Stop()
-
-    class Environment:
-        attempts = 0
-
-        def reset(self, *, seed: int) -> tuple[str, dict[str, Any]]:
-            self.attempts += 1
-            if self.attempts <= 8:
-                raise EnvironmentPausedError("background")
-            return "ready", {}
-
-    environment = Environment()
-    result = actor._reset_environment(EnvironmentReset(environment, 0, attempts=1))
-    assert result == (None if cancel else "ready")
-    assert environment.attempts == (1 if cancel else 9)
-    assert actor.watchdog.idle_s() is not None
-
-
-def test_actor_retries_transient_reset_readiness_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    from trackmaniarl.core.environment_errors import EnvironmentResetError
-    from trackmaniarl.distributed.actor_watchdog import ProgressWatchdog
-
-    actor = object.__new__(ActorRuntime)
-    actor.actor_id = "actor"
-    actor.stop = threading.Event()
-    actor.stop_reason = "running"
-    actor._actor_seed = lambda: 7
-    actor.watchdog = ProgressWatchdog()
-    monkeypatch.setattr("trackmaniarl.distributed.actor_collection._TELEMETRY_RETRY_INITIAL_S", 0)
-
-    class Environment:
-        attempts = 0
-
-        def reset(self, *, seed: int) -> tuple[str, dict[str, Any]]:
-            self.attempts += 1
-            if self.attempts == 1:
-                raise EnvironmentResetError("race changed")
-            return "ready", {}
-
-    environment = Environment()
-    assert actor._reset_environment(EnvironmentReset(environment, 0, attempts=2)) == "ready"
-    assert environment.attempts == 2

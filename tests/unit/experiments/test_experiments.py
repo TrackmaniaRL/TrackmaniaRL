@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import replace
 from typing import Any
 
-from trackmaniarl.experiments.evaluation import (
+from trackmaniarl.evaluation import (
     EvaluationResult,
     aggregate_results,
 )
@@ -16,15 +15,6 @@ from trackmaniarl.experiments.orchestration import (
     Proposal,
     StudySpec,
 )
-
-
-def test_existing_evaluation_imports_share_the_public_metrics_api() -> None:
-    from trackmaniarl import evaluation
-    from trackmaniarl.experiments import evaluation as legacy
-
-    assert legacy.EvaluationResult is evaluation.EvaluationResult
-    assert legacy.aggregate_results is evaluation.aggregate_results
-    assert legacy.STANDARD_METRICS is evaluation.STANDARD_METRICS
 
 
 class FailingStrategy:
@@ -103,32 +93,6 @@ def test_evaluation_suite_aggregates_timing_and_telemetry() -> None:
     assert metrics["eval/telemetry_steps_with_skipped_frames_fraction"] == 1 / 3
 
 
-def test_evaluation_suite_marks_partial_step_race_measurements_invalid() -> None:
-    incomplete = replace(
-        _finished_result(),
-        step_race_time_measurement_count=1,
-        step_race_time_measurements_valid=False,
-    )
-
-    metrics = aggregate_results([incomplete])
-
-    assert metrics["eval/step_race_time_measurement_count"] == 1.0
-    assert metrics["eval/step_race_time_expected_measurement_count"] == 2.0
-    assert metrics["eval/step_race_time_measurements_valid"] == 0.0
-
-
-def test_evaluation_suite_reports_incomplete_skipped_frame_measurements() -> None:
-    incomplete = replace(
-        _finished_result(),
-        telemetry_skipped_frames_measurement_count=1,
-        telemetry_skipped_frames_measurements_valid=False,
-    )
-    metrics = aggregate_results([incomplete])
-    assert metrics["eval/telemetry_skipped_frames_measurement_count"] == 1.0
-    assert metrics["eval/telemetry_skipped_frames_expected_measurement_count"] == 2.0
-    assert metrics["eval/telemetry_skipped_frames_measurements_valid"] == 0.0
-
-
 def test_provider_failure_falls_back_to_a_valid_grid_proposal() -> None:
     study = StudySpec(
         name="fallback",
@@ -140,19 +104,3 @@ def test_provider_failure_falls_back_to_a_valid_grid_proposal() -> None:
     assert isinstance(proposal, Proposal)
     assert proposal.source == "grid"
     assert proposal.patch == {"algorithm.lr": 0.001}
-
-
-def test_grid_strategy_selects_late_combinations_without_materializing_the_grid() -> None:
-    study = StudySpec(
-        name="large-grid",
-        max_trials=1,
-        evaluation_suite="smoke",
-        search_space={f"parameter_{index:02d}": [0, 1] for index in range(24)},
-    )
-    proposal = GridStrategy().propose(study, [{}] * 5)
-    assert proposal.patch == {
-        **{f"parameter_{index:02d}": 0 for index in range(21)},
-        "parameter_21": 1,
-        "parameter_22": 0,
-        "parameter_23": 1,
-    }

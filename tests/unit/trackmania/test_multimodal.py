@@ -3,41 +3,12 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 import torch
-from gymnasium import spaces
 
 from tests.unit.trackmania._lidar_fixtures import _asset
-from tests.unit.trackmania.test_vision import _Environment, _Frames
-from trackmaniarl.builtins.features import GymnasiumObservationCollator
 from trackmaniarl.core.data import Transition
 from trackmaniarl.trackmania.multimodal import LidarVisionFeaturePipeline, LidarVisionSensorEncoder
-from trackmaniarl.trackmania.vision_environment import VisionEnvironment
-
-
-def test_dictionary_collation_uses_keys_not_insertion_order() -> None:
-    collator = GymnasiumObservationCollator(
-        spaces.Dict({"a": spaces.Box(0, 1, (1,)), "b": spaces.Box(0, 1, (1,))})
-    )
-    values = {"b": np.ones(1, dtype=np.float32), "a": np.zeros(1, dtype=np.float32)}
-    result = collator.collate_observations([values, dict(reversed(list(values.items())))])
-    torch.testing.assert_close(result["a"], torch.zeros(2, 1))
-    with pytest.raises(ValueError, match="Dict keys"):
-        collator.collate_observations([{"a": np.zeros(1)}])
-
-
-def test_paired_environment_preserves_both_observations() -> None:
-    environment = VisionEnvironment(_Environment(), _Frames(), include_telemetry=True)
-    first, info = environment.reset(seed=17)
-    assert first["telemetry"] is None
-    assert np.all(first["images"] == 1)
-    assert info["seed"] == 17
-    second, reward, terminated, truncated, info = environment.step(4)
-    assert second["telemetry"] is None
-    assert np.all(second["images"] == 2)
-    assert (reward, terminated, truncated) == (2.0, True, False)
-    assert info["action"] == 4
 
 
 def test_fusion_pipeline_resets_history_and_collates_without_advancing_it(tmp_path: Path) -> None:

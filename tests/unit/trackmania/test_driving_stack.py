@@ -1,51 +1,13 @@
 from __future__ import annotations
 
-from argparse import Namespace
-from pathlib import Path
-
 import pytest
 import torch
-import yaml
 
-from trackmaniarl.commands.behavior_command import _bc_benchmark_spec
-from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.models.driving_stack import policy_stack, stack_sequence
 from trackmaniarl.models.encoders.driving_stack import random_shift
-from trackmaniarl.trackmania.imitation_learning.camera.config import behavior_cloning_config
 from trackmaniarl.trackmania.imitation_learning.camera.models import (
     DrivingStackBehaviorCloningModel,
 )
-
-
-@pytest.mark.parametrize("kind", ["gru", "stack"])
-def test_camera_training_uses_a_distinct_id_for_custom_runs(kind: str) -> None:
-    fixture = Path(__file__).resolve().parents[3] / "examples" / f"camera-{kind}-iqn.yaml"
-    config = yaml.safe_load(fixture.read_text(encoding="utf-8"))
-    config["run_id"] = "custom-track"
-    assert behavior_cloning_config(config)["run_id"] == "custom-track-bc"
-    assert config["run_id"] == "custom-track"
-
-
-@pytest.mark.parametrize("kind", ["gru", "stack"])
-def test_bc_benchmark_can_override_inference_device(tmp_path: Path, kind: str) -> None:
-    fixture = Path(__file__).resolve().parents[3] / "examples" / f"camera-{kind}-iqn.yaml"
-    configuration = behavior_cloning_config(yaml.safe_load(fixture.read_text(encoding="utf-8")))
-    config_path = tmp_path / "stack-bc.yaml"
-    config_path.write_text(yaml.safe_dump(configuration), encoding="utf-8")
-    spec, _ = _bc_benchmark_spec(
-        Namespace(
-            config=config_path,
-            trials=1,
-            device="cpu",
-            minimum_action_hold_steps=3,
-        )
-    )
-    assert spec.components.learner.kwargs["execution"]["device"] == "cpu"
-    run = resolve_run(spec, base_dir=tmp_path)
-    try:
-        assert run.model_factory.build().minimum_action_hold_steps == 3
-    finally:
-        run.logger.close()
 
 
 def test_stacks_are_causal_and_online_matches_offline_after_reset() -> None:

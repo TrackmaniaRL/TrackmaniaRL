@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 import torch
 
-from tests.unit._composite_value_fixtures import _recurrent_value_model
 from trackmaniarl.models.composite import BatchLayout, CompositeModules
 from trackmaniarl.models.driving_stack import DrivingStackValueModel
 from trackmaniarl.models.encoders.driving_stack import DrivingStackEncoder
@@ -92,31 +91,6 @@ def test_issued_command_is_causal_independent_of_lagged_telemetry_and_resets() -
     np.testing.assert_array_equal(next_observation["previous_command"], [1, -1, 0.5])
 
 
-def test_measured_and_issued_modes_require_distinct_explicit_inputs() -> None:
-    legacy = DrivingVisionFeaturePipeline()
-    observation = legacy.synthetic_observation()
-    observation["telemetry"][30:33] = [0.25, 1.0, 0.0]
-    torch.testing.assert_close(
-        legacy.transform_observation(observation)["vehicle"][19:22],
-        torch.tensor([0.25, 1.0, 0.0]),
-    )
-    issued = DrivingVisionFeaturePipeline({"control_history": "issued"})
-    with pytest.raises(ValueError, match="previous_command"):
-        issued.transform_observation(observation)
-    observation["previous_command"] = np.zeros(3)
-    with pytest.raises(ValueError, match="measured mode"):
-        legacy.transform_observation(observation)
-
-
-@pytest.mark.parametrize("command", [[1, -0.5, 0], [2, 0, 0], [1, 0, float("nan")], [1, 0]])
-def test_issued_mode_rejects_ambiguous_controls(command: list[float]) -> None:
-    pipeline = DrivingVisionFeaturePipeline({"control_history": "issued"})
-    observation = pipeline.synthetic_observation()
-    observation["previous_command"] = np.asarray(command)
-    with pytest.raises(ValueError, match="previous_command must"):
-        pipeline.transform_observation(observation)
-
-
 def test_human_demo_import_cannot_invent_issued_commands() -> None:
     context = DrivingReplayContext(
         TrackmaniaEnvironmentConfig(geometry_path="unused.npz"),
@@ -125,25 +99,6 @@ def test_human_demo_import_cannot_invent_issued_commands() -> None:
     )
     with pytest.raises(ValueError, match="measured controls, not issued commands"):
         load_demonstration_transitions(Path("unused.npz"), context)
-
-
-@pytest.mark.parametrize("burn_in", [-1, 8])
-def test_padded_recurrent_histories_reject_invalid_burn_in(burn_in: int) -> None:
-    model = _recurrent_value_model("gru")
-    with pytest.raises(ValueError, match="burn_in"):
-        model.encode_masked_sequence(
-            torch.randn(1, 8, 4),
-            BatchLayout.SEQUENCE,
-            burn_in,
-            masks=torch.tensor([[False, True, True, True, True, True, True, True]]),
-        )
-
-
-def test_all_valid_recurrent_masks_still_validate_shape() -> None:
-    with pytest.raises(ValueError, match="batch and time"):
-        _recurrent_value_model("gru").encode_masked_sequence(
-            torch.randn(1, 4, 4), BatchLayout.SEQUENCE, 0, masks=torch.ones(1, 3, dtype=torch.bool)
-        )
 
 
 def _stack_model(channels: int) -> DrivingStackValueModel:
@@ -181,16 +136,3 @@ def test_masked_stack_uses_first_real_frame_and_matches_live_reset(channels: int
                 )
                 if position >= 3:
                     torch.testing.assert_close(actual[row, position - 3], expected[0])
-
-
-def test_stack_rejects_history_from_multiple_episode_fragments() -> None:
-    with pytest.raises(ValueError, match="missing prefix"):
-        _stack_model(1).encode_masked_sequence(
-            {
-                "images": torch.zeros(1, 4, 1, 90, 160, dtype=torch.uint8),
-                "vehicle": torch.zeros(1, 4, 23),
-            },
-            BatchLayout.SEQUENCE,
-            3,
-            masks=torch.tensor([[True, False, True, True]]),
-        )

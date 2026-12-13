@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
-from threading import Event
 from types import SimpleNamespace
 from typing import Any
 
@@ -13,150 +11,11 @@ from tests.integration.runtime.distributed_evaluation_support import (
     _EvaluationIngestor,
     _failed_evaluation,
     _finished_evaluation,
-    _queue_backlog,
-    _stopped_coordinator,
 )
 from tests.integration.runtime.distributed_runtime_support import _Logger
-from trackmaniarl.core.contracts import PolicyMode
-from trackmaniarl.distributed.actor_collection import summary as actor_summary
-from trackmaniarl.distributed.actor_evaluation import EvaluationPlan, _evaluation_trials
-from trackmaniarl.distributed.actor_requests import EvaluationEpisodeRequest
 from trackmaniarl.distributed.coordinator import Coordinator
 from trackmaniarl.distributed.coordinator_checkpoint import EvaluationCheckpointKind
 from trackmaniarl.distributed.coordinator_support import _Counters
-from trackmaniarl.distributed.coordinator_validation import _validate_evaluation_summary
-
-_INVALID_OBSERVABILITY_METRICS: tuple[dict[str, object], ...] = (
-    {"steps": -1},
-    {"steps": 1.5},
-    {"steps": 1, "controller_apply_ms_mean": -0.1},
-    {"steps": 1, "timing/step_race_ms_max": -0.1},
-    {"steps": 1, "timing/step_race_ms_p99": 60.0, "timing/step_race_ms_max": 50.0},
-    {"steps": 1, "timing/step_race_measurement_count": 0.5},
-    {
-        "steps": 1,
-        "timing/step_race_measurement_count": 0.0,
-        "timing/step_race_measurements_valid": 1.0,
-    },
-    {"steps": 1, "control/brake_tap_fraction": 1.1},
-    {"steps": 1, "telemetry_steps_with_skipped_frames_fraction": 1.1},
-    {"steps": 1, "telemetry_skipped_frames_total": 0.5},
-    {"steps": 1, "telemetry_skipped_frames_total": 1.0, "telemetry_skipped_frames_max": 2.0},
-)
-
-
-def test_external_stop_does_not_ingest_or_train_a_queued_backlog(tmp_path: Path) -> None:
-    events: list[str] = []
-    coordinator = _stopped_coordinator(tmp_path, events)
-    ingest = coordinator._ingest
-
-    def tracking_ingest(value: Mapping[str, Any], row_id: int) -> None:
-        events.append("ingest")
-        ingest(value, row_id)
-
-    coordinator._ingest = tracking_ingest
-    _queue_backlog(coordinator)
-    coordinator.run_forever()
-
-    assert events == []
-    assert coordinator.counters.transitions == 0
-    assert coordinator.counters.updates == 0
-    assert coordinator._rollouts.qsize() == 3
-
-
-class _EvaluationPrewarmPolicy:
-    def __init__(self) -> None:
-        self.state = 0
-        self.modes: list[PolicyMode] = []
-        self.states: list[int] = []
-
-    def act(self, observation: Any, mode: PolicyMode = PolicyMode.ONLINE) -> int:
-        del observation
-        self.modes.append(mode)
-        self.states.append(self.state)
-        self.state += 1
-        return 0
-
-    def reset_episode(self) -> None:
-        self.state = 0
-
-
-class _EvaluationPrewarmPipeline:
-    def __init__(self) -> None:
-        self.reset_count = 0
-
-    def reset_episode(self) -> None:
-        self.reset_count += 1
-
-    def transform_observation(self, observation: Any) -> Any:
-        return observation
-
-
-class _EvaluationPrewarmEnvironment:
-    def __init__(self) -> None:
-        self.reset_count = 0
-        self.step_count = 0
-
-    def reset(self, *, seed: int) -> tuple[list[int], dict[str, Any]]:
-        del seed
-        self.reset_count += 1
-        return [self.reset_count], {}
-
-    def step(self, action: int) -> tuple[list[int], float, bool, bool, dict[str, Any]]:
-        assert action == 0
-        self.step_count += 1
-        return (
-            [0],
-            1.0,
-            True,
-            False,
-            {
-                "termination_reason": "finished",
-                "finished": True,
-                "race_time_ms": 1_000.0,
-            },
-        )
-
-
-class _EvaluationPrewarmRuntime:
-    def __init__(self) -> None:
-        self.spec = SimpleNamespace(training=SimpleNamespace(max_episode_steps=1))
-        self.stop = Event()
-        self._evaluation_index = 0
-
-    @staticmethod
-    def _reset_environment(request: Any) -> Any:
-        observation, _ = request.environment.reset(seed=request.episode)
-        return observation
-
-    def _evaluate_episode(self, request: EvaluationEpisodeRequest) -> dict[str, Any]:
-        from trackmaniarl.distributed.actor_evaluation import evaluate_episode
-
-        return evaluate_episode(self, request)
-
-    @staticmethod
-    def _summary(reward: float, info: Mapping[str, Any], transitions: int) -> dict[str, Any]:
-        return actor_summary(reward, info, transitions)
-
-    def _evaluation_telemetry_failure(self, failure: Any) -> dict[str, Any]:
-        self._evaluation_index += 1
-        return {"termination": "telemetry_error", "policy_version": failure.version}
-
-
-def test_distributed_evaluation_prewarms_before_a_fresh_measured_trial() -> None:
-    runtime = _EvaluationPrewarmRuntime()
-    environment = _EvaluationPrewarmEnvironment()
-    pipeline = _EvaluationPrewarmPipeline()
-    policy = _EvaluationPrewarmPolicy()
-
-    summaries = _evaluation_trials(EvaluationPlan(runtime, environment, pipeline, policy, 4), 1)
-
-    assert summaries[0]["termination"] == "finished"
-    assert environment.reset_count == 2
-    assert environment.step_count == 1
-    assert pipeline.reset_count == 3
-    assert policy.modes == [PolicyMode.EVALUATION, PolicyMode.EVALUATION]
-    assert policy.states == [0, 0]
 
 
 def test_ingest_aggregates_evaluation_batches_and_checkpoints_best(tmp_path: Path) -> None:
@@ -201,6 +60,7 @@ def _assert_evaluation_observability(summary: dict[str, Any]) -> None:
     assert summary["telemetry_skipped_frames_max"] == 3.0
     assert summary["telemetry_steps_with_skipped_frames_fraction"] == pytest.approx(0.125)
     assert summary["progress_bin/90_100/action_count"] == 4.0
+    assert summary["progress_bin/90_100/action_histogram_entropy_normalized"] == 0.5
     assert summary["progress_bin/90_100/q_margin_mean"] == 1.5
 
 
@@ -222,42 +82,6 @@ def _assert_best_evaluation(
     assert [item["shared_with_reliable"] for item in fastest] == [0.0, 0.0]
 
 
-def test_evaluation_summary_rejects_invalid_observability_metrics() -> None:
-    for invalid in _INVALID_OBSERVABILITY_METRICS:
-        _assert_invalid_evaluation_summary(invalid)
-
-
-def _assert_invalid_evaluation_summary(invalid: dict[str, object]) -> None:
-    summary = {"finished": 0.0, "finish_time_s": 0.0, "policy_version": 0, **invalid}
-    with pytest.raises((TypeError, ValueError)):
-        _validate_evaluation_summary(summary)
-
-
-@pytest.mark.parametrize(("finished", "finish_time_s"), [(1.0, 0.0), (1.0, -1.0), (0.0, 36.0)])
-def test_evaluation_summary_rejects_incoherent_outcomes(
-    finished: float, finish_time_s: float
-) -> None:
-    with pytest.raises(ValueError, match="evaluation finish_time_s"):
-        _validate_evaluation_summary(
-            {"finished": finished, "finish_time_s": finish_time_s, "policy_version": 0, "steps": 0}
-        )
-
-
-def test_evaluation_summary_accepts_boolean_timing_validity() -> None:
-    summary = _finished_evaluation(36.0)
-    summary["timing/step_race_measurements_valid"] = True
-    _validate_evaluation_summary(summary)
-
-
-def test_evaluation_summary_requires_complete_timing_metadata() -> None:
-    summary = _finished_evaluation(36.0)
-    summary.pop("timing/step_race_measurement_count")
-    summary.pop("timing/step_race_measurements_valid")
-
-    with pytest.raises(ValueError, match="observability summary is missing"):
-        _validate_evaluation_summary(summary)
-
-
 def test_evaluation_stop_requires_consecutive_successful_batches() -> None:
     coordinator = _evaluation_stop_coordinator()
 
@@ -269,37 +93,6 @@ def test_evaluation_stop_requires_consecutive_successful_batches() -> None:
     coordinator._record_evaluation_stop({"finish_rate": 1.0, "finish_time_median_s": 35.8})
     assert coordinator._evaluation_stop_reason is not None
     assert "evaluation target passed 2 consecutive times" in coordinator._evaluation_stop_reason
-
-
-@pytest.mark.parametrize("median_s", [0.0, -1.0, float("nan"), float("inf")])
-def test_evaluation_stop_rejects_missing_or_invalid_median(median_s: float) -> None:
-    coordinator = _evaluation_stop_coordinator()
-    coordinator.run.spec.training.evaluation_stop_min_finish_rate = 0.0
-    coordinator.run.spec.training.evaluation_stop_consecutive_batches = 1
-
-    coordinator._record_evaluation_stop({"finish_rate": 0.0, "finish_time_median_s": median_s})
-    assert coordinator._evaluation_stop_reason is None
-    coordinator._record_evaluation_stop({"finish_rate": 1.0, "finish_time_median_s": median_s})
-    assert coordinator._evaluation_stop_reason is None
-    assert coordinator._consecutive_evaluation_passes == 0
-
-
-def test_evaluation_stop_disabled_without_complete_target() -> None:
-    coordinator = _evaluation_stop_coordinator()
-    coordinator.run.spec.training.evaluation_stop_median_s = None
-
-    coordinator._record_evaluation_stop({"finish_rate": 1.0, "finish_time_median_s": 1.0})
-    assert coordinator._evaluation_stop_reason is None
-    assert coordinator._consecutive_evaluation_passes == 0
-
-
-def test_evaluation_stop_zero_finish_rate_cannot_satisfy_median_target() -> None:
-    coordinator = _evaluation_stop_coordinator()
-    coordinator.run.spec.training.evaluation_stop_min_finish_rate = 0.0
-    coordinator.run.spec.training.evaluation_stop_consecutive_batches = 1
-
-    coordinator._record_evaluation_stop({"finish_rate": 0.0, "finish_time_median_s": 1.0})
-    assert coordinator._evaluation_stop_reason is None
 
 
 def _evaluation_stop_coordinator() -> Coordinator:

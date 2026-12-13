@@ -1,20 +1,23 @@
 from __future__ import annotations
 
+from copy import deepcopy
+
 import numpy as np
 import pytest
 import torch
 
+from trackmaniarl.algorithms.ppo_support import NormalizerConfig, _ObservationNormalizer
 from trackmaniarl.algorithms.proximal_policy_optimization import ProximalPolicyOptimization
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.distributed.codec import WireCodec
 from trackmaniarl.trackmania.baseline import TelemetryPpoModel
 
 
-def _learner(*, normalize: bool = True) -> ProximalPolicyOptimization:
+def _learner() -> ProximalPolicyOptimization:
     learner = ProximalPolicyOptimization(
         TelemetryPpoModel(hidden_dim=8),
         execution={"device": "cpu", "precision": "float32"},
-        normalize_observations=normalize,
+        normalize_observations=True,
     )
     learner.setup({"seed": 17})
     return learner
@@ -42,8 +45,42 @@ def test_ppo_policy_round_trip_transfers_observation_statistics() -> None:
     )
 
 
-def test_ppo_policy_rejects_mismatched_normalizer_configuration() -> None:
-    source = _learner().policy()
-    target = _learner(normalize=False).policy()
-    with pytest.raises(ValueError, match="normalizer configuration"):
-        target.load_state(source.export_state())
+def _normalizer() -> _ObservationNormalizer:
+    return _ObservationNormalizer(NormalizerConfig(enabled=True, clip=100.0))
+
+
+def test_distinct_mapping_and_tuple_paths_have_independent_statistics() -> None:
+    normalizer = _normalizer()
+    tree = {
+        "a.b": torch.tensor([[10.0], [10.0]]),
+        "a": {"b": torch.tensor([[-10.0], [-10.0]])},
+        "items.0": torch.tensor([[20.0], [20.0]]),
+        "items": (torch.tensor([[-20.0], [-20.0]]),),
+    }
+    normalizer.update(tree, 1)
+    result = normalizer.normalize(tree, 1)
+    assert len(normalizer.state_dict()["moments"]) == 4
+    assert all(
+        torch.allclose(value, torch.zeros_like(value), atol=0.05)
+        for value in (result["a.b"], result["a"]["b"], result["items.0"], result["items"][0])
+    )
+
+    codec = WireCodec(1_000_000)
+    restored = _normalizer()
+    restored.load_state_dict(codec.decode(codec.encode(normalizer.state_dict())))
+    assert torch.equal(restored.normalize(tree, 1)["a.b"], result["a.b"])
+
+
+def test_rejected_normalizer_leaves_ppo_weights_and_optimizer_untouched() -> None:
+    learner = _learner()
+    original = deepcopy(learner.state_dict())
+    invalid = deepcopy(original)
+    invalid["observation_normalizer"]["path_format"] = 1
+    invalid["optimizer"]["param_groups"][0]["lr"] = 22.0
+    next(iter(invalid["model"].values())).add_(1)
+
+    with pytest.raises(ValueError, match="path format"):
+        learner.load_state_dict(invalid)
+
+    torch.testing.assert_close(learner.model.state_dict(), original["model"])
+    assert learner.optimizer.state_dict() == original["optimizer"]

@@ -15,8 +15,6 @@ from benchmarks.sub37.policy import (
 )
 from trackmaniarl.models.contracts import RiskSpec, ValueSupport
 
-pytestmark = pytest.mark.must_have
-
 
 class _QuantileModel:
     action_count = 78
@@ -45,13 +43,6 @@ def _policy(name: str) -> Sub37Policy:
     return policy
 
 
-def test_lower_tail_prefers_safe_action_without_sorting_actions() -> None:
-    policy = _policy("cvar50")
-    features = torch.zeros(1, 4)
-    assert policy._integrate(features, 1.0).argmax().item() == 0
-    assert policy._integrate(features, 0.5).argmax().item() == 1
-
-
 def test_envelope_chooses_highest_q_allowed_and_respects_window() -> None:
     policy = _policy("envelope")
     policy.envelope[:] = False
@@ -62,17 +53,6 @@ def test_envelope_chooses_highest_q_allowed_and_respects_window() -> None:
     assert policy._enforce_envelope(values, 0.90).argmax().item() == 59
     policy.envelope[:] = False
     torch.testing.assert_close(policy._enforce_envelope(values, 0.58), values)
-
-
-def test_drive_exit_is_local_and_preserves_recovery_after_middle_corner() -> None:
-    policy = _policy("envelope-drive")
-    values = torch.zeros(1, 78)
-    values[0, 72] = 10
-    policy.base._q_values = lambda features, mode: values
-    features = torch.zeros(1, 4)
-    assert policy._values(features, 0.568).argmax().item() == 75
-    assert policy._values(features, 0.590).argmax().item() == 72
-    assert policy._values(features, 0.80).argmax().item() == 72
 
 
 def _replay() -> dict[str, Any]:

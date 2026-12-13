@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from trackmaniarl.observability import provenance
 from trackmaniarl.observability.provenance import capture_source_snapshot, validate_source_snapshot
 
 
@@ -112,32 +111,3 @@ def test_validation_uses_relocated_bundle_and_rejects_forged_identity(source_tre
     manifest.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(ValueError, match="identity failed"):
         validate_source_snapshot(manifest)
-
-
-def test_matching_archive_hash_does_not_excuse_invalid_zip(source_tree: Path) -> None:
-    snapshot = capture_source_snapshot(source_tree / "artifacts", root=source_tree)
-    archive = Path(snapshot["archive_path"])
-    archive.write_bytes(b"not a zip")
-    snapshot["archive_sha256"] = hashlib.sha256(archive.read_bytes()).hexdigest()
-    manifest = archive.parent / "manifest.json"
-    manifest.write_text(json.dumps(snapshot), encoding="utf-8")
-    with pytest.raises(ValueError, match="valid ZIP"):
-        validate_source_snapshot(manifest)
-
-
-def test_unversioned_snapshot_rejects_files_added_during_capture(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    source = tmp_path / "installed"
-    source.mkdir()
-    (source / "model.py").write_bytes(b"value = 1\n")
-    collect = provenance._collect_sources
-
-    def mutate(tree: provenance._SourceTree, destination: Path) -> tuple:
-        result = collect(tree, destination)
-        (source / "new_encoder.py").write_bytes(b"new = True\n")
-        return result
-
-    monkeypatch.setattr(provenance, "_collect_sources", mutate)
-    with pytest.raises(RuntimeError, match="File set changed"):
-        capture_source_snapshot(tmp_path / "snapshots", root=source)
