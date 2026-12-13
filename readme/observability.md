@@ -177,6 +177,8 @@ Current timing metrics deliberately make no such claim.
 
 | Metric | Unit and frequency | Interpretation and decision |
 | --- | --- | --- |
+| `learner/actor_updates`, `learner/critic_updates` | completed optimizer steps per REDQ reporting window | Sum each series over the same transition range. One joint critic ensemble step counts once. |
+| `learner/loss_actor_per_update` | mean over actual REDQ actor steps | Missing when the actor did not step. Compare it with the actor count and policy lag. |
 | `learner/loss_<objective>` | objective units per metrics window | Algorithm-specific optimization loss. Check finiteness and trends, absolute scales are not comparable across objectives. |
 | `learner/gradients_norm`, `learner/gradient_norm`, `learner/gradient_norm_max` | L2 norm per window | Detect explosions or vanishing gradients relative to the run's own baseline. |
 | `learner/gradients_fraction_norm` | L2 norm per FQF window | Confirms the fraction proposal network receives an isolated gradient. |
@@ -219,13 +221,16 @@ Current timing metrics deliberately make no such claim.
 `imitation_train/{loss,accuracy,balanced_accuracy,learning_rate}` and
 `imitation_validation/{loss,accuracy,balanced_accuracy,weighted_accuracy,transition_accuracy,steering_accuracy,steering_transition_accuracy,intervention_accuracy,student_disagreement_accuracy,control_score,learning_rate,best}`
 are logged on `trainer/update`. Counts and per-action recall remain in local
-JSONL because they create high-cardinality W&B series. Promotion still depends
+JSONL because they create high-cardinality W&B series. For camera BC,
+`imitation_validation/masked_accuracy` measures predictions under the
+deployment mask. Per-lap values remain local. Promotion still depends
 on the closed-loop `bc-benchmark`, not supervised accuracy alone.
 
 ## Incident signals
 
 A completed off-policy run with no optimizer steps and less than one unit
-of update credit emits a warning and `train/no_updates`. Check the recorded
+of update credit emits a warning and `train/no_updates`. The W&B projection
+counts these events under `health/zero_update_runs`. Check the recorded
 transition count, warmup, update ratio and pending credit. If at least one
 whole update is owed but replay cannot supply a valid batch, training fails
 with eligibility and episode-length diagnostics. A high reward during

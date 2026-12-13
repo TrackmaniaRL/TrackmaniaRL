@@ -47,6 +47,7 @@ _HEALTH_COUNTERS = {
     "distributed/wal_error": "wal_errors",
     "distributed/wal_recovery": "wal_recoveries",
     "run/failure": "run_failures",
+    "train/no_updates": "zero_update_runs",
     "train/checkpoint": "checkpoints_queued",
     "train/checkpoint_completed": "checkpoints_completed",
     "train/checkpoint_failed": "checkpoint_failures",

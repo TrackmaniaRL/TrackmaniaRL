@@ -192,3 +192,32 @@ def test_wandb_tracker_marks_remote_worker_failure(
     tracker.close()
 
     assert run.finished == [1]
+
+
+def test_wandb_keeps_actual_step_counts_and_masked_accuracy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run = _FakeRun()
+    _install_wandb(monkeypatch, run)
+    tracker = WandbTracker("project", run_dir=str(tmp_path))
+    tracker.log("train/update", {"actor_updates": 0, "critic_updates": 3}, step=3)
+    tracker.log(
+        "train/update",
+        {"actor_updates": 1, "critic_updates": 3, "loss/actor_per_update": -0.75},
+        step=6,
+    )
+    tracker.log(
+        "bc/validation", {"masked_accuracy": 0.75, "masked_accuracy_by_lap": {"private": 0.75}}
+    )
+    tracker.log("train/no_updates", {"transitions": 4}, step=0)
+    tracker.close()
+    first, second = [entry for entry in run.logged if "learner/critic_updates" in entry]
+    assert first["learner/actor_updates"] == 0
+    assert "learner/loss_actor_per_update" not in first
+    assert second["learner/critic_updates"] == 3
+    assert second["learner/actor_updates"] == 1
+    assert second["learner/loss_actor_per_update"] == -0.75
+    accuracy = "imitation_validation/masked_accuracy"
+    assert _metric_event(run, accuracy)[accuracy] == 0.75
+    assert "private" not in str(run.logged)
+    assert _metric_event(run, "health/zero_update_runs")["env/transitions"] == 4

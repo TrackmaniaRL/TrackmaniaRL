@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 _UPDATE_METRICS = {
+    "actor_updates": "learner/actor_updates",
+    "critic_updates": "learner/critic_updates",
     "replay_size": "replay/size",
     "replay_fill_fraction": "replay/fill_fraction",
     "update_credit": "pipeline/update_credit",
@@ -230,6 +232,7 @@ _EVALUATION_METRICS = {
     "trials",
 }
 _IMITATION_METRICS = {
+    "masked_accuracy",
     "accuracy",
     "balanced_accuracy",
     "best",
