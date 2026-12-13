@@ -20,8 +20,8 @@ class ReferenceSupportConfig:
     """Distances use the caller's fixed feature scaling and squared Euclidean norm."""
 
     action_count: int
-    neighbors: int = 15
-    max_squared_distance: float = 9.0
+    neighbors: int
+    max_squared_distance: float
     majority_only: bool = False
 
     def __post_init__(self) -> None:

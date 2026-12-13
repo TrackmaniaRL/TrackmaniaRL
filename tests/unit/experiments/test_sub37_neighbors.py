@@ -7,13 +7,37 @@ import torch
 
 from experiments.sub37.neighbors import (
     NeighborPolicy,
+    neighbor_config,
     neighbor_mask,
+    neighbor_votes,
     reference_features,
 )
 from experiments.sub37.policy import EXPERIMENTS
-from trackmaniarl.policies import ReferenceActionSupport, ReferenceSupportConfig
+from trackmaniarl.policies import ReferenceActionSupport
 
 pytestmark = pytest.mark.must_have
+
+
+def test_historical_neighbor_votes_match_the_original_tensor_calculation() -> None:
+    generator = torch.Generator().manual_seed(17)
+    features = torch.randn(37, 10, generator=generator)
+    actions = torch.randint(78, (37,), generator=generator)
+    for query in features[::4]:
+        distances = (features - query).square().sum(dim=-1)
+        selected = distances.topk(15, largest=False).indices
+        expected = torch.bincount(actions[selected], minlength=78)
+        torch.testing.assert_close(neighbor_votes((features, actions), query), expected)
+
+
+def test_sub37_neighbor_radius_includes_exactly_three_scaled_units() -> None:
+    bank = (torch.zeros(1, 10), torch.tensor([21]))
+    query = torch.zeros(10)
+    query[0] = 3.0
+    votes = neighbor_votes(bank, query)
+    assert votes is not None
+    assert votes[21] == 1
+    query[0] = 3.001
+    assert neighbor_votes(bank, query) is None
 
 
 def test_same_progress_opposite_lateral_offsets_select_different_support() -> None:
@@ -53,7 +77,7 @@ def _neighbor_policy(name: str = "neighbors") -> NeighborPolicy:
     policy.support = ReferenceActionSupport(
         torch.zeros(15, 10),
         torch.tensor([69] * 5 + [75] * 10),
-        config=ReferenceSupportConfig(action_count=78, majority_only=name == "neighbors-vote"),
+        config=neighbor_config(majority_only=policy.experiment.neighbor_vote),
     )
     policy.query = torch.zeros(10)
     policy.speed = 0.6

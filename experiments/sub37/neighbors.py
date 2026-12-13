@@ -25,6 +25,16 @@ from trackmaniarl.trackmania.actions import build_brake_tap_action_table
 _, _ACTION_TABLE = build_brake_tap_action_table()
 
 
+def neighbor_config(*, majority_only: bool = False) -> ReferenceSupportConfig:
+    """Use the historical Sub37 neighborhood in the scaled feature space below."""
+    return ReferenceSupportConfig(
+        action_count=len(_ACTION_TABLE),
+        neighbors=15,
+        max_squared_distance=9.0,
+        majority_only=majority_only,
+    )
+
+
 def reference_features(observation: Mapping[str, Any]) -> torch.Tensor:
     physics = torch.as_tensor(observation["physics"])
     context = torch.as_tensor(observation["context"])
@@ -56,9 +66,7 @@ def neighbor_votes(
     bank: tuple[torch.Tensor, torch.Tensor], query: torch.Tensor
 ) -> torch.Tensor | None:
     features, actions = bank
-    return ReferenceActionSupport(
-        features, actions, config=ReferenceSupportConfig(action_count=78)
-    ).votes(query)
+    return ReferenceActionSupport(features, actions, config=neighbor_config()).votes(query)
 
 
 class NeighborPolicy(Sub37Policy):
@@ -67,9 +75,7 @@ class NeighborPolicy(Sub37Policy):
         self.support = ReferenceActionSupport(
             features.to(self.base.device),
             actions.to(self.base.device),
-            config=ReferenceSupportConfig(
-                action_count=78, majority_only=self.experiment.neighbor_vote
-            ),
+            config=neighbor_config(majority_only=self.experiment.neighbor_vote),
         )
 
     def act(self, observation: Any, mode: PolicyMode = PolicyMode.EVALUATION) -> int:

@@ -70,7 +70,9 @@ def test_far_queries_fall_back_and_have_no_effect_on_later_decisions() -> None:
 def test_reference_snapshot_does_not_change_when_caller_mutates_bank() -> None:
     features, actions = torch.zeros(2, 1), torch.tensor([0, 0])
     support = ReferenceActionSupport(
-        features, actions, config=ReferenceSupportConfig(action_count=2)
+        features,
+        actions,
+        config=ReferenceSupportConfig(action_count=2, neighbors=2, max_squared_distance=1.0),
     )
     features.fill_(100)
     actions.fill_(1)
@@ -100,7 +102,9 @@ def test_invalid_q_values_are_not_silently_selected(values: torch.Tensor) -> Non
 def test_invalid_action_bank_is_rejected(actions: torch.Tensor) -> None:
     with pytest.raises(ValueError, match="reference action"):
         ReferenceActionSupport(
-            torch.zeros(2, 1), actions, config=ReferenceSupportConfig(action_count=3)
+            torch.zeros(2, 1),
+            actions,
+            config=ReferenceSupportConfig(action_count=3, neighbors=2, max_squared_distance=1.0),
         )
 
 
@@ -109,7 +113,7 @@ def test_empty_reference_bank_is_rejected_with_a_clear_error() -> None:
         ReferenceActionSupport(
             torch.empty(0, 1),
             torch.empty(0, dtype=torch.long),
-            config=ReferenceSupportConfig(action_count=3),
+            config=ReferenceSupportConfig(action_count=3, neighbors=1, max_squared_distance=1.0),
         )
 
 
@@ -119,7 +123,7 @@ def test_full_range_of_small_integer_actions_is_accepted(dtype: torch.dtype) -> 
     support = ReferenceActionSupport(
         torch.zeros(1, 1),
         torch.tensor([last], dtype=dtype),
-        config=ReferenceSupportConfig(action_count=last + 1),
+        config=ReferenceSupportConfig(action_count=last + 1, neighbors=1, max_squared_distance=1.0),
     )
     assert support.apply(torch.ones(last + 1), torch.zeros(1)).selected_action == last
 
@@ -136,21 +140,7 @@ def test_unrepresentable_intervention_gap_is_rejected() -> None:
         _support().apply(values, torch.zeros(1))
 
 
-def test_historical_neighbor_votes_match_the_original_tensor_calculation() -> None:
-    generator = torch.Generator().manual_seed(17)
-    features = torch.randn(37, 10, generator=generator)
-    actions = torch.randint(78, (37,), generator=generator)
-    support = ReferenceActionSupport(
-        features, actions, config=ReferenceSupportConfig(action_count=78)
-    )
-    for query in features[::4]:
-        distances = (features - query).square().sum(dim=-1)
-        selected = distances.topk(15, largest=False).indices
-        expected = torch.bincount(actions[selected], minlength=78)
-        torch.testing.assert_close(support.votes(query), expected)
-
-
 @pytest.mark.parametrize("distance", [float("nan"), float("inf"), -1.0])
 def test_invalid_distance_configuration_is_rejected(distance: float) -> None:
     with pytest.raises(ValueError, match="finite and nonnegative"):
-        ReferenceSupportConfig(action_count=3, max_squared_distance=distance)
+        ReferenceSupportConfig(action_count=3, neighbors=1, max_squared_distance=distance)
