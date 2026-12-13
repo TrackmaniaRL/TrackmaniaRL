@@ -61,7 +61,6 @@ def _initialize_run(trainer: Trainer) -> None:
     trainer.run.learner.setup(
         trainer.run.learner_context(restoring_checkpoint=trainer.resume_checkpoint is not None)
     )
-    record_run_attempt(trainer.run)
     print(
         f"Training started: run_id={trainer.run.spec.run_id}, "
         f"target_transitions={training.total_transitions}, artifacts={trainer.run.run_dir}",
@@ -85,6 +84,7 @@ def _start_session(trainer: Trainer) -> _TrainingSession:
     session = _TrainingSession(writer)
     try:
         _resume_session(trainer, session)
+        record_run_attempt(trainer.run)
         if trainer.on_policy:
             _start_on_policy_collection(trainer, session)
         else:

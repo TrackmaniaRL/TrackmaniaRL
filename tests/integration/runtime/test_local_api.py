@@ -75,7 +75,14 @@ def test_cpu_learning_resume_and_export(tmp_path: Path) -> None:
         tm.load_policy(trained.last_checkpoint)
     with pytest.raises(ValueError, match="original training"):
         tm.export_policy(tm.cpu_dqn(bonus=3), trained.last_checkpoint, tmp_path / "other.pt")
-    resumed = tm.fit(spec, directory=tmp_path, resume=trained.checkpoints[0])
+    attempts = trained.run_dir / "manifest-attempts.jsonl"
+    before_rewind = attempts.read_bytes()
+    with pytest.raises(ValueError, match="Cannot rewind"):
+        tm.fit(spec, directory=tmp_path, resume=trained.checkpoints[0])
+    assert attempts.read_bytes() == before_rewind
+    branch = spec.model_copy(update={"run_id": "continued"})
+    resumed = tm.fit(branch, directory=tmp_path, resume=trained.checkpoints[0])
+    assert resumed.run_dir != trained.run_dir
     assert resumed.training_run_id == trained.training_run_id
     assert resumed.evaluation == trained.evaluation
     assert resumed.policy_path
@@ -249,3 +256,32 @@ def _advance_learner(coordinator: Coordinator) -> None:
     run.learner.update(batch)
     coordinator.counters.transitions = 12
     coordinator.counters.updates = 1
+
+
+def test_external_resume_reserves_the_destination_before_construction(tmp_path: Path) -> None:
+    from trackmaniarl.core.attempts import checkpoint_attempt, reserve_attempt
+
+    external = tmp_path / "source.pt"
+    external.touch()
+    spec = tm.cpu_dqn()
+    assert checkpoint_attempt(spec, tmp_path, external) == spec
+    assert reserve_attempt(spec, tmp_path).run_id != spec.run_id
+    with pytest.raises(FileExistsError, match="external checkpoint"):
+        checkpoint_attempt(spec, tmp_path, external)
+
+
+@pytest.mark.parametrize("family", ["best-eval", "fastest-eval"])
+def test_tied_promotions_cannot_be_ranked_by_policy_number(tmp_path: Path, family: str) -> None:
+    from trackmaniarl.core.checkpoints import latest_full_checkpoint
+
+    directory = tmp_path / "checkpoints"
+    directory.mkdir()
+    full = directory / "distributed-update-00000012.pt"
+    full.touch()
+    for version in (8, 4):
+        path = directory / f"{family}-policy-{version:08d}-at-update-00000012.pt"
+        path.touch()
+        os.utime(path, (1_500_000_000, 1_500_000_000))
+    with pytest.raises(ValueError, match="Ambiguous checkpoint order"):
+        tm.checkpoint_paths(directory)
+    assert latest_full_checkpoint(directory, distributed=True) == full.resolve()

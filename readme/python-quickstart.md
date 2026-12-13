@@ -81,12 +81,23 @@ print(load_policy(result.policy_path).predict([1.0, 0.0, 0.0]))
 `fit` resolves relative assets against the YAML directory and closes the logger.
 For Python specs set `directory=` explicitly when assets live elsewhere.
 The [command-line wrapper](../examples/train.py) accepts `--resume path/to/checkpoint.pt`.
-To continue from an earlier save with the same total budget, use
-`fit("run.yaml", resume=result.checkpoints[0])`. Restoring a completed run does
-not add another budget. Keep the same training configuration and assets.
-Resume a numbered run from its own `checkpoints/` directory. When importing
-a local checkpoint from elsewhere, choose an unused run ID to keep the
-existing run's logs and policies intact.
+Resume the latest full save with `fit("run.yaml", resume=result.last_checkpoint)`.
+The total budget stays unchanged. Keep the same training configuration and
+assets. An older save cannot overwrite a newer update or a later collection
+step at the same update. To continue from an earlier local checkpoint, use
+a fresh run ID. For example, from the directory containing `run.yaml` run
+
+```python
+from trackmaniarl import RunSpec, fit
+
+branch = RunSpec.from_yaml("run.yaml").model_copy(update={"run_id": "continued"})
+resumed = fit(branch, resume=result.checkpoints[0])
+assert resumed.training_run_id == result.training_run_id
+```
+
+External resumes reserve their destination before constructing the run.
+Two branches from the same training run share a training identity and
+cannot count as independent training seeds.
 
 For more control use `run = resolve_run(spec, base_dir=directory)` and
 `Trainer(run).train()` with `run.logger.close()` in a `finally` block.

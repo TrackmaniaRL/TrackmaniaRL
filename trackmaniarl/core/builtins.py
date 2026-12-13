@@ -17,7 +17,7 @@ from packaging.version import InvalidVersion
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import TrainingBatch, Transition
 
-_CHECKPOINT_COPY_CHUNK_BYTES = 8 * 1024**2
+_CHECKPOINT_INPUT_CHUNK_BYTES = 512
 _DEFAULT_MAX_DECOMPRESSED_CHECKPOINT_BYTES = 8 * 1024**3
 _SAFE_TORCH_VERSIONS = SpecifierSet(">=2.13,!=2.14.*")
 
@@ -232,7 +232,7 @@ def _write_zstd_checkpoint(state: Mapping[str, Any], temporary: Path) -> int:
 
     from trackmaniarl.core import checkpoint_pickle
 
-    compressor = zstandard.ZstdCompressor(level=3)
+    compressor = zstandard.ZstdCompressor(level=3, write_checksum=True)
     with temporary.open("wb") as destination:
         with compressor.stream_writer(destination, closefd=False) as compressed:
             # The weights-only unpickler cannot parse pickle protocol >= 4;
@@ -295,24 +295,33 @@ class TorchCheckpointCodec:
         # in nested Windows run directories. The UUID still isolates readers.
         temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
         try:
-            with (
-                path.open("rb") as source,
-                temporary.open("wb") as destination,
-                zstandard.ZstdDecompressor().stream_reader(source) as reader,
-            ):
-                _copy_checkpoint_limited(reader, destination, self.max_decompressed_bytes)
+            with path.open("rb") as source, temporary.open("wb") as destination:
+                _copy_checkpoint_limited(source, destination, self.max_decompressed_bytes)
             return _load_torch_checkpoint(temporary)
+        except zstandard.ZstdError as exc:
+            raise ValueError("invalid zstd checkpoint or checksum mismatch") from exc
         finally:
             temporary.unlink(missing_ok=True)
 
 
 def _copy_checkpoint_limited(source: BinaryIO, destination: BinaryIO, limit: int) -> None:
+    import zstandard
+
+    # stream_reader can report a clean EOF before the checksum arrives.
+    # Limit compressed input per call even for runs of 128 KiB RLE blocks.
+    decoder = zstandard.ZstdDecompressor().decompressobj()
     copied = 0
-    while chunk := source.read(min(_CHECKPOINT_COPY_CHUNK_BYTES, limit - copied + 1)):
+    while not decoder.eof:
+        raw = source.read(_CHECKPOINT_INPUT_CHUNK_BYTES)
+        if not raw:
+            raise ValueError("truncated zstd checkpoint")
+        chunk = decoder.decompress(raw)
         copied += len(chunk)
         if copied > limit:
             raise ValueError(f"decompressed checkpoint exceeds configured limit of {limit} bytes")
         destination.write(chunk)
+    if decoder.unused_data or source.read(1):
+        raise ValueError("trailing data after zstd checkpoint")
 
 
 def sync_checkpoint_path(path: Path) -> None:

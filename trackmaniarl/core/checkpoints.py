@@ -45,11 +45,29 @@ class CheckpointRetentionResult:
 def checkpoint_paths(directory: str | Path) -> dict[str, Path | None]:
     """Find the latest promoted and full snapshots in a single run's checkpoints directory."""
     root = _validated_checkpoint_directory(Path(directory))
-    result = {}
-    for family, pattern in _CHECKPOINT_FAMILIES:
-        candidates = _family_candidates(root, pattern)
-        result[family] = candidates[-1][1] if candidates else None
-    return result
+    return {name: _latest(root, pattern) for name, pattern in _CHECKPOINT_FAMILIES}
+
+
+def latest_full_checkpoint(directory: Path, *, distributed: bool) -> Path | None:
+    """Full recovery is independent of the order of evaluation promotions."""
+    if not directory.exists():
+        return None
+    family = "distributed" if distributed else "local"
+    pattern = dict(_CHECKPOINT_FAMILIES)[family]
+    return _latest(_validated_checkpoint_directory(directory), pattern)
+
+
+def _latest(directory: Path, pattern: re.Pattern[str]) -> Path | None:
+    candidates = _family_candidates(directory, pattern)
+    if not candidates:
+        return None
+    key, path = candidates[-1]
+    if len(candidates) > 1 and key[:2] == candidates[-2][0][:2]:
+        raise ValueError(
+            f"Ambiguous checkpoint order for {path.name} and {candidates[-2][1].name}. "
+            "Choose a checkpoint explicitly using the promotion log."
+        )
+    return path
 
 
 def prune_checkpoint_family(

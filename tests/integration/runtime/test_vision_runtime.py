@@ -124,7 +124,7 @@ def test_vision_ppo_trains_and_resumes_from_a_midrun_checkpoint(
     assert result.updates == 2
     assert result.transitions == 8
     assert final["learner"]["processed_transitions"] == 8
-    resumed = resolve_run(spec)
+    resumed = resolve_run(spec.model_copy(update={"run_id": "continued"}))
     try:
         continuation = Trainer(resumed, resume_checkpoint=result.checkpoints[0]).train()
         assert continuation.updates == 2

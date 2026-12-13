@@ -349,7 +349,7 @@ def test_local_and_actor_credit_parity_across_chunks_and_resume(
         result = Trainer(local).train()
         initial = local.checkpoint_codec.load(result.checkpoints[0])
         original = local.learner.state_dict()["model"]
-    resumed = resolve_run(spec)
+    resumed = resolve_run(spec.model_copy(update={"run_id": "continued"}))
     with closing(resumed.logger):
         continuation = Trainer(resumed, resume_checkpoint=result.checkpoints[0]).train()
         final = resumed.checkpoint_codec.load(continuation.checkpoints[-1])

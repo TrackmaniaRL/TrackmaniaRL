@@ -116,3 +116,50 @@ def test_interrupt_during_update_preserves_previous_checkpoint(
     assert state["counters"]["updates"] == 1
     assert state["counters"]["transitions"] == 2
     assert _train_and_close(resolve_run(spec), checkpoint).transitions == 4
+
+
+@pytest.mark.parametrize("warmup", [1, 4])
+def test_local_milestone_cannot_replace_or_prune_newer_progress(
+    tmp_path: Path, warmup: int
+) -> None:
+    from trackmaniarl.core.training_support import TrainingCounters
+
+    spec = _trainer_spec(tmp_path)
+    training = spec.training.model_copy(
+        update={
+            "checkpoint_keep_last": 1,
+            "checkpoint_milestones": (2,),
+            "warmup_transitions": warmup,
+        }
+    )
+    spec = spec.model_copy(update={"training": training})
+    run = resolve_run(spec)
+    try:
+        trainer = Trainer(run)
+        run.learner.setup(run.learner_context())
+        for transitions in (2, 4):
+            path = trainer._write_checkpoint(
+                TrainingCounters(transitions=transitions, updates=max(0, transitions - warmup))
+            )
+        milestone = next(path.parent.glob("milestone-*.pt"))
+        before = path.read_bytes()
+        with pytest.raises(ValueError, match="Cannot rewind"):
+            _train_and_close(resolve_run(spec), milestone)
+        assert path.read_bytes() == before
+    finally:
+        run.logger.close()
+
+
+def test_relative_resume_loads_latest_replay_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import patch
+
+    monkeypatch.chdir(tmp_path)
+    spec = _trainer_spec(tmp_path)
+    result = _train_and_close(resolve_run(spec))
+    path = result.checkpoints[-1].resolve().relative_to(tmp_path.resolve())
+    run = resolve_run(spec)
+    with patch.object(run.checkpoint_codec, "load", wraps=run.checkpoint_codec.load) as load:
+        _train_and_close(run, path)
+        load.assert_called_once_with(path)

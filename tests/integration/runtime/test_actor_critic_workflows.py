@@ -94,7 +94,7 @@ def _assert_telemetry_learning(spec: RunSpec, suite: EvaluationSuiteSpec) -> Non
         )
     finally:
         run.logger.close()
-    restored = resolve_run(spec)
+    restored = resolve_run(spec.model_copy(update={"run_id": "continued"}))
     try:
         continued = Trainer(restored, resume_checkpoint=result.checkpoints[0]).train()
         assert continued.transitions == 16

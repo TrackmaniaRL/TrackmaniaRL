@@ -39,6 +39,14 @@ failures and race clocks.
 
 `checkpoint_paths(directory)` and `trackmaniarl checkpoints DIRECTORY` inspect
 one run's `checkpoints/` folder. A missing family gives `None` (JSON `null`).
+If promotions tie at the same update and filesystem timestamp, automatic
+selection raises `ValueError`. Choose the path using the recorded promotion
+events. Full training resume is independent of such a tie.
+
+New Torch checkpoints include a zstd frame checksum. Loading rejects
+incomplete frames, checksum mismatches and trailing data. Legacy frames
+without a checksum remain readable. Verify their bytes against an independent
+digest before relying on them. A checksum cannot authenticate the writer.
 
 | Family | What to use it for |
 | --- | --- |

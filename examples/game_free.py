@@ -22,7 +22,7 @@ def main() -> None:
     print(f"Mean reward {baseline['score']} -> {score['score']} over 4 evaluation episodes")
     print(f"Predict with {result.policy_path}")
     print(f"Resume from {result.last_checkpoint}")
-    resumed = fit(spec, directory=args.output, resume=result.checkpoints[0])
+    resumed = fit(spec, directory=args.output, resume=result.last_checkpoint)
     assert resumed.evaluation == score
     assert resumed.updates == result.updates
 

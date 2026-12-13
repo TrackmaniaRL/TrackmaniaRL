@@ -158,7 +158,7 @@ def assert_sensor_training(spec: RunSpec, branches: tuple[str, ...]) -> Path:
             assert any(branch in n and torch.count_nonzero(g) for n, g in gradients.items()), branch
         first = result.checkpoints[0]
         assert first != result.checkpoints[-1]
-    resumed = resolve_run(spec)
+    resumed = resolve_run(spec.model_copy(update={"run_id": "continued"}))
     with closing(resumed.logger):
         restored = Trainer(resumed, resume_checkpoint=first)
         continued = restored.train()

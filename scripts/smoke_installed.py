@@ -134,7 +134,9 @@ def main() -> None:
             starter,
         )
         assert output.strip() == "2"
-        resumed = trackmaniarl.fit(starter / "run.yaml", resume=result.checkpoints[0])
+        spec = trackmaniarl.RunSpec.from_yaml(starter / "run.yaml")
+        branch = spec.model_copy(update={"run_id": "continued"})
+        resumed = trackmaniarl.fit(branch, directory=starter, resume=result.checkpoints[0])
         assert resumed.evaluation == result.evaluation == {"score": 24.0, "trials": 4.0}
         _validate_game_configurations(work / "game")
         invalid = subprocess.run(

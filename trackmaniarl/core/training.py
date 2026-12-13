@@ -8,7 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 from trackmaniarl.core.checkpoint_milestones import CheckpointProgress, preserve_milestones
-from trackmaniarl.core.checkpoints import prune_checkpoint_family
+from trackmaniarl.core.checkpoints import latest_full_checkpoint, prune_checkpoint_family
 from trackmaniarl.core.data import PriorityUpdate
 from trackmaniarl.core.evaluation_checkpoint import (
     EvaluationReceipt,
@@ -252,12 +252,33 @@ class Trainer:
 
     def _restore_checkpoint(self, state: Mapping[str, Any]) -> Mapping[str, Any]:
         learner_state, counters = self._validated_checkpoint(state)
-        self.training_run_id = validate_local_progress(self.run.spec, self.run.learner, state)
+        identifier = validate_local_progress(self.run.spec, self.run.learner, state)
+        self._check_resume_destination(counters)
+        self.training_run_id = identifier
         self.run.learner.load_state_dict(learner_state)
         if not self.on_policy:
             _load_state_dict(self.run.replay_store, state["replay_store"])
             _load_state_dict(self.run.sampler, state["sampler"])
         return counters
+
+    def _check_resume_destination(self, counters: Mapping[str, Any]) -> None:
+        latest = latest_full_checkpoint(self.run.run_dir / "checkpoints", distributed=False)
+        if latest is None or (
+            self.resume_checkpoint is not None and latest == self.resume_checkpoint.resolve()
+        ):
+            return
+        updates = int(latest.stem.rsplit("-", 1)[1])
+        if updates == counters["updates"]:
+            # Warmup and fractional UTD can advance collection at the same update.
+            saved = self.run.checkpoint_codec.load(latest)
+            if saved["counters"]["transitions"] <= counters["transitions"]:
+                return
+        elif updates < counters["updates"]:
+            return
+        raise ValueError(
+            f"Cannot rewind training in place: a newer full checkpoint exists ({latest.name}). "
+            "Resume that checkpoint or choose an unused run ID."
+        )
 
     def _validated_checkpoint(
         self, state: Mapping[str, Any]

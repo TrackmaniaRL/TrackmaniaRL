@@ -107,3 +107,30 @@ def test_checkpoint_decompression_has_a_configured_limit(tmp_path: Path) -> None
     TorchCheckpointCodec().save({"tensor": torch.zeros(256)}, path)
     with pytest.raises(ValueError, match="decompressed checkpoint exceeds"):
         TorchCheckpointCodec(max_decompressed_bytes=64).load(path)
+
+
+def test_checkpoint_frame_integrity_and_legacy_compatibility(tmp_path: Path) -> None:
+    import io
+
+    import zstandard
+
+    codec = TorchCheckpointCodec()
+    path = tmp_path / "checkpoint.pt"
+    tensor = torch.randint(
+        0, 256, (285000,), generator=torch.Generator().manual_seed(7), dtype=torch.uint8
+    )
+    codec.save({"online": tensor}, path)
+    raw = path.read_bytes()
+    assert zstandard.get_frame_parameters(raw).has_checksum
+    assert torch.equal(codec.load(path)["online"], tensor)
+    damaged = bytearray(raw)
+    damaged[len(raw) // 2] ^= 64
+    for invalid in (damaged, raw[:-1], raw + b"extra", raw + raw):
+        path.write_bytes(invalid)
+        with pytest.raises(ValueError, match="zstd"):
+            codec.load(path)
+        assert not list(tmp_path.glob(".*.tmp"))
+    legacy = io.BytesIO()
+    torch.save({"online": tensor}, legacy)
+    path.write_bytes(zstandard.ZstdCompressor(write_checksum=False).compress(legacy.getvalue()))
+    assert torch.equal(codec.load(path)["online"], tensor)

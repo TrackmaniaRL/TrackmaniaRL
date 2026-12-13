@@ -41,11 +41,13 @@ def checkpoint_attempt(spec: RunSpec, directory: Path, checkpoint: str | Path) -
     if original is not None:
         return original
     target = directory / spec.artifacts_dir / spec.run_id
-    if target.exists():
+    try:
+        target.mkdir(parents=True, exist_ok=False)
+    except FileExistsError as exc:
         raise FileExistsError(
             f"Cannot resume an external checkpoint into existing run {target}. "
             "Choose a fresh run ID or use the original run directory."
-        )
+        ) from exc
     return spec
 
 
