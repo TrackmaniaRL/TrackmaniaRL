@@ -251,6 +251,12 @@ def _check_starter(tmp_path: Path) -> None:
     )
     lock.write_text(source)
     check_starter_lock.verify_starter_lock(project, wheel)
+    absolute = source.replace("../dist", dist.as_posix()).replace(wheel.name, wheel.as_posix())
+    lock.write_text(absolute)
+    check_starter_lock.verify_starter_lock(project, wheel)
+    lock.write_text(absolute.replace(wheel.as_posix(), (project / wheel.name).as_posix()))
+    with pytest.raises(RuntimeError, match="local release wheel"):
+        check_starter_lock.verify_starter_lock(project, wheel)
     alternative = dist / wheel.name.replace("1.5.0", "1.5.1")
     alternative.write_bytes(b"second candidate")
     lock.write_text(source.replace("1.5.0", "1.5.1"))

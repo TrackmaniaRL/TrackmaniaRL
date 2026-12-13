@@ -28,7 +28,8 @@ def verify_starter_lock(project: Path, wheel: Path) -> None:
         or "://" in registry
         or (project / registry).resolve() != wheel.parent.resolve()
         or len(wheels) != 1
-        or wheels[0].get("path") != wheel.name
+        # uv can record the filename or the full path for an absolute --find-links.
+        or wheels[0].get("path") not in (wheel.name, wheel.absolute().as_posix())
         or wheel.is_symlink()
     ):
         raise RuntimeError("Generated starter did not select the local release wheel")
