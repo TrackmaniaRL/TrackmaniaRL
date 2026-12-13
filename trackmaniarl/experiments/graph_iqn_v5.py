@@ -19,11 +19,13 @@ from gymnasium import spaces
 from torch import nn
 
 from trackmaniarl.algorithms.value_based import DiscreteValueLearner
+from trackmaniarl.core.spec import EvaluationMapSpec
 from trackmaniarl.experiments.graph_iqn_v3 import (
     CONTEXT_V3_DIM,
     BoundaryGraphFeaturePipelineV3,
 )
 from trackmaniarl.experiments.graph_iqn_v4 import TrackGnnSimbaEncoderV4
+from trackmaniarl.trackmania.geometry import BoundaryGeometry
 
 RECOVERY_V5_LAYOUT: tuple[str, ...] = (
     "decision_interval_error",
@@ -36,6 +38,12 @@ RECOVERY_V5_LAYOUT: tuple[str, ...] = (
     "recovery_memory",
 )
 RECOVERY_V5_DIM = len(RECOVERY_V5_LAYOUT)
+GRAPH_V5_SHAPES = {
+    "physics": (60,),
+    "track": (3, 88),
+    "context": (CONTEXT_V3_DIM,),
+    "recovery": (RECOVERY_V5_DIM,),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +74,19 @@ class BoundaryGraphFeaturePipelineV5(BoundaryGraphFeaturePipelineV3):
     """V3 features plus causal, compact recovery-state indicators."""
 
     schema_version = "5"
+
+    def _install_geometry(self, geometry: BoundaryGeometry) -> None:
+        super()._install_geometry(geometry)
+        self._geometry_hash = geometry.sha256
+
+    def validate_scheduled_evaluation_map(self, map_spec: EvaluationMapSpec) -> None:
+        """Bind the in-memory graph to the pinned geometry without changing episode state."""
+        if map_spec.expected_map_uid != self.expected_map_uid or map_spec.geometry_path is None:
+            raise ValueError("scheduled evaluation map differs from the V5 feature geometry")
+        geometry = BoundaryGeometry(map_spec.geometry_path, expected_map_uid=self.expected_map_uid)
+        if self._geometry_hash != geometry.sha256:
+            raise ValueError("scheduled evaluation geometry differs from the V5 feature geometry")
+        geometry.validate_map(map_spec.map_path)
 
     @staticmethod
     def _build_observation_space() -> spaces.Dict:
@@ -104,8 +125,7 @@ class BoundaryGraphFeaturePipelineV5(BoundaryGraphFeaturePipelineV3):
         }
 
     def _validate_prepared_v5(self, observation: Mapping[str, Any]) -> dict[str, torch.Tensor]:
-        required = {"physics", "track", "context", "recovery"}
-        if set(observation) != required:
+        if observation.keys() != GRAPH_V5_SHAPES.keys():
             raise ValueError(
                 "prepared V5 observation requires physics, track, context and recovery"
             )
@@ -124,13 +144,7 @@ class BoundaryGraphFeaturePipelineV5(BoundaryGraphFeaturePipelineV3):
 
     @staticmethod
     def _validate_v5_tensors(result: Mapping[str, torch.Tensor]) -> None:
-        expected = {
-            "physics": (60,),
-            "track": (3, 88),
-            "context": (CONTEXT_V3_DIM,),
-            "recovery": (RECOVERY_V5_DIM,),
-        }
-        if any(result[name].shape != shape for name, shape in expected.items()):
+        if any(result[name].shape != shape for name, shape in GRAPH_V5_SHAPES.items()):
             raise ValueError("prepared V5 observation has invalid shape")
         if not all(torch.isfinite(value).all() for value in result.values()):
             raise ValueError("prepared V5 observation contains non-finite values")
