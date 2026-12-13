@@ -6,9 +6,8 @@ import argparse
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from math import ceil, isfinite, sqrt
+from math import ceil, isfinite
 from pathlib import Path
-from statistics import NormalDist
 from typing import Any, cast
 
 import numpy as np
@@ -16,6 +15,8 @@ import numpy as np
 from trackmaniarl.commands.helpers import _training_learner_state
 from trackmaniarl.core.runtime import ResolvedRun, prepare_run, record_run_attempt, resolve_run
 from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
+from trackmaniarl.evaluation.artifacts import TrainingEvidence
+from trackmaniarl.evaluation.statistics import wilson_interval
 from trackmaniarl.trackmania.recording import RecordingOptions, record_window
 
 
@@ -125,16 +126,22 @@ def _load_checkpoint(run: ResolvedRun, checkpoint_path: Path) -> None:
     set_checkpoint = getattr(run.evaluator, "set_checkpoint", None)
     if callable(set_checkpoint):
         set_checkpoint(checkpoint_path)
-    run.learner.setup(
-        {
-            "seed": run.spec.seed,
-            "run_dir": run.run_dir,
-            "model_factory": run.model_factory,
-            "restoring_checkpoint": True,
-        }
-    )
+    run.learner.setup(run.learner_context(restoring_checkpoint=True))
     checkpoint = run.checkpoint_codec.load(checkpoint_path)
     learner_state = _training_learner_state(checkpoint)
+    bind_training = getattr(run.evaluator, "bind_training", None)
+    if callable(bind_training) and checkpoint.get("training_run_id") is not None:
+        counters = checkpoint.get("counters", checkpoint.get("distributed", {}))
+        bind_training(
+            TrainingEvidence(
+                training_run_id=checkpoint["training_run_id"],
+                training_seed=checkpoint["training_seed"],
+                updates=counters["updates"],
+                transitions=counters["transitions"],
+                evaluated_policy_version=checkpoint.get("evaluated_policy_version"),
+                run_fingerprint=checkpoint["run_fingerprint"],
+            ).model_dump()
+        )
     load_policy_state = getattr(run.learner, "load_policy_state_dict", None)
     if callable(load_policy_state):
         load_policy_state(learner_state)
@@ -192,6 +199,10 @@ def _apply_benchmark_gate(
     metrics: dict[str, float],
     evaluation: EvaluationSuiteSpec,
 ) -> None:
+    if (evaluation.target_mean_s is not None or evaluation.target_median_s is not None) and any(
+        trial.get("finish_time_source") != "race_clock" for trial in _completed_trials(trials)
+    ):
+        raise RuntimeError("benchmark time thresholds require race_clock for every finish")
     gate = _benchmark_gate(trials, metrics, evaluation)
     if not _benchmark_gate_passed(gate) or _has_runtime_errors(trials):
         raise RuntimeError(_benchmark_gate_failure(gate))
@@ -308,8 +319,8 @@ def _benchmark_gate_failure(gate: _BenchmarkGate) -> str:
 
 
 def _benchmark_gate_success(gate: _BenchmarkGate) -> str:
-    summary = (
-        f"Benchmark passed: {gate.completed}/{gate.trials} finishes, median {gate.median_s:.3f}s"
+    summary = f"Benchmark passed: {gate.completed}/{gate.trials} finishes" + (
+        f", median {gate.median_s:.3f}s" if gate.completed else ""
     )
     if gate.mean_s is not None:
         summary += f", mean {gate.mean_s:.3f}s"
@@ -378,6 +389,9 @@ def _print_benchmark_report(trials: list[dict[str, Any]], metrics: dict[str, flo
     print("Benchmark trials:")
     for trial in trials:
         _print_benchmark_trial(trial)
+    if not completed:
+        print(f"Benchmark summary: finishes=0/{len(trials)}, completed times unavailable")
+        return
     print(
         f"Benchmark summary: finishes={len(completed)}/{len(trials)}, "
         f"mean_completed={float(metrics['eval/finish_time_s']):.3f}s, "
@@ -391,7 +405,7 @@ def _print_benchmark_trial(trial: dict[str, Any]) -> None:
     time_text = "-" if finish_time is None else f"{float(finish_time):.3f}s"
     print(
         f"  trial={trial['trial_index']} map={trial['map_id']} "
-        f"finished={trial['finished']} time={time_text} "
+        f"finished={trial['finished']} time={time_text} clock={trial.get('finish_time_source')} "
         f"progress={float(trial['progress_pct']):.1f}% "
         f"telemetry_error={trial['telemetry_error'] or '-'} "
         f"controller_error={trial['controller_error'] or '-'}"
@@ -399,7 +413,7 @@ def _print_benchmark_trial(trial: dict[str, Any]) -> None:
 
 
 def _print_benchmark_confidence(completed: list[dict[str, Any]], trial_count: int) -> None:
-    finish_low, finish_high = _wilson_interval(len(completed), trial_count)
+    finish_low, finish_high = wilson_interval(len(completed), trial_count)
     finish_times = [float(trial["finish_time_s"]) for trial in completed]
     interval = _bootstrap_median_interval(finish_times)
     median_text = "n/a" if interval is None else f"[{interval[0]:.3f}s, {interval[1]:.3f}s]"
@@ -407,21 +421,6 @@ def _print_benchmark_confidence(completed: list[dict[str, Any]], trial_count: in
         f"Benchmark 95% CI: finish_rate Wilson=[{finish_low:.4f}, {finish_high:.4f}], "
         f"median_completed bootstrap={median_text}"
     )
-
-
-def _wilson_interval(successes: int, trials: int, confidence: float = 0.95) -> tuple[float, float]:
-    if trials < 1 or not 0 <= successes <= trials or not 0.0 < confidence < 1.0:
-        raise ValueError("Wilson interval requires valid successes, trials, and confidence")
-    probability = successes / trials
-    z = NormalDist().inv_cdf(0.5 + confidence / 2.0)
-    denominator = 1.0 + z * z / trials
-    center = (probability + z * z / (2.0 * trials)) / denominator
-    half_width = (
-        z
-        * sqrt(probability * (1.0 - probability) / trials + z * z / (4.0 * trials**2))
-        / denominator
-    )
-    return max(0.0, center - half_width), min(1.0, center + half_width)
 
 
 def _bootstrap_median_interval(

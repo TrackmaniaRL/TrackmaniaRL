@@ -78,6 +78,7 @@ _TRIAL_FIELDS = (
     "telemetry_skipped_frames_measurements_valid",
     "throughput_fps",
     "progress_pct",
+    "peak_progress_pct",
     "telemetry_error",
     "controller_error",
     "progress_bins",
@@ -109,6 +110,7 @@ class _EpisodeState:
     crash_terminal_reason: str | None = None
     finish_time_s: float | None = None
     progress_pct: float = 0.0
+    peak_progress_pct: float | None = None
     telemetry_error: str | None = None
     termination_reason: str = "unknown"
 
@@ -169,6 +171,7 @@ class TrackmaniaEvaluator:
         self.checkpoint: str | None = None
         self.checkpoint_sha256: str | None = None
         self._benchmark_files: dict[str, str] = {}
+        self._training: dict[str, Any] | None = None
         self._stop_requested: Callable[[], bool] = lambda: False
 
     def set_stop_requested(self, stop_requested: Callable[[], bool]) -> None:
@@ -191,6 +194,10 @@ class TrackmaniaEvaluator:
         self.checkpoint = str(checkpoint)
         self.checkpoint_sha256 = _file_sha256(Path(checkpoint))
         self._benchmark_files.clear()
+        self._training = None
+
+    def bind_training(self, evidence: dict[str, Any]) -> None:
+        self._training = dict(evidence)
 
     def bind_benchmark_files(self) -> None:
         """Pin the local benchmark configuration and source attempt before driving."""
@@ -432,6 +439,8 @@ class TrackmaniaEvaluator:
         if termination_reason:
             state.termination_reason = termination_reason
         state.progress_pct = float(info.get("progress_pct", state.progress_pct))
+        if "progress_pct" in info:
+            state.peak_progress_pct = max(state.peak_progress_pct or 0.0, state.progress_pct)
         state.finished = termination_reason == "finished"
         fields = {
             key
@@ -473,6 +482,7 @@ class TrackmaniaEvaluator:
             action_latency_ms=state.observability.mean_action_latency_ms(state.steps),
             throughput_fps=state.steps / elapsed_s if elapsed_s > 0.0 else 0.0,
             progress_pct=state.progress_pct,
+            peak_progress_pct=state.peak_progress_pct,
             termination_reason=state.termination_reason,
             finish_time_source=(
                 ("race_clock" if state.finish_time_s is not None else "elapsed_fallback")
@@ -537,6 +547,7 @@ class TrackmaniaEvaluator:
         return {
             "schema_version": "1",
             **self._benchmark_files,
+            "training": self._training,
             "plugin_protocol_version": PLUGIN_PROTOCOL_VERSION,
             "suite": {"name": self.suite.name, "version": self.suite.version},
             "checkpoint": self.checkpoint,

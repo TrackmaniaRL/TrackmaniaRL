@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
-import math
+import json
 from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import mean, median
 from typing import Any, Literal
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
 from benchmarks.single_map.manifest import sha256
-from trackmaniarl.evaluation.artifacts import BenchmarkRun, BenchmarkTrial, load_benchmark_trials
+from trackmaniarl.evaluation.artifacts import (
+    ArtifactRef,
+    BenchmarkRun,
+    BenchmarkTrial,
+    load_benchmark_trials,
+)
+from trackmaniarl.evaluation.statistics import wilson_interval
 
 
 class RegisteredRun(BenchmarkRun):
@@ -26,18 +33,8 @@ class ResultRegistry(BaseModel):
     schema_version: Literal["1"]
     evidence: Literal["confirmatory", "exploratory"]
     runs: list[RegisteredRun] = Field(min_length=1)
-
-
-def wilson_interval(successes: int, count: int) -> list[float]:
-    """Descriptive 95% binomial interval within one checkpoint, not training uncertainty."""
-    if count < 1 or not 0 <= successes <= count:
-        raise ValueError("invalid Wilson interval counts")
-    z = 1.959963984540054
-    rate, correction = successes / count, z * z / count
-    center = (rate + correction / 2) / (1 + correction)
-    radius = z * math.sqrt(rate * (1 - rate) / count + z * z / (4 * count**2))
-    radius /= 1 + correction
-    return [max(0.0, min(rate, center - radius)), min(1.0, max(rate, center + radius))]
+    plan: ArtifactRef | None = None
+    checkpoint_rule: str | None = None
 
 
 def _failure_reason(trial: BenchmarkTrial) -> str:
@@ -63,6 +60,7 @@ def _summarize(
         for trial in trials
     ]
     progress = [trial.progress_pct for trial in trials if trial.progress_pct is not None]
+    peaks = [trial.peak_progress_pct for trial in trials if trial.peak_progress_pct is not None]
     latency = [trial.action_latency_ms for trial in trials if trial.action_latency_ms is not None]
     return {
         "run_id": run.run_id,
@@ -73,6 +71,11 @@ def _summarize(
         "map_asset_sha256": run.map_asset.sha256 if run.map_asset is not None else None,
         "split": run.split,
         "training_seed": run.training_seed,
+        "training_run_id": run.training_run_id,
+        "peak_progress_median_pct": median(peaks) if len(peaks) == len(trials) else None,
+        "peak_progress_p90_pct": float(np.quantile(peaks, 0.9))
+        if len(peaks) == len(trials)
+        else None,
         "trials": len(trials),
         "finishes": len(times),
         "finish_rate": len(times) / len(trials),
@@ -104,7 +107,6 @@ def _summarize(
 
 def _seed_groups(rows: list[dict[str, Any]], *, confirmatory: bool) -> list[dict[str, Any]]:
     """Estimate uncertainty across training seeds within each map and split."""
-    import numpy as np
 
     groups = defaultdict(list)
     for row in rows:
@@ -121,7 +123,16 @@ def _seed_groups(rows: list[dict[str, Any]], *, confirmatory: bool) -> list[dict
             raise ValueError(
                 "multiple evaluations of a training seed cannot count as independent runs"
             )
-        known = comparable and all(not row["provenance_gaps"] for row in group)
+        identities = [row["training_run_id"] for row in group]
+        distinct = None not in identities and len(set(identities)) == len(group)
+        if confirmatory and not distinct:
+            raise ValueError("one training run cannot count as independent training seeds")
+        known = (
+            confirmatory
+            and distinct
+            and comparable
+            and all(not row["provenance_gaps"] for row in group)
+        )
         interval = None
         if known and len(group) >= 2:
             values = np.array([row["normalized_cost"] for row in group])
@@ -165,6 +176,19 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
     """Check every registered artifact and raise an error if a run is missing."""
     registry = ResultRegistry.model_validate_json(path.read_text("utf-8"))
     _check_map_identities(registry.runs)
+    if registry.plan is not None:
+        plan = json.loads(registry.plan.verify(path.parent).read_text("utf-8"))
+        expected = sorted((r["run_id"], r["map_uid"], r["training_seed"]) for r in plan["runs"])
+        observed = sorted(
+            (r.planned_run_id or "", r.map_uid, r.training_seed) for r in registry.runs
+        )
+        if (
+            plan["status"] != "prepared"
+            or not registry.checkpoint_rule
+            or registry.checkpoint_rule != plan["checkpoint_rule"]
+            or observed != expected
+        ):
+            raise ValueError("study differs from planned runs or declared checkpoint rule")
     rows: list[dict[str, Any]] = []
     trial_records: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -201,6 +225,7 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
         "schema_version": "1",
         "evidence": registry.evidence,
         "registry_sha256": sha256(path),
+        "plan_matched": registry.plan is not None,
         "runs": rows,
         "groups": _seed_groups(rows, confirmatory=strict),
         "trials": trial_records,

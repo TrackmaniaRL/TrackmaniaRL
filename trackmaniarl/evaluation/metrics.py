@@ -99,6 +99,7 @@ class EvaluationResult:
     collision_signal_first_progress_pct: float | None = None
     collision_signal_fields: tuple[str, ...] = ()
     crash_terminal_reason: str | None = None
+    peak_progress_pct: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

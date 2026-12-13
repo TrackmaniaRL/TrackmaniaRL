@@ -307,6 +307,7 @@ def _confirmatory_registry(tmp_path: Path, *, seed: int = 101, difference: str =
     run.update(
         run_id=spec.run_id,
         training_seed=seed,
+        training_run_id=f"{seed:032x}",
         map_id="map-a",
         map_uid="actual-uid",
         split="train",
@@ -353,6 +354,13 @@ def _confirmatory_registry(tmp_path: Path, *, seed: int = 101, difference: str =
         status="complete",
         expected_trials=trials,
         checkpoint_sha256=sha256(checkpoint),
+        training={
+            "training_seed": seed,
+            "training_run_id": run["training_run_id"],
+            "transitions": 40,
+            "updates": 10,
+            "run_fingerprint": "fixture",
+        },
         benchmark_manifest_sha256=sha256(config),
         benchmark_attempts_sha256=sha256(attempts),
         suite={"name": spec.evaluation.name, "version": spec.evaluation.version},
@@ -386,3 +394,21 @@ def test_confirmatory_seeds_require_the_same_map_asset_and_trial_budget(
         _json(path, registry)
         with pytest.raises(ValueError, match="manifest"):
             aggregate_registry(path)
+
+
+def test_training_identity_is_independent_of_evaluation_seed(tmp_path: Path) -> None:
+    path = _confirmatory_registry(tmp_path)
+    registry = json.loads(path.read_text())
+    row = registry["runs"][0]
+    row["training_seed"] = 57
+    _json(path, registry)
+    with pytest.raises(ValueError, match="training identity"):
+        aggregate_registry(path)
+    row["training_seed"] = 101
+    del row["training_run_id"]
+    _json(path, registry)
+    with pytest.raises(ValueError, match="training_lineage"):
+        aggregate_registry(path)
+    registry["evidence"] = "exploratory"
+    _json(path, registry)
+    assert aggregate_registry(path)["groups"][0]["independent_training_seeds"] is None

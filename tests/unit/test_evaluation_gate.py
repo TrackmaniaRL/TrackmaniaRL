@@ -36,6 +36,7 @@ def _finished_trials(times: list[float]) -> list[dict[str, Any]]:
         {
             "finished": True,
             "finish_time_s": finish_time_s,
+            "finish_time_source": "race_clock",
             "telemetry_error": None,
             "controller_error": None,
             "steps": 1,
@@ -104,3 +105,12 @@ def test_strict_telemetry_gate_rejects_legacy_trial_without_coverage() -> None:
     evaluation = _suite(None).model_copy(update={"reject_telemetry_skips": True})
     with pytest.raises(RuntimeError, match="complete measurements"):
         _apply_benchmark_gate(trials, _metrics([36.6] * 10), evaluation)
+
+
+def test_elapsed_fallback_is_diagnostic_only() -> None:
+    trials = _finished_trials([0.001] * 10)
+    trials[-1]["finish_time_source"] = "elapsed_fallback"
+    with pytest.raises(RuntimeError, match="race_clock"):
+        _apply_benchmark_gate(trials, _metrics([0.001] * 10), _suite(1.0))
+    gate = _suite(None).model_copy(update={"target_median_s": None})
+    _apply_benchmark_gate(trials, _metrics([0.001] * 10), gate)

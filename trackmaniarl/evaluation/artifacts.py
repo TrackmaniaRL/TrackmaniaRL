@@ -32,6 +32,18 @@ class ArtifactRef(BaseModel):
         return path
 
 
+class TrainingEvidence(BaseModel):
+    """Checkpoint identity captured by the evaluator before its first trial."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    training_run_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    training_seed: int = Field(ge=0)
+    updates: int = Field(ge=0)
+    transitions: int = Field(ge=0)
+    evaluated_policy_version: int | None = Field(default=None, ge=0)
+    run_fingerprint: str = Field(min_length=1)
+
+
 class BenchmarkRun(BaseModel):
     """Expected identity, trial budget, and artifacts for one evaluation."""
 
@@ -39,6 +51,8 @@ class BenchmarkRun(BaseModel):
     run_id: str = Field(min_length=1)
     map_id: str = Field(min_length=1)
     map_uid: str = Field(min_length=1)
+    training_run_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    planned_run_id: str | None = None
     training_seed: StrictInt | None = Field(ge=0)
     timeout_s: float = Field(gt=0, strict=True, allow_inf_nan=False)
     expected_trials: StrictInt = Field(gt=0)
@@ -60,6 +74,7 @@ class BenchmarkTrial(BaseModel):
     finished: StrictBool
     finish_time_s: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     progress_pct: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    peak_progress_pct: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
     crashed: StrictBool | None = None
     steps: int | None = Field(default=None, ge=0)
     collision_signal_observed_steps: int | None = Field(default=None, ge=0)
@@ -131,7 +146,6 @@ def _verify_manifest(run: BenchmarkRun, paths: dict[str, Path], payload: dict[st
     if (
         manifest.get("run_id") != spec.run_id
         or run.run_id != spec.run_id
-        or spec.seed != run.training_seed
         or (item.id, item.expected_map_uid) != (run.map_id, run.map_uid)
         or suite.trials_per_map != run.expected_trials
         or payload.get("suite") != {"name": suite.name, "version": suite.version}
@@ -162,6 +176,19 @@ def _check_provenance(run: BenchmarkRun, root: Path, payload: dict[str, Any]) ->
     missing: list[str] = []
     if run.training_seed is None:
         missing.append("training_seed")
+    if payload.get("training") is None or run.training_run_id is None:
+        missing.append("training_lineage")
+    else:
+        evidence = TrainingEvidence.model_validate(payload["training"])
+        if (
+            evidence.training_run_id != run.training_run_id
+            or evidence.training_seed != run.training_seed
+        ):
+            raise ValueError(
+                "registered training identity or seed differs from evaluated checkpoint"
+            )
+        if evidence.updates == 0:
+            missing.append("optimizer_updates")
     paths: dict[str, Path] = {}
     for name in ("config", "checkpoint", "source_snapshot", "map_asset", "attempts"):
         artifact = getattr(run, name)
@@ -192,9 +219,7 @@ def _check_provenance(run: BenchmarkRun, root: Path, payload: dict[str, Any]) ->
             raise ValueError("registered configuration must be a mapping")
         config = document.get("config", document)
         if not isinstance(config, dict) or type(config.get("seed")) is not int:
-            raise ValueError("registered configuration must contain its integer training seed")
-        if run.training_seed is not None and config["seed"] != run.training_seed:
-            raise ValueError("declared training seed differs from registered configuration")
+            raise ValueError("registered configuration must contain its integer evaluation seed")
         if config is document:
             missing.append("benchmark_manifest")
         elif "map_asset" in paths:
