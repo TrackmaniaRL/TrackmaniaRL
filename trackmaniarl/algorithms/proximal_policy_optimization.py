@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from trackmaniarl.algorithms._torch import TorchLearnerBase
+from trackmaniarl.algorithms._torch import TorchLearnerBase, validate_action_bounds
 from trackmaniarl.algorithms.ppo_config import PPOConfig, PPOOptions
 from trackmaniarl.algorithms.ppo_support import (
     NormalizerConfig,
@@ -111,6 +111,7 @@ class _PpoPolicy:
             for key, item in state.items()
             if key.startswith("value.")
         }
+        validate_action_bounds(self.actor, actor, prefix="")
         self.actor.load_state_dict(actor)
         self.value.load_state_dict(value)
         self.observation_normalizer = normalizer
@@ -190,10 +191,6 @@ class ProximalPolicyOptimization(TorchLearnerBase):
         self.optimizer = torch.optim.Adam(self.model.parameters(), lr=self.learning_rate, eps=1e-5)
         self._incomplete_cycle = False
 
-    def _require_complete_cycle(self) -> None:
-        if self._incomplete_cycle:
-            raise RuntimeError("incomplete PPO update, restore a checkpoint before continuing")
-
     def update(self, batch: TrainingBatch) -> Mapping[str, float]:
         self._require_complete_cycle()
         batch = self._batch(batch)
@@ -247,6 +244,7 @@ class ProximalPolicyOptimization(TorchLearnerBase):
         if self._observation_example is not None:
             observation.normalize(self._observation_example, sample_dimensions=0)
         reward.load_state_dict(state["reward_normalizer"])
+        validate_action_bounds(self.model.actor, state["model"])
         self.model.load_state_dict(state["model"])
         self.optimizer.load_state_dict(deepcopy(state["optimizer"]))
         self.observation_normalizer = observation

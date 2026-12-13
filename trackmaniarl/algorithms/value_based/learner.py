@@ -66,12 +66,16 @@ class DiscreteValueLearner(TorchLearnerBase):
         self.exploration_epsilon = config.exploration_epsilon
         self.policy_action_ids = config.policy_action_ids
         self.online_risk = RiskSpec(
-            RiskDistortion(config.online_quantile_distortion), config.upper_cvar_alpha
+            RiskDistortion(config.online_quantile_distortion),
+            config.upper_cvar_alpha,
+            value_rescaling=config.value_rescaling,
         )
         self.evaluation_risk = RiskSpec(
-            RiskDistortion(config.evaluation_quantile_distortion), config.upper_cvar_alpha
+            RiskDistortion(config.evaluation_quantile_distortion),
+            config.upper_cvar_alpha,
+            value_rescaling=config.value_rescaling,
         )
-        self.neutral_risk = RiskSpec()
+        self.neutral_risk = RiskSpec(value_rescaling=config.value_rescaling)
 
     def _configure_components(self, config: DiscreteValueConfig) -> None:
         configured_clipper = value_state.configured(config.adaptive_gradient_clipper)
@@ -153,6 +157,7 @@ class DiscreteValueLearner(TorchLearnerBase):
         return value_runtime.masked(self, values)
 
     def policy(self) -> DiscreteValuePolicy:
+        self._require_complete_cycle()
         return value_runtime.policy(self)
 
     def begin_offline_pretraining(self) -> None:
@@ -163,11 +168,13 @@ class DiscreteValueLearner(TorchLearnerBase):
 
     def execution_manifest(self) -> Mapping[str, object]:
         manifest = dict(super().execution_manifest())
+        manifest["value_rescaling"] = self.value_rescaling
         if isinstance(self.model, CompositeValueModel):
             manifest["value_model"] = self.model.execution_manifest()
         return manifest
 
     def state_dict(self) -> Mapping[str, Any]:
+        self._require_complete_cycle()
         return value_state.state_dict(self)
 
     def state_dict_for_policy(self, policy_state: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -175,6 +182,7 @@ class DiscreteValueLearner(TorchLearnerBase):
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         value_state.load_state_dict(self, state)
+        self._incomplete_cycle = False
 
     def load_policy_state_dict(self, state: Mapping[str, Any]) -> None:
         value_state.load_policy_state_dict(self, state)

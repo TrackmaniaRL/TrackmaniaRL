@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Mapping
-from contextlib import AbstractContextManager
+from collections.abc import Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -24,6 +24,7 @@ from trackmaniarl.algorithms.torch_batches import transform_batch
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.core.pytree import sanitize_finite, tree_collate, tree_map, tree_to_device
+from trackmaniarl.models.actors import GaussianActor
 
 type _TransferMode = Literal["blocking", "non_blocking"]
 
@@ -89,6 +90,21 @@ def backward_checked(
     raise FloatingPointError("persistent AMP gradient overflow before optimizer step")
 
 
+def validate_action_bounds(
+    actor: nn.Module, state: Mapping[str, Any], *, prefix: str = "actor."
+) -> None:
+    """Check a Gaussian policy's environment contract before loading any weights."""
+    if not isinstance(actor, GaussianActor):
+        return
+    for name in ("action_scale", "action_bias"):
+        expected = getattr(actor, name)
+        actual = state.get(prefix + name)
+        if not isinstance(actual, torch.Tensor) or not torch.equal(
+            actual.to(expected.device), expected
+        ):
+            raise ValueError("checkpoint action bounds do not match the configured actor")
+
+
 class TorchPolicy:
     """Inference adapter that makes deterministic policy behavior explicit."""
 
@@ -108,6 +124,7 @@ class TorchPolicy:
         return dict(self.actor.state_dict())
 
     def load_state(self, state: Mapping[str, Any]) -> None:
+        validate_action_bounds(self.actor, state, prefix="")
         self.actor.load_state_dict(state)
 
 
@@ -117,6 +134,7 @@ def evaluated_actor_state(
     actor = cast(Any, model).actor
     if set(policy_state) != set(actor.state_dict()):
         raise ValueError("evaluated policy state does not match the learner actor")
+    validate_action_bounds(actor, policy_state, prefix="")
     result = deepcopy(dict(state))
     for name in ("model", "target_model"):
         module_state = dict(cast(Mapping[str, Any], result[name]))
@@ -151,6 +169,8 @@ class TorchLearnerBase:
         self._transfer_stream: torch.cuda.Stream | None = None
         self.run_dir: Path | None = None
         self._restoring_checkpoint = False
+        self._incomplete_cycle = False
+        self._optimizer_started = False
         self.seed = options.get("seed", 0)
 
     def setup(self, context: Mapping[str, Any]) -> None:
@@ -239,6 +259,21 @@ class TorchLearnerBase:
         enabled = self.resolved_execution.precision != "float32"
         return torch.autocast(device_type=self.device.type, dtype=dtype, enabled=enabled)
 
+    def _require_complete_cycle(self) -> None:
+        if self._incomplete_cycle:
+            raise RuntimeError("incomplete learner update, restore a checkpoint before continuing")
+
+    @contextmanager
+    def _optimization_cycle(self) -> Iterator[None]:
+        """A later phase can fail after an optimizer has already modified the model."""
+        self._require_complete_cycle()
+        self._optimizer_started = False
+        try:
+            yield
+        except BaseException:
+            self._incomplete_cycle = self._optimizer_started
+            raise
+
     def _optimize(self, loss: torch.Tensor, optimizer: torch.optim.Optimizer) -> None:
         if self.scaler is None:
             raise RuntimeError("Learner setup() must be called before optimize()")
@@ -253,8 +288,14 @@ class TorchLearnerBase:
                 if p.grad is not None
             ]
             nn.utils.get_total_norm(gradients, error_if_nonfinite=True)
-        self.scaler.step(optimizer)
+        self._step_optimizer(optimizer)
         self.scaler.update()
+
+    def _step_optimizer(self, optimizer: torch.optim.Optimizer) -> None:
+        assert self.scaler is not None
+        # A step hook can raise after the optimizer has written parameters.
+        self._optimizer_started = True
+        self.scaler.step(optimizer)
 
     def execution_manifest(self) -> Mapping[str, object]:
         if self.resolved_execution is None:
@@ -383,7 +424,13 @@ class TorchLearnerBase:
             raise RuntimeError("Learner setup() must be called before restoring")
         if not isinstance(state, Mapping):
             raise ValueError("checkpoint is missing gradient scaler state")
-        self.scaler.load_state_dict(dict(state))
+        scaler: _GradScaler = self.scaler
+        if self._incomplete_cycle and scaler.is_enabled():
+            # load_state_dict restores the scale but leaves per-optimizer
+            # unscale/step flags from an interrupted update in a live scaler.
+            scaler = cast(Any, torch.amp).GradScaler(self.device.type, enabled=True)
+        scaler.load_state_dict(dict(state))
+        self.scaler = scaler
 
     def _restore_rng(self, state: object) -> None:
         if not isinstance(state, Mapping):

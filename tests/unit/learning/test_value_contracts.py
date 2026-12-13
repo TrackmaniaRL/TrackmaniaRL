@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 import torch
 import yaml
 
 from tests.unit._composite_value_fixtures import (
+    _assert_nested_state_equal,
     _batch,
     _recurrent_value_model,
     _scalar_model,
@@ -289,3 +292,154 @@ def test_camera_encoders_accept_explicit_vehicle_feature_width() -> None:
     ):
         output = encoder.eval()({"images": image, "vehicle": torch.ones(1, 2)})
         assert output.shape == (1, 256)
+
+
+def test_value_optimizer_settings_reject_invalid_numbers(subtests: pytest.Subtests) -> None:
+    for name in (
+        "learning_rate",
+        "fraction_learning_rate",
+        "gradient_clip_norm",
+        "fraction_gradient_clip_norm",
+        "target_tau",
+        "exploration_epsilon",
+        "upper_cvar_alpha",
+    ):
+        for value in (True, -1, 1e-50, 1e40, torch.nan, torch.inf):
+            options: dict[str, Any] = {name: value}
+            message = "risk alpha" if name == "upper_cvar_alpha" else name
+            with subtests.test(option=name, value=value), pytest.raises(ValueError, match=message):
+                DiscreteValueLearner(**options)
+
+    for name in ("target_update_interval", "diagnostics_interval_updates", "burn_in"):
+        for value in (True, 1.1, -1, torch.inf, torch.nan):
+            options = {name: value}
+            with subtests.test(option=name, value=value), pytest.raises(ValueError, match=name):
+                DiscreteValueLearner(**options)
+    learner = DiscreteValueLearner(
+        _scalar_model(), target_tau=0, target_update_interval=2, execution=_CPU
+    )
+    learner.setup({"seed": 17})
+    for step in range(1, 5):
+        old = deepcopy(learner.target_model.state_dict())
+        learner.update(_batch())
+        expected = learner.model.state_dict() if step % 2 == 0 else old
+        _assert_nested_state_equal(learner.target_model.state_dict(), expected)
+        assert any(not torch.equal(old[k], p) for k, p in learner.model.named_parameters())
+
+
+def test_bad_replay_metrics_leave_learner_unchanged(subtests: pytest.Subtests) -> None:
+    for kind in (*_HEADS, "weighted-target"):
+        model = _value_model("fqf" if kind == "weighted-target" else kind)
+        if kind == "weighted-target":
+            model.strategy = TargetWeightedFractionStrategy(6, fraction_count=4)
+        learner = DiscreteValueLearner(model, target_update_interval=1, execution=_CPU)
+        learner.setup({"seed": 17})
+        batch = _batch()
+        learner.update(batch)
+        before = deepcopy(learner.state_dict())
+        for key in (
+            "replay/demo_sample_fraction",
+            "replay/expert_demo_active_fraction",
+            "replay/expert_demo_sample_fraction",
+            "replay/expert_demo_target_fraction",
+        ):
+            for value in ("invalid", None, torch.nan, -0.5, 1.1):
+                with subtests.test(kind=kind, key=key, value=value):
+                    with pytest.raises(ValueError, match=key):
+                        learner.update(replace(batch, metadata={key: value}))
+                    _assert_nested_state_equal(learner.state_dict(), before)
+        metrics, _ = learner.update(replace(batch, metadata={key: 0.125}))
+        assert metrics[key] == 0.125
+
+
+def _quantile_learner(*, rescale: bool, alpha: float) -> DiscreteValueLearner:
+    model = _value_model("qr")
+    # The means are [30, 50, -2], but the means of h(Z) prefer action 0.
+    quantiles = torch.tensor([[30.0, x, -2.0] for x in (0, 0, 100, 100)])
+    values = rescale_value(quantiles) if rescale else quantiles
+    with torch.no_grad():
+        model.head.advantage.weight.zero_()
+        model.head.advantage.bias.copy_(values.flatten())
+        model.head.value.weight.zero_()
+        model.head.value.bias.copy_(values.mean(dim=-1))
+    learner = DiscreteValueLearner(
+        model,
+        execution=_CPU,
+        exploration_epsilon=0,
+        value_rescaling=rescale,
+        evaluation_quantile_distortion="upper_cvar",
+        upper_cvar_alpha=alpha,
+    )
+    learner.setup({"seed": 17})
+    return learner
+
+
+def test_decoded_neutral_and_tail_quantile_action_values(subtests: pytest.Subtests) -> None:
+    for rescale in (False, True):
+        for alpha in (1.0, 0.75, 0.25, 1e-6, 1e-8):
+            with subtests.test(scaled=rescale, alpha=alpha):
+                learner = _quantile_learner(rescale=rescale, alpha=alpha)
+                policy = learner.policy()
+                assert policy.act(torch.zeros(4), PolicyMode.ONLINE) == 1
+                assert policy.last_q_max == pytest.approx(50.0)
+                assert policy.act(torch.zeros(4), PolicyMode.EVALUATION) == 1
+                assert policy.last_q_max == pytest.approx(min(100.0, 50 / alpha))
+
+                batch = replace(
+                    _batch(1),
+                    rewards=torch.tensor([-0.9]),
+                    bootstrap_discounts=torch.tensor([0.81]),
+                )
+                updater = ValueUpdater(learner)
+                step = updater._forward_step(updater._batch_step(batch))
+                target = inverse_rescale_value(step.targets) if rescale else step.targets
+                expected = torch.tensor([-0.9, -0.9, 80.1, 80.1])
+                torch.testing.assert_close(target.flatten(), expected, rtol=2e-6, atol=1e-6)
+
+
+def test_checkpoint_identifies_rescaled_quantile_values() -> None:
+    learner = _quantile_learner(rescale=True, alpha=1.0)
+    state = deepcopy(learner.state_dict())
+    assert state["runtime"]["value_rescaling"] is True
+    other = _quantile_learner(rescale=False, alpha=1.0)
+    before = deepcopy(other.state_dict())
+    for load in (other.load_state_dict, other.load_policy_state_dict):
+        with pytest.raises(ValueError, match="value_rescaling"):
+            load(state)
+        _assert_nested_state_equal(other.state_dict(), before)
+    learner.load_state_dict(state)
+    assert learner.policy().act(torch.zeros(4)) == 1
+    del state["runtime"]["value_rescaling"]
+    with pytest.warns(RuntimeWarning, match="value_rescaling"):
+        learner.load_state_dict(state)
+    assert learner.policy().act(torch.zeros(4)) == 1
+
+
+def test_interrupted_fqf_step_requires_restore_and_fresh_scaler() -> None:
+    learner = DiscreteValueLearner(_value_model("fqf"), execution=_CPU)
+    learner.setup({"seed": 17})
+    learner.scaler = torch.amp.GradScaler("cpu", enabled=True)
+    batch = _batch()
+    before = deepcopy(learner.state_dict())
+    learner.update(batch)
+    reference = deepcopy(learner.state_dict())
+    learner.load_state_dict(before)
+
+    def interrupt(*_args: Any) -> None:
+        raise ArithmeticError("interrupted after the main optimizer")
+
+    with (
+        learner.optimizer.register_step_post_hook(interrupt),
+        pytest.raises(ArithmeticError, match="main optimizer"),
+    ):
+        learner.update(batch)
+    assert learner.optimizer.state
+    assert learner.fraction_optimizer is not None
+    assert not learner.fraction_optimizer.state
+    for operation in (learner.state_dict, learner.policy, lambda: learner.update(batch)):
+        with pytest.raises(RuntimeError, match="restore"):
+            operation()
+
+    learner.load_state_dict(before)
+    learner.update(batch)
+    _assert_nested_state_equal(learner.state_dict(), reference)

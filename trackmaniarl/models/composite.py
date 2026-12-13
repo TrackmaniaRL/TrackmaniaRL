@@ -19,6 +19,7 @@ from trackmaniarl.models.contracts import (
     ValueRepresentation,
     ValueSupport,
 )
+from trackmaniarl.models.strategies._common import inverse_rescale_value
 
 
 def _tensor_leaves(value: Any) -> list[torch.Tensor]:
@@ -194,6 +195,10 @@ class CompositeValueModel(nn.Module):
         risk: RiskSpec,
     ) -> torch.Tensor:
         values = self.head.evaluate_all(features, support)
+        if risk.value_rescaling:
+            # E[h(Z)] and E[Z] can prefer different actions. Decode each
+            # quantile before integrating it with neutral or tail weights.
+            values = inverse_rescale_value(values.float())
         return cast(torch.Tensor, self.strategy.expectation(values, support, risk))
 
     def distribution_for_actions(

@@ -247,3 +247,40 @@ def _check_actor_gradients(name: str, prepared: SACBatch) -> None:
     assert not parameters[0].requires_grad
     assert all(p.requires_grad for p in parameters[1:])
     assert any(p.grad is not None and p.grad.norm() > 0 for p in model.actor.parameters())
+
+
+def test_late_amp_failure_requires_complete_restore(subtests: pytest.Subtests) -> None:
+    for name in _SOFT_LEARNERS:
+        phases = ("actor",) if name == "redq" else ("actor", "alpha")
+        for phase in phases:
+            with subtests.test(learner=name, phase=phase):
+                _check_failed_phase(name, phase)
+
+
+def _check_failed_phase(name: str, phase: str) -> None:
+    learner = _learner(name)
+    learner.setup({"seed": 17})
+    learner.scaler = torch.amp.GradScaler("cpu", enabled=True)
+    kind = BatchKind.DISCRETE if name == "sd-sac" else BatchKind.CONTINUOUS
+    batch = _batch(kind)
+    before = deepcopy(learner.state_dict())
+    optimizer = getattr(learner, f"{phase}_optimizer")
+    parameter = optimizer.param_groups[0]["params"][0]
+    with (
+        parameter.register_hook(lambda grad: torch.full_like(grad, torch.inf)),
+        pytest.raises(FloatingPointError, match="AMP gradient overflow"),
+    ):
+        learner.update(batch)
+
+    assert learner.critic_optimizer.state
+    assert not optimizer.state
+    torch.testing.assert_close(learner.target_model.state_dict(), before["target_model"])
+    for operation in (learner.state_dict, learner.policy, lambda: learner.update(batch)):
+        with pytest.raises(RuntimeError, match="restore"):
+            operation()
+
+    learner.load_state_dict(before)
+    assert not learner.critic_optimizer.state
+    learner.update(batch)
+    assert optimizer.state[parameter]["step"].item() == 1
+    assert learner.state_dict()["critic_optimizer"]["state"]

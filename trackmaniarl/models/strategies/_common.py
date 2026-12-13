@@ -9,6 +9,21 @@ import torch
 
 from trackmaniarl.models.contracts import RiskDistortion, RiskSpec, ValueSupport
 
+_VALUE_RESCALING_EPSILON = 1e-3
+
+
+def rescale_value(value: torch.Tensor) -> torch.Tensor:
+    # Rationalize both roots so tiny TD signals retain their sign in float32.
+    return value / ((1.0 + value.abs()).sqrt() + 1.0) + _VALUE_RESCALING_EPSILON * value
+
+
+def inverse_rescale_value(value: torch.Tensor) -> torch.Tensor:
+    epsilon = _VALUE_RESCALING_EPSILON
+    base = 1.0 + 2.0 * epsilon
+    root = (base**2 + 4.0 * epsilon * value.abs()).sqrt()
+    signed = 2.0 * value / (base + root)
+    return signed * (signed.abs() + 2.0)
+
 
 class SupportSampling(StrEnum):
     MIDPOINTS = "midpoints"
@@ -52,11 +67,10 @@ def weighted_expectation(
     if risk.distortion is RiskDistortion.UPPER_CVAR:
         if support.boundaries is None:
             raise ValueError("upper CVaR requires quantile interval boundaries")
-        lower = 1.0 - risk.alpha
-        left = support.boundaries[..., :-1]
-        right = support.boundaries[..., 1:]
-        weights = (right - torch.maximum(left, torch.full_like(left, lower))).clamp_min(0.0)
-        weights = weights / risk.alpha
+        # Clip distances from the right endpoint. Forming 1 - alpha first
+        # can round to one in float32 and erase the entire upper tail.
+        tail = (1.0 - support.boundaries).clamp(min=0.0, max=risk.alpha)
+        weights = (tail[..., :-1] - tail[..., 1:]).clamp_min(0.0) / risk.alpha
     while weights.ndim < values.ndim:
         weights = weights.unsqueeze(-1)
     return (values * weights).sum(dim=-2)

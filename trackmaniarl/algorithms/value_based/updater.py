@@ -71,8 +71,13 @@ class ValueUpdater:
         self.learner = learner
 
     def update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
+        with self.learner._optimization_cycle():
+            return self._update(batch)
+
+    def _update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
         started = perf_counter()
         prepared = self._batch_step(batch)
+        replay_metrics = self._replay_metrics(prepared.batch)
         forward, losses = self._forward_losses(prepared)
         priorities = value_updates.priorities(self.learner, losses.priority)
         priority_update = PriorityUpdate(prepared.view.priority_transition_ids(), priorities)
@@ -82,7 +87,7 @@ class ValueUpdater:
         synced = sync_target(self.learner)
         metric_step = _MetricStep(forward, losses, gradients, (synced, perf_counter() - started))
         metrics = self._metrics(metric_step)
-        metrics.update(self._replay_metrics(prepared.batch))
+        metrics.update(replay_metrics)
         metrics.update(diagnostics)
         self._optional_metrics(metrics, losses, gradients)
         return metrics, priority_update
@@ -236,7 +241,18 @@ class ValueUpdater:
             "replay/expert_demo_sample_fraction",
             "replay/expert_demo_target_fraction",
         )
-        return {key: float(batch.metadata[key]) for key in keys if key in batch.metadata}
+        metrics = {}
+        for key in keys:
+            if key not in batch.metadata:
+                continue
+            try:
+                value = float(batch.metadata[key])
+            except (TypeError, ValueError, OverflowError) as error:
+                raise ValueError(f"{key} must be a fraction in [0, 1]") from error
+            if not 0 <= value <= 1:
+                raise ValueError(f"{key} must be a fraction in [0, 1]")
+            metrics[key] = value
+        return metrics
 
     @staticmethod
     def _priority_inputs(forward: _ForwardStep) -> value_updates.PriorityInputs:

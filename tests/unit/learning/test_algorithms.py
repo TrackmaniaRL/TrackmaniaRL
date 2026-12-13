@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 import torch
 
+from tests.unit._composite_value_fixtures import _assert_nested_state_equal
 from tests.unit.learning._algorithm_fixtures import (
     BatchKind,
     ContinuousModel,
@@ -36,6 +37,7 @@ from trackmaniarl.algorithms.truncated_quantile_critic import (
     quantile_huber_loss,
 )
 from trackmaniarl.core.data import TrainingBatch
+from trackmaniarl.models.actors import GaussianActorConfig, PpoGaussianActor
 
 
 def _assert_dense_continuous_updates() -> None:
@@ -209,18 +211,20 @@ def test_tqc_updates_across_target_quantile_shapes() -> None:
         _assert_tqc_update(case)
 
 
+_CPU = {"device": "cpu"}
 _ACTOR_CRITIC_LEARNERS = (
-    SoftActorCritic(ContinuousModel()),
-    RandomizedEnsembleSAC(RedqModel()),
-    TruncatedQuantileCritic(ContinuousModel(quantiles=5)),
-    StableDiscreteSoftActorCritic(DiscreteSacModel()),
+    SoftActorCritic(ContinuousModel(), execution=_CPU),
+    RandomizedEnsembleSAC(RedqModel(), execution=_CPU),
+    TruncatedQuantileCritic(ContinuousModel(quantiles=5), execution=_CPU),
+    StableDiscreteSoftActorCritic(DiscreteSacModel(), execution=_CPU),
 )
 
 
 def _assert_resumable_policy_state(learner: Any) -> None:
     learner.setup({"seed": 0})
+    parameters = dict(learner.model.actor.named_parameters())
     policy_state = {
-        name: value.detach().clone() + (1.0 if value.is_floating_point() else 0)
+        name: value.detach().clone() + (1.0 if name in parameters else 0)
         for name, value in learner.policy().export_state().items()
     }
     state = learner.state_dict_for_policy(policy_state)
@@ -275,3 +279,81 @@ def test_ppo_sequence_updates_anneal_and_persist_runtime_state(
     assert annealed["state/learning_rate"] == pytest.approx(1.5e-4)
     assert learner.state_dict()["observation_normalizer"]["moments"]
     assert "scaler" in learner.state_dict()
+
+
+def test_sac_temperature_adam_step_and_polyak_direction() -> None:
+    torch.set_rng_state(torch.Generator().manual_seed(17).get_state())
+    model = ContinuousModel()
+    tau = 0.125
+    learner = SoftActorCritic(model, target_tau=tau, execution=_CPU)
+    learner.setup({"seed": 17})
+    assert learner.log_alpha is not None
+    assert learner.alpha_optimizer is not None
+    with torch.no_grad():
+        for parameter in learner.target_model.parameters():
+            parameter.add_(0.1)
+    original = deepcopy(dict(learner.target_model.named_parameters()))
+    initial = learner.log_alpha.detach().clone()
+    densities: list[torch.Tensor] = []
+
+    def observe(_module: Any, _inputs: Any, outputs: Any) -> None:
+        densities.append(outputs[1].detach())
+
+    with model.actor.register_forward_hook(observe):
+        learner.update(_batch(BatchKind.CONTINUOUS))
+
+    # The last draw supplies the policy density. The target entropy is -dim(A).
+    gradient = 2.0 - densities[-1].mean()
+    assert gradient.abs() > 1e-4
+    expected = initial - 3e-4 * gradient / (gradient.abs() + 1e-8)
+    torch.testing.assert_close(learner.log_alpha.grad, gradient)
+    torch.testing.assert_close(learner.log_alpha, expected, rtol=0, atol=2e-7)
+    assert learner.alpha_optimizer.state[learner.log_alpha]["step"].item() == 1
+
+    online = dict(model.named_parameters())
+    for name, actual in learner.target_model.named_parameters():
+        expected = (1 - tau) * original[name] + tau * online[name].detach()
+        torch.testing.assert_close(actual, expected, rtol=0, atol=2e-7)
+
+
+def test_gaussian_actor_load_rejects_foreign_action_bounds(subtests: pytest.Subtests) -> None:
+    ppo = ContinuousPpoModel()
+    ppo.actor = PpoGaussianActor(ppo.actor.encoder, GaussianActorConfig(16, 2))
+    for learner in (
+        SoftActorCritic(ContinuousModel(), execution=_CPU),
+        TruncatedQuantileCritic(ContinuousModel(quantiles=5), execution=_CPU),
+        RandomizedEnsembleSAC(RedqModel(), execution=_CPU),
+        ProximalPolicyOptimization(ppo, execution=_CPU),
+    ):
+        with subtests.test(learner=type(learner).__name__):
+            _assert_action_bounds_preserved(learner)
+
+
+def _assert_action_bounds_preserved(learner: Any) -> None:
+    learner.setup({"seed": 17})
+    before = deepcopy(learner.state_dict())
+    policy = learner.policy()
+    exported = deepcopy(policy.export_state())
+    for name in ("action_scale", "action_bias"):
+        for key in ("model", "target_model"):
+            if key not in before:
+                continue
+            altered = deepcopy(before)
+            altered["model"]["actor.mean.bias"].fill_(5.0)
+            altered[key][f"actor.{name}"].add_(1.0)
+            with pytest.raises(ValueError, match="action bounds"):
+                learner.load_state_dict(altered)
+            _assert_nested_state_equal(learner.state_dict(), before)
+
+        invalid = deepcopy(exported)
+        field = f"actor.{name}" if f"actor.{name}" in invalid else name
+        invalid[field].add_(1.0)
+        with pytest.raises(ValueError, match="action bounds"):
+            policy.load_state(invalid)
+        _assert_nested_state_equal(policy.export_state(), exported)
+        if hasattr(learner, "state_dict_for_policy"):
+            with pytest.raises(ValueError, match="action bounds"):
+                learner.state_dict_for_policy(invalid)
+
+    learner.load_state_dict(before)
+    _assert_nested_state_equal(learner.state_dict(), before)

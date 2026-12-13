@@ -9,6 +9,14 @@ import torch
 from torch import nn
 
 
+def is_positive_float32(value: float) -> bool:
+    return (
+        type(value) in (float, int)
+        and 0 < value <= torch.finfo(torch.float32).max
+        and bool(torch.tensor(value, dtype=torch.float32) > 0)
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class GradientClipStats:
     norm: float

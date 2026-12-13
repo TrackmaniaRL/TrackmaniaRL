@@ -16,6 +16,7 @@ from trackmaniarl.algorithms._torch import (
     evaluated_actor_state,
     finite_bootstrap_target,
     polyak_update,
+    validate_action_bounds,
     weighted_mean,
 )
 from trackmaniarl.algorithms.sac_config import TQCConfig, TQCOptions
@@ -136,7 +137,7 @@ class TruncatedQuantileCritic(TorchLearnerBase):
         self.critic_optimizer = torch.optim.Adam(self.critics.parameters(), lr=self.learning_rate)
 
     def update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
-        with self.autocast():
+        with self._optimization_cycle(), self.autocast():
             return self._update(batch)
 
     def _update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
@@ -265,10 +266,12 @@ class TruncatedQuantileCritic(TorchLearnerBase):
         return metrics, priority
 
     def policy(self) -> TorchPolicy:
+        self._require_complete_cycle()
         assert self.model is not None
         return TorchPolicy(self.model.actor, self.device)
 
     def state_dict(self) -> Mapping[str, Any]:
+        self._require_complete_cycle()
         assert self.model is not None
         return {
             "model": self.model.state_dict(),
@@ -291,6 +294,8 @@ class TruncatedQuantileCritic(TorchLearnerBase):
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         assert self.model is not None
+        validate_action_bounds(self.model.actor, state["model"])
+        validate_action_bounds(self.model.actor, state["target_model"])
         self.model.load_state_dict(state["model"])
         self.target_model.load_state_dict(state["target_model"])
         self.actor_optimizer.load_state_dict(deepcopy(state["actor_optimizer"]))
@@ -299,3 +304,4 @@ class TruncatedQuantileCritic(TorchLearnerBase):
         restore_entropy_state(entropy, state)
         self._restore_scaler(state["scaler"])
         self._restore_rng(state["rng"])
+        self._incomplete_cycle = False

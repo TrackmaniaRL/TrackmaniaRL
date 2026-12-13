@@ -222,6 +222,10 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
         )
 
     def update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
+        with self._optimization_cycle():
+            return self._update(batch)
+
+    def _update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
         assert self.model is not None
         if batch.metadata.get("n_step", 1) != 1:
             raise ValueError("SD-SAC requires n_step=1; generic n-step omits intermediate entropy")
@@ -574,10 +578,12 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
         )
 
     def policy(self) -> _DiscretePolicy:
+        self._require_complete_cycle()
         assert self.model is not None
         return _DiscretePolicy(self.model.actor, self.device)
 
     def state_dict(self) -> Mapping[str, Any]:
+        self._require_complete_cycle()
         assert self.model is not None
         return {
             "model": self.model.state_dict(),
@@ -617,6 +623,7 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
         )
         self._restore_scaler(state["scaler"])
         self._restore_rng(state["rng"])
+        self._incomplete_cycle = False
 
     def _checkpoint_options(self) -> Mapping[str, Any]:
         options: dict[str, Any] = {

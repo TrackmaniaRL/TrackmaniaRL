@@ -34,10 +34,14 @@ class RiskDistortion(StrEnum):
 class RiskSpec:
     distortion: RiskDistortion = RiskDistortion.NEUTRAL
     alpha: float = 1.0
+    value_rescaling: bool = False
 
     def __post_init__(self) -> None:
-        if not 0.0 < self.alpha <= 1.0:
-            raise ValueError("risk alpha must be in (0, 1]")
+        if (
+            type(self.alpha) not in (float, int)
+            or not torch.finfo(torch.float32).tiny <= self.alpha <= 1.0
+        ):
+            raise ValueError("risk alpha must be a positive normal float32 at most one")
 
 
 @dataclass(frozen=True, slots=True)

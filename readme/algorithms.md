@@ -94,7 +94,14 @@ same RunSpec fingerprint and action/feature contracts.
 - Continuous action bounds belong to the actor. The first-party TQC and PPO
   telemetry factories use `[accelerator, brake, steer]` bounds
   `[0, 0, -1]` to `[1, 1, 1]`. The SAC and REDQ learners do not clamp an
-  incorrectly configured custom actor.
+  incorrectly configured custom actor. Checkpoint and policy loads compare
+  the action scale and bias of built-in Gaussian actors with the configured
+  bounds before replacing weights.
+- An actor or temperature update can fail after a critic has stepped. A
+  fraction update in FQF can also fail after the main step. If an update
+  fails after an optimizer starts, restore a complete checkpoint before
+  updating, exporting learner state or constructing a new policy. The same
+  restriction applies to PPO after an interrupted minibatch cycle.
 - A complete local or distributed resume restores replay and sampler state for
   off-policy runs. `--model-initialization-checkpoint` is a warm start, not a
   resume and is implemented by the unified value learner.
@@ -105,7 +112,22 @@ All five configurations in this section use quantile/scalar regression on the
 chosen action, n-step bootstrap discounts, online-network action selection,
 target-network evaluation, importance weights and PER priority feedback.
 `target_tau > 0` performs a Polyak update every learner update. `target_tau: 0`
-uses a hard copy every `target_update_interval` updates.
+uses a hard copy every `target_update_interval` updates. Both update intervals
+and `burn_in` must be integers. Rates, gradient limits and positive `target_tau`
+must stay positive and finite in float32.
+
+With `value_rescaling: true`, targets and regression stay in the transformed
+space. For policy decisions and Double DQN selection, each prediction is
+decoded before computing the expectation. This preserves the ordering by
+expected return when distributions have different spreads. Upper-CVaR uses
+the same decoded returns and accepts a positive normal float32
+`upper_cvar_alpha` up to one. Replay priorities retain the regression scale.
+
+New learner checkpoints record `value_rescaling` and reject a different
+setting. Older checkpoints remain readable. Check the original configuration
+when loading one directly. Earlier builds averaged transformed quantiles, so
+resuming a rescaled distributional run can change greedy actions. Record the
+change of code revision when comparing those experiments.
 
 Common metrics are `loss/value`, `loss/total`, `loss/objectives`,
 `gradients/norm`, `debug/trained_positions`,

@@ -336,10 +336,10 @@ def _fraction_gradient_norm(learner: DiscreteValueLearner) -> torch.Tensor:
 
 def _step_optimizers(learner: DiscreteValueLearner) -> None:
     assert learner.scaler is not None
-    learner.scaler.step(learner.optimizer)
+    learner._step_optimizer(learner.optimizer)
     project_hyperspherical_weights(learner.model)
     if learner.fraction_optimizer is not None:
-        learner.scaler.step(learner.fraction_optimizer)
+        learner._step_optimizer(learner.fraction_optimizer)
     learner.scaler.update()
 
 

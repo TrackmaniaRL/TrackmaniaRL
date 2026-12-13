@@ -30,7 +30,10 @@ def state_dict(learner: DiscreteValueLearner) -> Mapping[str, Any]:
         "optimizers": _optimizer_state(learner),
         "objectives": objective_state(learner),
         "training": _training_state(learner),
-        "runtime": learner.model.execution_manifest(),
+        "runtime": {
+            **learner.model.execution_manifest(),
+            "value_rescaling": learner.value_rescaling,
+        },
     }
 
 
@@ -87,8 +90,25 @@ def _clear_optimizer_state(value: object) -> Mapping[str, Any] | None:
     return result
 
 
+def _validate_rescaling(learner: DiscreteValueLearner, state: Mapping[str, Any]) -> None:
+    runtime = state.get("runtime", {})
+    if not isinstance(runtime, Mapping):
+        raise ValueError("invalid checkpoint runtime metadata")
+    if "value_rescaling" in runtime:
+        if runtime["value_rescaling"] is not learner.value_rescaling:
+            raise ValueError("checkpoint value_rescaling does not match the learner")
+    elif learner.value_rescaling:
+        warnings.warn(
+            "Legacy checkpoint has no value_rescaling metadata. Verify the original configuration. "
+            "Action selection now decodes each quantile before averaging.",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+
+
 def load_state_dict(learner: DiscreteValueLearner, state: Mapping[str, Any]) -> None:
     validate_checkpoint_v2(state)
+    _validate_rescaling(learner, state)
     assert isinstance(learner.model, CompositeValueModel)
     if state["architecture_fingerprint"] != learner.model.architecture_fingerprint():
         raise ValueError("checkpoint architecture fingerprint does not match the model")
@@ -129,6 +149,7 @@ def _restore_training(learner: DiscreteValueLearner, training: Mapping[str, Any]
 
 def load_policy_state_dict(learner: DiscreteValueLearner, state: Mapping[str, Any]) -> None:
     validate_policy_checkpoint_v2(state)
+    _validate_rescaling(learner, state)
     assert isinstance(learner.model, CompositeValueModel)
     _validate_policy_architecture(learner.model, state["architecture_fingerprint"])
     load_modules(learner.model, cast(Mapping[str, Any], state["online"]))

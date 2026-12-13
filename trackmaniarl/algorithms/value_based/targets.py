@@ -7,8 +7,9 @@ from dataclasses import dataclass
 import torch
 
 from trackmaniarl.algorithms._torch import masked_bootstrap_target
+from trackmaniarl.models.strategies._common import inverse_rescale_value, rescale_value
 
-_VALUE_RESCALING_EPSILON = 1e-3
+__all__ = ["BootstrapInputs", "bootstrap_target", "inverse_rescale_value", "rescale_value"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,19 +18,6 @@ class BootstrapInputs:
     discounts: torch.Tensor
     target_values: torch.Tensor
     rescale: bool
-
-
-def rescale_value(value: torch.Tensor) -> torch.Tensor:
-    # Rationalize both roots so tiny TD signals retain their sign in float32.
-    return value / ((1.0 + value.abs()).sqrt() + 1.0) + _VALUE_RESCALING_EPSILON * value
-
-
-def inverse_rescale_value(value: torch.Tensor) -> torch.Tensor:
-    epsilon = _VALUE_RESCALING_EPSILON
-    base = 1.0 + 2.0 * epsilon
-    root = (base**2 + 4.0 * epsilon * value.abs()).sqrt()
-    signed = 2.0 * value / (base + root)
-    return signed * (signed.abs() + 2.0)
 
 
 def bootstrap_target(inputs: BootstrapInputs) -> torch.Tensor:
