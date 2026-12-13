@@ -439,7 +439,7 @@ def test_training_identity_is_independent_of_evaluation_seed(tmp_path: Path) -> 
     assert aggregate_registry(path)["groups"][0]["independent_training_seeds"] is None
 
 
-def test_plan_binds_all_variants_assets_and_budgets(tmp_path: Path) -> None:
+def _planned_registry(tmp_path: Path) -> Path:
     path = _confirmatory_registry(tmp_path)
     registry = json.loads(path.read_text())
     plan = tmp_path / "planned/plan.json"
@@ -447,7 +447,14 @@ def test_plan_binds_all_variants_assets_and_budgets(tmp_path: Path) -> None:
     row = registry["runs"][0]
     row.update(condition="test", scenario="per-map", planned_run_id=row["run_id"])
     registry["checkpoint_rule"] = "final"
-    assert aggregate_registry(_json(path, registry))["plan_matched"]
+    return _json(path, registry)
+
+
+def test_plan_binds_all_variants_assets_and_budgets(tmp_path: Path) -> None:
+    path = _planned_registry(tmp_path)
+    registry = json.loads(path.read_text())
+    row = registry["runs"][0]
+    assert aggregate_registry(path)["plan_matched"]
     evaluation = json.loads((tmp_path / "evaluation.json").read_text())
     training = evaluation["training"]
     digest = training["run_fingerprint"]
@@ -499,3 +506,42 @@ def test_different_checkpoints_of_one_training_run_cannot_form_a_seed_interval(
     group = aggregate_registry(_json(path, registry))["groups"][0]
     assert group["independent_training_seeds"] is None
     assert group["normalized_cost_seed_bootstrap95"] is None
+
+
+def test_evaluated_checkpoint_digest_must_match_even_after_rehashing(tmp_path: Path) -> None:
+    path = _planned_registry(tmp_path)
+    payload = json.loads((tmp_path / "evaluation.json").read_text())
+    payload["checkpoint_sha256"] = "0" * 64
+    _update_evaluation(path, payload)
+    with pytest.raises(ValueError, match="evaluated checkpoint checksum"):
+        aggregate_registry(path)
+
+
+@pytest.mark.parametrize("change", ["mask", "interval", "repeat", "seed"])
+def test_plan_binds_evaluation_protocol_independently_of_seed(tmp_path: Path, change: str) -> None:
+    path = _planned_registry(tmp_path)
+    registry = json.loads(path.read_text())
+    manifest_path = tmp_path / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    config = manifest["config"]
+    components = config["components"]
+    environment = components["environment"]["kwargs"]["config"]
+    if change == "mask":
+        components["learner"]["kwargs"]["policy_action_ids"] = [0]
+    elif change == "interval":
+        environment["decision_interval_ms"] = 60.0
+    elif change == "repeat":
+        environment["action_repeat_frames"] = 4
+    else:
+        config["seed"] = components["learner"]["kwargs"]["seed"] = 57
+    digest = sha256(_json(manifest_path, manifest))
+    registry["runs"][0]["config"]["sha256"] = digest
+    _json(path, registry)
+    evaluation = json.loads((tmp_path / "evaluation.json").read_text())
+    evaluation["benchmark_manifest_sha256"] = digest
+    _update_evaluation(path, evaluation)
+    if change == "seed":
+        assert aggregate_registry(path)["plan_matched"]
+    else:
+        with pytest.raises(ValueError, match="evaluation protocol"):
+            aggregate_registry(path)

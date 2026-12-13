@@ -164,7 +164,13 @@ def _evaluation_batch(
         float(item["finish_time_s"]) for item in summaries if bool(item["finished"])
     )
     failure_progress = [
-        float(item.get("progress_pct", 0.0)) for item in summaries if not bool(item["finished"])
+        float(progress)
+        for item in summaries
+        if not item["finished"]
+        and trial_status(item) == "completed"
+        and isinstance(progress := item.get("progress_pct"), (int, float))
+        and not isinstance(progress, bool)
+        and 0 <= progress <= 100
     ]
     return _EvaluationBatch(
         summaries,
@@ -267,12 +273,13 @@ def _progress_stats(batch: _EvaluationBatch) -> dict[str, float | None]:
     }
 
 
-def _failure_stats(batch: _EvaluationBatch) -> dict[str, float]:
+def _failure_stats(batch: _EvaluationBatch) -> dict[str, float | None]:
     progress = batch.failure_progress
     return {
-        "failure_progress_mean_pct": fmean(progress) if progress else 100.0,
-        "failure_progress_median_pct": median(progress) if progress else 100.0,
-        "failure_progress_best_pct": max(progress) if progress else 100.0,
+        "failure_progress_trials": float(len(progress)),
+        "failure_progress_mean_pct": fmean(progress) if progress else None,
+        "failure_progress_median_pct": median(progress) if progress else None,
+        "failure_progress_best_pct": max(progress) if progress else None,
     }
 
 

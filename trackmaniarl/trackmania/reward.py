@@ -89,6 +89,7 @@ class TrajectoryReward:
         self._progress_history: deque[tuple[int, float]] = deque()
         self._previous_potential: float | None = None
         self._previous_race_time_s: float | None = None
+        self._last_valid_race_time_s: float | None = None
         self._previous_steering = 0.0
         self._last_penalized_collision_s: float | None = None
         self._previous_time_debt_s: float | None = None
@@ -125,6 +126,7 @@ class TrajectoryReward:
         self._progress_history.clear()
         self._previous_potential = None
         self._previous_race_time_s = self._race_time_s(race_time_ms)
+        self._last_valid_race_time_s = self._previous_race_time_s
         self._previous_steering = 0.0
         self._last_penalized_collision_s = None
         self._nearest_distance_m = 0.0

@@ -145,7 +145,19 @@ class BenchmarkTrial(BaseModel):
         return self
 
 
-def _verify_manifest(run: BenchmarkRun, paths: dict[str, Path], payload: dict[str, Any]) -> None:
+def evaluation_protocol_fingerprint(spec: RunSpec) -> str:
+    """Hash the planned policy, preprocessing, environment and measurement settings."""
+    config = spec.model_dump(mode="json", include={"components", "evaluation", "training"})
+    components = config["components"]
+    for key in ("logger", "additional_loggers", "sampler", "replay_store"):
+        components.pop(key)
+    # Evaluation RNG is independent of the checkpoint's training identity.
+    components["learner"]["kwargs"].pop("seed", None)
+    canonical = json.dumps(config, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def _verify_manifest(run: BenchmarkRun, paths: dict[str, Path], payload: dict[str, Any]) -> str:
     """Bind the registry to the benchmark's persisted configuration and reward asset."""
     from trackmaniarl.trackmania.reward_points import load_reward_asset
 
@@ -184,6 +196,7 @@ def _verify_manifest(run: BenchmarkRun, paths: dict[str, Path], payload: dict[st
         and assets[0].get("plugin_protocol_version") == payload["plugin_protocol_version"]
     ):
         raise ValueError("benchmark evaluation asset or plugin protocol differs")
+    return evaluation_protocol_fingerprint(spec)
 
 
 def _check_training(
@@ -218,8 +231,11 @@ def _check_training(
     return missing
 
 
-def _check_provenance(run: BenchmarkRun, root: Path, payload: dict[str, Any]) -> list[str]:
+def _check_provenance(
+    run: BenchmarkRun, root: Path, payload: dict[str, Any]
+) -> tuple[list[str], str | None]:
     missing: list[str] = []
+    protocol = None
     paths: dict[str, Path] = {}
     for name in ("config", "checkpoint", "source_snapshot", "map_asset", "attempts"):
         artifact = getattr(run, name)
@@ -254,8 +270,8 @@ def _check_provenance(run: BenchmarkRun, root: Path, payload: dict[str, Any]) ->
         if config is document:
             missing.append("benchmark_manifest")
         elif "map_asset" in paths:
-            _verify_manifest(run, paths, payload)
-    return missing
+            protocol = _verify_manifest(run, paths, payload)
+    return missing, protocol
 
 
 def load_benchmark_trials(  # noqa: PLR0913 - independent optional checks on a public API
@@ -264,6 +280,7 @@ def load_benchmark_trials(  # noqa: PLR0913 - independent optional checks on a p
     *,
     final_budget: int | None = None,
     planned_fingerprint: str | None = None,
+    planned_protocol: str | None = None,
 ) -> tuple[list[BenchmarkTrial], list[str]]:
     """Return all trials and the names of missing provenance records.
 
@@ -277,7 +294,10 @@ def load_benchmark_trials(  # noqa: PLR0913 - independent optional checks on a p
     missing.extend(
         _check_training(run, payload.get("training"), (final_budget, planned_fingerprint))
     )
-    missing.extend(_check_provenance(run, root, payload))
+    gaps, protocol = _check_provenance(run, root, payload)
+    if planned_protocol is not None and protocol != planned_protocol:
+        raise ValueError("evaluation protocol differs from the planned condition")
+    missing.extend(gaps)
     trials = [BenchmarkTrial.model_validate(row) for row in payload["trials"]]
     if len({(t.map_id, t.map_uid) for t in trials}) > 1:
         raise ValueError("mixed-map evaluation artifacts are unsupported; use a single-map suite")

@@ -225,13 +225,17 @@ def path_tangent(reward: TrajectoryReward) -> np.ndarray:
 
 def time_reward(reward: TrajectoryReward, race_time_ms: float | None) -> tuple[float, float]:
     race_time_s = reward._race_time_s(race_time_ms)
-    if race_time_s is None or reward._previous_race_time_s is None:
-        reward._previous_race_time_s = race_time_s
-        return 0.0, 0.0
-    elapsed_s = race_time_s - reward._previous_race_time_s
-    if elapsed_s < 0.0:
-        raise ValueError("race time must be monotonic within an episode")
+    previous = reward._previous_race_time_s
+    if race_time_s is not None:
+        last = reward._last_valid_race_time_s
+        if last is not None and race_time_s < last:
+            raise ValueError("race time must be monotonic within an episode")
+        reward._last_valid_race_time_s = race_time_s
+    # A missing sample breaks time integration, never the monotonicity check.
     reward._previous_race_time_s = race_time_s
+    if race_time_s is None or previous is None:
+        return 0.0, 0.0
+    elapsed_s = race_time_s - previous
     bounded_elapsed_s = min(elapsed_s, reward.max_time_delta_s)
     return -reward.time_penalty_per_second * bounded_elapsed_s, bounded_elapsed_s
 

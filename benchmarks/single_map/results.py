@@ -188,6 +188,7 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
     _check_map_identities(registry.runs)
     final_budgets: dict[str, int] = {}
     fingerprints: dict[str, str] = {}
+    protocols: dict[str, str] = {}
     if registry.plan is not None:
         plan = json.loads(registry.plan.verify(path.parent).read_text("utf-8"))
         expected = {item["run_id"]: item for item in plan["runs"]}
@@ -206,6 +207,10 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
             if not isinstance(identity, str) or not identity:
                 raise ValueError("plan lacks a training fingerprint, regenerate the training plan")
             fingerprints[run.run_id] = identity
+            protocol = entry.get("evaluation_protocol_sha256")
+            if not isinstance(protocol, str) or not protocol:
+                raise ValueError("plan lacks an evaluation protocol, regenerate the training plan")
+            protocols[run.run_id] = protocol
             if registry.checkpoint_rule == "final":
                 budget = entry.get("training_transitions")
                 if type(budget) is not int or budget <= 0:
@@ -256,6 +261,7 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
             path.parent,
             final_budget=final_budgets.get(run.run_id),
             planned_fingerprint=fingerprints.get(run.run_id),
+            planned_protocol=protocols.get(run.run_id),
         )
         missing = [*run.provenance_gaps, *missing]
         if strict and missing:

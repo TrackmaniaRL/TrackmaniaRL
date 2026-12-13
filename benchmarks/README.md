@@ -69,7 +69,13 @@ splits, seeds, assets and evaluation budgets. The `final` rule also requires
 the latest policy, at least the planned transition count and an explicit
 `training_completed` marker after draining learner credit. A checkpoint
 saved on starvation, interruption or before a complete drain cannot qualify.
-The training fingerprint must match the generated plan. Reusing the same
+The training fingerprint must match the generated plan. The recorded
+benchmark manifest must also match the plan's `evaluation_protocol_sha256`.
+This covers the learner (including action masks), model, preprocessing,
+environment, decision cadence, evaluator, checkpoint codec, training
+settings and suite. Evaluation seeds, run IDs and logging destinations can
+change independently. Plans without this digest cannot be validated.
+Generate the plan before collecting evidence for a new study. Reusing the same
 training identity or checkpoint digest across planned conditions fails.
 A completed actor batch may cross this threshold. Version zero counts as
 untrained even when saved by a later trainer. Verify the selection history

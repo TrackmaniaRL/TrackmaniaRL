@@ -239,6 +239,7 @@ _EVALUATION_METRICS = {
     "failure_progress_best_pct",
     "failure_progress_mean_pct",
     "failure_progress_median_pct",
+    "failure_progress_trials",
     "finish_rate",
     "finish_time_best_s",
     "finish_time_mean_s",

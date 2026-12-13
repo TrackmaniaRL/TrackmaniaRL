@@ -15,6 +15,7 @@ from benchmarks.single_map.manifest import (
 )
 from trackmaniarl.core.fingerprint import run_fingerprint
 from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.evaluation.artifacts import evaluation_protocol_fingerprint
 from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
 
 _FACTORIES = {
@@ -187,6 +188,7 @@ def plan_runs(manifest_path: Path, protocol_path: Path, output: Path) -> dict[st
                         "training_seed": seed,
                         "config": str(config_path),
                         "training_fingerprint": run_fingerprint(planned, config_path.parent),
+                        "evaluation_protocol_sha256": evaluation_protocol_fingerprint(planned),
                         "command": [
                             "trackmaniarl",
                             "train",

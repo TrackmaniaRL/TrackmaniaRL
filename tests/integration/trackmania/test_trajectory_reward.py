@@ -151,3 +151,16 @@ def test_slowest_finish_is_better_than_a_near_complete_failure() -> None:
     assert slowest_finish == pytest.approx(86.25)
     assert near_complete_failure < 40.0
     assert slowest_finish > near_complete_failure
+
+
+def test_missing_clock_breaks_integration_but_preserves_monotonicity() -> None:
+    reward = TrajectoryReward(_trajectory(101), RewardConfig(time_penalty_per_second=1.0))
+    reward.reset(_ORIGIN, race_time_ms=100.0)
+    gap = TransitionInput(_ORIGIN, False, _ORIGIN, None, False, None)
+    assert reward.step(gap).time_reward == 0
+    with pytest.raises(ValueError, match="monotonic"):
+        reward.step(_stationary_transition(_ORIGIN, 20.0))
+    assert reward.step(_stationary_transition(_ORIGIN, 150.0)).time_reward == 0
+    assert reward.step(_stationary_transition(_ORIGIN, 200.0)).time_reward == pytest.approx(-0.05)
+    reward.reset(_ORIGIN, race_time_ms=0.0)
+    assert reward.step(_stationary_transition(_ORIGIN, 20.0)).time_reward == pytest.approx(-0.02)

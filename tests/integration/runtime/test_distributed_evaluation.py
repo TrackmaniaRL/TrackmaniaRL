@@ -227,3 +227,26 @@ def _evaluation_stop_coordinator() -> Coordinator:
     coordinator._consecutive_evaluation_passes = 0
     coordinator._evaluation_stop_reason = None
     return coordinator
+
+
+def test_failure_progress_excludes_technical_slots_and_missing_measurements() -> None:
+    from trackmaniarl.distributed.coordinator_evaluation import _evaluation_batch_stats
+    from trackmaniarl.observability.wandb_metrics import _evaluation_metrics
+
+    dnf = {**_failed_evaluation(), "termination": "off_track", "progress_pct": 80.0}
+    missing = dnf.copy()
+    del missing["progress_pct"]
+    rows = [
+        {**dnf, "termination": "telemetry_error", "progress_pct": 20.0},
+        *[{**dnf, "termination": "not_started", "progress_pct": 0.0}] * 28,
+    ]
+    summary = _evaluation_batch_stats([dnf, *rows], ())
+    assert summary["failure_progress_trials"] == 1
+    assert summary["failure_progress_mean_pct"] == 80
+    assert _evaluation_metrics(summary)["evaluation/failure_progress_trials"] == 1
+    for empty in (rows, [missing], [_finished_evaluation(35.0)]):
+        summary = _evaluation_batch_stats(empty, ())
+        assert summary["failure_progress_trials"] == 0
+        assert summary["failure_progress_mean_pct"] is None
+        assert summary["failure_progress_median_pct"] is None
+        assert summary["failure_progress_best_pct"] is None
