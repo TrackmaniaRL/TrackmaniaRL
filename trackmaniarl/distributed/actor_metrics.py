@@ -252,6 +252,8 @@ class EpisodeMetrics:
     collision_reward: float = 0.0
     collision_count: int = 0
     collision_detected_count: int = 0
+    collision_penalty_observed_steps: int = 0
+    collision_signal_observed_steps: int = 0
     terminal_reward: float = 0.0
     time_attack_terminal_reward: float = 0.0
     pace_reward: float = 0.0
@@ -323,8 +325,16 @@ class EpisodeMetrics:
         self.projected_speed_reward += float(info.get("reward_projected_speed", 0.0))
         self.steering_delta_reward += float(info.get("reward_steering_delta", 0.0))
         self.collision_reward += float(info.get("reward_collision", 0.0))
-        self.collision_count += int(bool(info.get("collision", False)))
-        self.collision_detected_count += int(bool(info.get("collision_detected", False)))
+        # A keyboard controller reports placeholder false flags without a sensor.
+        if info.get("collision_signal_available", True) is True:
+            penalty = info.get("collision")
+            detected = info.get("collision_detected")
+            if isinstance(penalty, bool):
+                self.collision_penalty_observed_steps += 1
+                self.collision_count += int(penalty)
+            if isinstance(detected, bool):
+                self.collision_signal_observed_steps += 1
+                self.collision_detected_count += int(detected)
         self.terminal_reward += float(info.get("reward_terminal", 0.0))
         self.time_attack_terminal_reward += float(info.get("reward_time_attack_terminal", 0.0))
         self.pace_reward += float(info.get("reward_pace", 0.0))
@@ -366,6 +376,8 @@ class EpisodeMetrics:
             "reward_collision": self.collision_reward,
             "collision_count": self.collision_count,
             "collision_detected_count": self.collision_detected_count,
+            "collision_penalty_observed_steps": self.collision_penalty_observed_steps,
+            "collision_signal_observed_steps": self.collision_signal_observed_steps,
             "reward_terminal": self.terminal_reward,
             "reward_time_attack_terminal": self.time_attack_terminal_reward,
             "reward_pace": self.pace_reward,
@@ -458,6 +470,8 @@ def _progress_summary(info: Mapping[str, Any]) -> dict[str, float | int | None]:
         "velocity/ratio_max": float(info.get("projected_velocity_ratio_max", 0.0)),
         "collision/count": int(info.get("collision_count", 0)),
         "collision/detected_count": int(info.get("collision_detected_count", 0)),
+        "collision/penalty_observed_steps": int(info.get("collision_penalty_observed_steps", 0)),
+        "collision/signal_observed_steps": int(info.get("collision_signal_observed_steps", 0)),
         "q_margin/mean": _optional_measurement(info.get("q_margin_mean")),
         "q_margin/min": _optional_measurement(info.get("q_margin_min")),
         "q_margin/start_mean": _optional_measurement(info.get("q_margin_start_mean")),

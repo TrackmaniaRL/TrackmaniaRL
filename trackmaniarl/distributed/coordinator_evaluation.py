@@ -253,10 +253,22 @@ def _control_stats(batch: _EvaluationBatch) -> dict[str, Any]:
     return {**_driving_stats(batch), **_value_stats(batch)}
 
 
-def _driving_stats(batch: _EvaluationBatch) -> dict[str, float]:
+def _driving_stats(batch: _EvaluationBatch) -> dict[str, float | None]:
     summaries = batch.summaries
+    detected = _collision_rate(batch, "collision/detected_count", "collision/signal_observed_steps")
     return {
-        "collision_rate": _collision_rate(batch),
+        # Keep the historical penalty rate separate from raw sensor detections.
+        "collision_rate": _collision_rate(
+            batch, "collision/count", "collision/penalty_observed_steps"
+        ),
+        "collision_detected_rate": detected,
+        "collision_signal_coverage_complete": float(detected is not None),
+        "collision_signal_observed_steps": sum(
+            float(count)
+            for item in summaries
+            if (count := item.get("collision/signal_observed_steps")) is not None
+            and _nonnegative_integer(count)
+        ),
         "control_brake_fraction_mean": _summary_mean(summaries, "control/brake_fraction"),
         "control_brake_tap_fraction_mean": _summary_mean(summaries, "control/brake_tap_fraction"),
         "control_gas_fraction_mean": _summary_mean(summaries, "control/gas_fraction"),
@@ -264,8 +276,23 @@ def _driving_stats(batch: _EvaluationBatch) -> dict[str, float]:
     }
 
 
-def _collision_rate(batch: _EvaluationBatch) -> float:
-    collisions = sum(int(float(item.get("collision/count", 0.0)) > 0.0) for item in batch.summaries)
+def _collision_rate(batch: _EvaluationBatch, count_key: str, observed_key: str) -> float | None:
+    """Only fully measured trials can establish that a lap was collision-free."""
+    collisions = 0
+    for item in batch.summaries:
+        steps = item.get("steps")
+        observed = item.get(observed_key)
+        count = item.get(count_key)
+        if not (
+            _positive_integer(steps)
+            and _nonnegative_integer(observed)
+            and observed == steps
+            and count is not None
+            and _nonnegative_integer(count)
+            and count <= steps
+        ):
+            return None
+        collisions += int(count > 0)
     return collisions / batch.trials
 
 

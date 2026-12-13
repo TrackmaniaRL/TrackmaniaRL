@@ -5,16 +5,20 @@ from __future__ import annotations
 import logging
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 import torch
 
-from tests.integration.runtime.test_distributed_submission import _base_payload
 from trackmaniarl.core.contracts import ActionSelectionRequest, PolicyMode
 from trackmaniarl.distributed.actor_metrics import EpisodeMetrics, summarize_episode
+from trackmaniarl.distributed.actor_requests import SpoolRequest
+from trackmaniarl.distributed.actor_spool import _spool_value
 from trackmaniarl.distributed.codec import WireCodec
+from trackmaniarl.distributed.coordinator_evaluation import _evaluation_batch_stats
 from trackmaniarl.distributed.coordinator_ingest import log_episode
 from trackmaniarl.distributed.coordinator_validation import _validate_submit_payload
+from trackmaniarl.distributed.protocol import PROTOCOL_VERSION
 from trackmaniarl.observability.wandb_metrics import _event_metrics
 from trackmaniarl.trackmania.actions import TrackmaniaActionSelector
 
@@ -24,17 +28,29 @@ def _episode_summary(metrics: EpisodeMetrics, steps: int = 1) -> dict[str, Any]:
     return {**summarize_episode(0.0, info, steps), "episode_id": "actor/session/episode"}
 
 
+def _wire_round_trip(request: SpoolRequest, codec: WireCodec) -> dict[str, Any]:
+    runtime = Mock(sequence=0)
+    runtime._request_base.return_value = {
+        "protocol_version": PROTOCOL_VERSION,
+        "fingerprint": "test",
+        "actor_id": "actor",
+        "session_id": "session",
+    }
+    payload = _spool_value(runtime, request)
+    decoded = codec.decode(codec.encode(payload))
+    _validate_submit_payload(decoded, codec)
+    assert isinstance(decoded, dict)
+    return decoded
+
+
 def test_nullable_summary_survives_wire_validation_and_ingest_log(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     summary = _episode_summary(EpisodeMetrics.from_policy(object()))
     codec = WireCodec(1024 * 1024)
-    payload = _base_payload(0)
-    payload["episodes"] = [summary]
-    decoded = codec.decode(codec.encode(payload))
-    _validate_submit_payload(decoded, codec)
+    payload = _wire_round_trip(SpoolRequest([], [summary], 7), codec)
     records: list[tuple[str, dict[str, Any]]] = []
-    coordinator = SimpleNamespace(
+    coordinator = Mock(
         _metric_segment_id="test-segment",
         counters=SimpleNamespace(
             episodes=1, finishes=0, best_finish_time_s=0.0, updates=7, transitions=0
@@ -45,7 +61,7 @@ def test_nullable_summary_survives_wire_validation_and_ingest_log(
         ),
     )
     with caplog.at_level(logging.INFO, logger="trackmaniarl.distributed.coordinator"):
-        log_episode(coordinator, payload, decoded["episodes"][0])
+        log_episode(coordinator, payload, payload["episodes"][0])
     assert records[0][1]["exploration_epsilon"] is None
     assert records[0][1]["q_margin/mean"] is None
     assert records[0][1]["start/brake_only_fraction"] is None
@@ -99,3 +115,51 @@ def test_exploration_branch_is_measured_before_stabilization_and_hold_reset() ->
     global_selector = TrackmaniaActionSelector({"global_exploration_probability": 1.0})
     global_selector.select(q, greedy, explore)
     assert global_selector.last_exploration_kind == "global"
+
+
+def test_collision_rates_require_full_sensor_coverage(subtests: pytest.Subtests) -> None:
+    clear = {"collision": False, "collision_detected": False}
+    keyboard = {**clear, "collision_signal_available": False}
+    penalty = {"collision": True, "collision_detected": True}
+    suppressed = {"collision": False, "collision_detected": True}
+
+    def summary(*steps: dict[str, bool]) -> dict[str, Any]:
+        metrics = EpisodeMetrics.from_policy(object())
+        for info in steps:
+            metrics.record_reward(0.0, info)
+        return _episode_summary(metrics, len(steps))
+
+    codec = WireCodec(1024 * 1024)
+    for case, other, observed in (
+        ("keyboard", summary(keyboard), 0),
+        ("partial", summary(clear, keyboard), 1),
+        ("empty", summary(), 0),
+        (
+            "legacy",
+            {
+                "steps": 1,
+                "policy_version": 7,
+                "finished": 0,
+                "finish_time_s": 0,
+                "collision/count": 0,
+            },
+            0,
+        ),
+    ):
+        with subtests.test(case=case):
+            batch = [summary(penalty), other]
+            payload = _wire_round_trip(SpoolRequest([], [], 7, batch, codec.encode({})), codec)
+            stats = _evaluation_batch_stats(payload["evaluations"], ())
+            assert stats["collision_signal_observed_steps"] == observed + 1
+            assert stats["collision_signal_coverage_complete"] == 0
+            assert stats["collision_rate"] is None
+            assert stats["collision_detected_rate"] is None
+
+    measured = [summary(clear), summary(penalty, suppressed), summary(suppressed)]
+    stats = _evaluation_batch_stats(measured, ())
+    assert stats["collision_signal_observed_steps"] == 4
+    assert stats["collision_signal_coverage_complete"] == 1
+    assert stats["collision_rate"] == pytest.approx(1 / 3)
+    assert stats["collision_detected_rate"] == pytest.approx(2 / 3)
+    remote = _event_metrics("eval/summary", stats)
+    assert remote["evaluation/collision_detected_rate"] == pytest.approx(2 / 3)

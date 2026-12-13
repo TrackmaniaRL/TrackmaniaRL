@@ -76,7 +76,7 @@ duplicate them as application metrics.
 
 1. **Evaluation outcome** — `evaluation/finish_rate`,
    `evaluation/finish_time_median_s`, `evaluation/failure_progress_median_pct`
-   and `evaluation/collision_rate`, all on `eval/batch`.
+   and `evaluation/collision_detected_rate`, all on `eval/batch`.
 2. **Training episodes** — `episode/return`, `episode/progress_pct`,
    `episode/finish_time_s`, termination indicators and
    `episode/exploration_epsilon`, all on `env/episode`.
@@ -143,7 +143,9 @@ without `finish_time_source` can still describe completion rates.
 | `evaluation/finish_time_median_s` | seconds per batch, finishes only | Primary pace outcome, never treat zero as a fast finish. |
 | `evaluation/finish_time_mean_s`, `evaluation/finish_time_best_s` | seconds per batch, finishes only | Detect heavy tails and preserve the best observed deterministic run. |
 | `evaluation/failure_progress_mean_pct`, `evaluation/failure_progress_median_pct`, `evaluation/failure_progress_best_pct` | percent per batch, failed trials only | Distinguish an early-collapse regression from failures close to the finish. |
-| `evaluation/collision_rate`, `evaluation/off_track_rate`, `evaluation/telemetry_error_rate` | fraction per batch | Separate unsafe policy behavior from integration failure. Any telemetry error requires investigation before comparing policy quality. |
+| `evaluation/collision_rate`, `evaluation/collision_detected_rate` | fraction of distributed trials | The historical `collision_rate` counts trials with at least one collision penalty after cooldown. The detected rate counts trials with any raw detection, including those during cooldown. Each rate is null unless every step of every trial supplied the corresponding measurement. |
+| `evaluation/collision_signal_observed_steps`, `evaluation/collision_signal_coverage_complete` | steps and flag | Check raw sensor coverage before comparing collision rates. Keyboard controllers have no rumble sensor. Older summaries without coverage data cannot establish a zero rate. |
+| `evaluation/off_track_rate`, `evaluation/telemetry_error_rate` | fraction per batch | Separate unsafe policy behavior from integration failure. Any telemetry error requires investigation before comparing policy quality. |
 | `evaluation/projected_velocity_ratio_mean` | ratio per batch | Detect systematic under-speed or an invalid pace reference. |
 | `evaluation/q_margin_start_mean` | value units per batch | Track confidence at the common start state, a scale jump without outcome gain can indicate value drift. |
 | `evaluation/policy_version` | update index per batch | Binds results to the exact evaluated snapshot. |
