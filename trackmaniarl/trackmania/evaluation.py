@@ -168,6 +168,7 @@ class TrackmaniaEvaluator:
         self.run_dir = Path(request.run_dir) if request.run_dir is not None else None
         self.checkpoint: str | None = None
         self.checkpoint_sha256: str | None = None
+        self._benchmark_files: dict[str, str] = {}
         self._stop_requested: Callable[[], bool] = lambda: False
 
     def set_stop_requested(self, stop_requested: Callable[[], bool]) -> None:
@@ -188,7 +189,20 @@ class TrackmaniaEvaluator:
         """Attach the exact policy checkpoint to the next versioned evaluation artifact."""
 
         self.checkpoint = str(checkpoint)
-        self.checkpoint_sha256 = _checkpoint_sha256(Path(checkpoint))
+        self.checkpoint_sha256 = _file_sha256(Path(checkpoint))
+        self._benchmark_files.clear()
+
+    def bind_benchmark_files(self) -> None:
+        """Pin the local benchmark configuration and source attempt before driving."""
+        self._benchmark_files = self._benchmark_digests()
+
+    def _benchmark_digests(self) -> dict[str, str]:
+        if self.run_dir is None:
+            raise ValueError("benchmark provenance requires an artifact directory")
+        return {
+            "benchmark_manifest_sha256": _file_sha256(self.run_dir / "manifest.json"),
+            "benchmark_attempts_sha256": _file_sha256(self.run_dir / "manifest-attempts.jsonl"),
+        }
 
     def evaluate(self, policy: Policy) -> dict[str, float]:
         """Run the fixed suite and return the standard comparable metric set."""
@@ -515,11 +529,14 @@ class TrackmaniaEvaluator:
     ) -> dict[str, Any]:
         if (
             self.checkpoint is not None
-            and _checkpoint_sha256(Path(self.checkpoint)) != self.checkpoint_sha256
+            and _file_sha256(Path(self.checkpoint)) != self.checkpoint_sha256
         ):
             raise RuntimeError("Checkpoint changed during evaluation; refusing a false binding")
+        if self._benchmark_files and self._benchmark_digests() != self._benchmark_files:
+            raise RuntimeError("Benchmark manifest or attempts changed during evaluation")
         return {
             "schema_version": "1",
+            **self._benchmark_files,
             "plugin_protocol_version": PLUGIN_PROTOCOL_VERSION,
             "suite": {"name": self.suite.name, "version": self.suite.version},
             "checkpoint": self.checkpoint,
@@ -541,7 +558,7 @@ def _policy_action_count(policy: Policy) -> int:
     return count
 
 
-def _checkpoint_sha256(path: Path) -> str:
+def _file_sha256(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 

@@ -126,3 +126,25 @@ def test_evaluation_binds_checkpoint_bytes_and_rejects_replacement(
         artifact = json.loads((tmp_path / "evaluation.json").read_text())
         assert artifact["checkpoint_sha256"] == hashlib.sha256(checkpoint.read_bytes()).hexdigest()
         assert artifact["status"] == "complete"
+
+
+@pytest.mark.parametrize("filename", ["manifest.json", "manifest-attempts.jsonl"])
+def test_evaluator_rejects_replaced_benchmark_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str
+) -> None:
+    _patch_geometry(monkeypatch)
+    evaluator = TrackmaniaEvaluator(
+        EvaluatorRuntimeRequest(
+            _evaluation_suite(tmp_path),
+            SimpleNamespace(create=lambda **kwargs: _ScenarioEnvironment("finished")),
+            _IdentityPipeline(),
+            run_dir=tmp_path,
+        )
+    )
+    (tmp_path / "manifest.json").write_bytes(b"{}")
+    (tmp_path / "manifest-attempts.jsonl").write_bytes(b"{}\n")
+    evaluator.bind_benchmark_files()
+    (tmp_path / filename).write_bytes(b"replacement")
+    with pytest.raises(RuntimeError, match="manifest or attempts changed"):
+        evaluator.evaluate(_EvaluationPolicy())
+    assert not (tmp_path / "evaluation.json").exists()
