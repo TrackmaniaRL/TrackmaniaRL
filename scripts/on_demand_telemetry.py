@@ -2,7 +2,7 @@
 
 This transport eliminates producer-pushed socket queues. Producer host timestamps
 remain separate from the race clock and do not qualify simulation phase or input
-consumption. Enable on-demand telemetry in the development build of TrackmaniaRL Connect.
+consumption. Enable on-demand telemetry in either source build of TrackmaniaRL Connect.
 """
 
 from __future__ import annotations

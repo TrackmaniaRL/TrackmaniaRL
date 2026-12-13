@@ -16,10 +16,10 @@ class MonitorServer {
             @server = Net::Socket();
             if (!server.Listen("127.0.0.1", port)) throw("Listen failed");
             if (!session.armAttempted) session.status = "Idle; explicit loopback arm with nonce required";
-            print("TrackmaniaRL Vehicle Diagnostics listening on 127.0.0.1:" + port);
+            print("TrackmaniaRL Connect listening on 127.0.0.1:" + port);
         } catch {
             Stop("listen-failed");
-            print("TrackmaniaRL Vehicle Diagnostics could not listen on port " + port);
+            print("TrackmaniaRL Connect could not listen on port " + port);
         }
     }
 

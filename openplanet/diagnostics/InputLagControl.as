@@ -1,3 +1,4 @@
+namespace InputLagControl {
 const string PROTOCOL = "tmrl.input-profile/v1";
 const string PROFILE_NAME = "no-artificial-lag/v1";
 const string MUTEX = "Global\\TrackmaniaRL.ComparisonController";
@@ -129,7 +130,7 @@ Json::Value@ RestoreLag(const string &in reason) {
         if (restored || !g_PendingJournalAttempted) {
             g_PendingJournalAttempted = !restored;
             try { journalWritten = WriteJournal(restored ? "restored" : "restore-pending", reason); }
-            catch { print("TrackmaniaRL Input Lag Control could not write the restore journal."); }
+            catch { print("TrackmaniaRL Connect could not write the restore journal."); }
         }
     }
     g_LeaseActive = false;
@@ -318,20 +319,14 @@ void StopServer(const string &in reason) {
     }
 }
 
-void OnDisabled() { StopServer("plugin-disabled"); }
-void OnDestroyed() { StopServer("plugin-destroyed"); }
-
 void StartServer() {
     if (g_Server !is null) return;
     @g_Server = Net::Socket();
     if (!g_Server.Listen("127.0.0.1", PORT)) {
         StopServer("listen-failed");
-        print("TrackmaniaRL Input Lag Control could not listen on port 19177.");
+        print("TrackmaniaRL Connect could not listen on port 19177.");
     }
 }
-
-void Main() { StartServer(); }
-void OnEnabled() { StartServer(); }
 
 string LeaseEndReason() {
     if (Time::Now >= g_Deadline) return "lease-timeout";
@@ -360,7 +355,7 @@ void AcceptController() {
     if (!Send(hello)) Disconnect("write-failed");
 }
 
-void Update(float dt) {
+void Update() {
     try {
         if (g_RestorePending && !g_LeaseActive) {
             Disconnect("retry-incomplete-restore");
@@ -384,4 +379,5 @@ void Update(float dt) {
         if (line.Length > MAX_BYTES) { RejectRequest("request-too-large"); return; }
         HandleRequest(line);
     } catch { Disconnect("protocol-or-runtime-error"); }
+}
 }

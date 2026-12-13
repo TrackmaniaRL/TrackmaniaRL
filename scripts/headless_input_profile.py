@@ -1,4 +1,4 @@
-"""A bounded rollback lease for the independent no-artificial-lag plugin.
+"""A bounded rollback lease for Connect's Input Lag Control module.
 
 The client acquires the existing comparison controller mutex before connecting.
 It verifies foreground/map, echoes the live baseline, and requires verified

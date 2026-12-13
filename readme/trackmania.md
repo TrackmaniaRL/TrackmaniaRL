@@ -89,8 +89,9 @@ and verify version **2.4.0**. Enable
 newer, which blocks online play and official leaderboard submissions while the
 plugin is active. Connect is the only TrackmaniaRL plugin you need for this setup.
 
-The [development build](../openplanet/TrackmaniaRLConnect/README.md) also supports
-on-demand telemetry for timing experiments. Leave it off for training.
+Both [source builds](../openplanet/TrackmaniaRLConnect/README.md) support
+optional on-demand telemetry. The development build also includes two
+diagnostic modules. For training, use the signed release.
 Install it once per game installation. You can reuse it across Python projects.
 
 <p align="center">

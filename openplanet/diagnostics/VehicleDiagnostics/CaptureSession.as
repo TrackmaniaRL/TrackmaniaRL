@@ -291,7 +291,7 @@ class CaptureSession {
         Json::ToFile(path, lastReport, true);
         outputPath = path;
         saved = true;
-        print("TrackmaniaRL Vehicle Diagnostics saved " + path);
+        print("TrackmaniaRL Connect saved " + path);
     }
 
     void CheckRuntime(CTrackMania@ app) {

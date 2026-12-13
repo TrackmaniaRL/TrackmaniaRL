@@ -86,7 +86,7 @@ void HandleSampleRequest(const string &in line) {
     if (sequenceNumber >= ON_DEMAND_MAX_REQUESTS) sampler.Disconnect();
 }
 
-void OnSettingsChanged() {
+void ApplySamplerSettings() {
     if (!EnableOnDemandTelemetry) sampler.Close();
 }
 

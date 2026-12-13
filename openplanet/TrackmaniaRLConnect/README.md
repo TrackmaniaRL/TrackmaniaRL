@@ -15,23 +15,44 @@ readiness. Check the signature and installed version in Plugin Manager. Let
 the check finish before starting training because the stream accepts one
 client at a time.
 
-## Plugin source
+## Build Connect from source
 
-This directory contains the development version. Publish updates under the existing
-**TrackmaniaRL Connect** entry (Openplanet site ID `421`). Running two copies will cause a
-port conflict.
+Run `python scripts/build_openplanet.py` from the repository root. It writes
+two unsigned source archives under `artifacts/openplanet/`. Load only one
+copy of Connect at a time. Both builds use the same local ports and depend
+on VehicleState and PlayerState.
 
-| Local port | Purpose | Availability |
-| --- | --- | --- |
-| 9000 | Continuous stream of 33 float32 fields | Signed 2.4.0 and development builds |
-| 9001 | Verify the loaded map and check readiness | Signed 2.4.0 and development builds |
-| 19179 | [Sample telemetry on demand](OnDemandTelemetry.md) | Development builds only, off by default |
+- **TrackmaniaRLConnect.zip** contains the public code and the manifest for
+  Openplanet entry 421. This source adds on-demand telemetry to the features
+  of the signed 2.4.0 release. The archive itself has no Openplanet signature.
+- **TrackmaniaRLConnect-dev.zip** adds two optional modules for Windows
+  timing experiments. It has a distinct display name and no Openplanet site ID.
+  Keep this archive local.
 
-`Main.as` handles the stream and session commands. `OnDemandTelemetry.as`
-handles timing requests. Both use the same packet writer in `Telemetry.as`.
-The development build closes all three listeners when you disable the plugin.
-If another process owns a port, Connect retries it every two seconds while
-the other ports keep working.
+## Choose a channel
 
-The [vehicle and input diagnostics](../../benchmarks/headless_diagnostics/openplanet/README.md) are
-separate tools for benchmark developers.
+All listeners bind to `127.0.0.1`. The two standard channels start automatically.
+Turn on additional channels in Connect's settings only for the measurements
+that need them.
+
+| Channel | Port | Included in | Starts |
+| --- | --- | --- | --- |
+| Continuous telemetry, 33 float32 fields | 9000 | Both | Automatically |
+| Map UID and player readiness | 9001 | Both | Automatically |
+| [On-demand telemetry](OnDemandTelemetry.md) | 19179 | Both | Off by default |
+| [Input Lag Control](../diagnostics/InputLagControl.md) | 19177 | Development | Off by default |
+| [Vehicle Diagnostics](../diagnostics/VehicleDiagnostics/README.md) | 19178 and 19180 | Development | Off by default |
+
+Disabling a module closes its connections. Input Lag Control also restores
+the original settings. Vehicle Diagnostics ends an active capture and checks
+that the game code has been restored. Reloading Connect resets both capture
+limits and disconnects the training client.
+
+## Source layout
+
+`Connect.as` handles local connections and session requests. `Telemetry.as`
+writes the same packet for the stream and `OnDemandTelemetry.as`. Each build
+has its own `Main.as` to start and stop its modules. The public build takes
+only the files listed in [the packaging script](../../scripts/build_openplanet.py).
+See [Input Lag Control](../diagnostics/InputLagControl.md) and
+[Vehicle Diagnostics](../diagnostics/VehicleDiagnostics/README.md) for the developer modules.

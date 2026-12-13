@@ -1,8 +1,8 @@
 # On-demand telemetry
 
-Use this mode to measure the time between a request and a fresh sample. The
-signed 2.4.0 release supports the standard stream. To run this diagnostic you
-need the development build of [TrackmaniaRL Connect](README.md).
+Use this mode to measure the time between a request and a fresh sample.
+Both [Connect source builds](README.md) support it. The signed 2.4.0 release
+only provides the standard telemetry and session channels.
 
 In Connect's settings, turn on **Enable on-demand telemetry (localhost port 19179)**.
 The listener binds to `127.0.0.1`. Each connection lasts up to 120 seconds,

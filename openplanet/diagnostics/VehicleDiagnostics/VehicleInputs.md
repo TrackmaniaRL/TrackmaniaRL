@@ -106,7 +106,7 @@ For `stop` and `status`, keep the nonce and omit the acknowledgement field.
 Reload the plugin for another attempt.
 
 The callback stops recording after five seconds. The hook stays installed
-until `Main` resumes. A change of player or playground, loss of focus, a
+until the next `Update` call. A change of player or playground, loss of focus, a
 closed connection, disabling or unloading the plugin and an explicit stop
 also trigger cleanup. The plugin attempts to remove the hook before saving
 the report or closing the socket. The client requires a cleared hook handle,
@@ -123,8 +123,8 @@ It releases controls and closes the environment on failure. Optional
 on-demand samples at the phase boundaries include payload hex and timestamps.
 The requests affect timing and run separately from the monitor callback.
 
-After loading the matching plugins and acquiring the controller window, the
-operator runs the following command.
+Enable Vehicle Diagnostics in the development build of Connect. Acquire the
+controller window before running the command.
 
 ```powershell
 Set-Location <CHECKOUT>
@@ -133,8 +133,9 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
 & <CHECKOUT>/.venv/Scripts/python.exe -m scripts.input_consumer_live <OUTPUT> --live --game-dir <GAME_DIR> --no-artificial-lag --on-demand-telemetry
 ```
 
-Use a fresh output directory. Input Lag Control handles the optional lease.
-For on-demand telemetry, enable the setting in the development build of Connect. Outputs are `input-consumer007.json`,
+Use a fresh output directory. The two optional flags above also require
+[Input Lag Control](../InputLagControl.md) and [on-demand telemetry](../../TrackmaniaRLConnect/OnDemandTelemetry.md)
+in Connect settings. Outputs are `input-consumer007.json`,
 `original-connect.json` (including separate `fresh006`) and `diagnostic.json`.
 Linux tests exercise mock sockets and pure validators, not a game or code hook.
 

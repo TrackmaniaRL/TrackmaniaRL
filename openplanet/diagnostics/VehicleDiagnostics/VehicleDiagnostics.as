@@ -12,25 +12,17 @@ void CaptureVehicleInputs(uint64 rbx, uint64 r13) {
     vehicleInputs.session.RecordVehicleInputs(rbx, r13);
 }
 
-void StartServers() {
+void StartVehicleDiagnostics() {
     stateCopy.Start(19178);
     vehicleInputs.Start(19180);
 }
 
-void Main() { StartServers(); }
-void OnEnabled() { StartServers(); }
-
-void Update(float dt) {
+void UpdateVehicleDiagnostics() {
     stateCopy.Poll();
     vehicleInputs.Poll();
 }
 
-void OnDisabled() {
-    stateCopy.Stop("plugin-disabled");
-    vehicleInputs.Stop("plugin-disabled");
-}
-
-void OnDestroyed() {
-    stateCopy.Stop("plugin-destroyed");
-    vehicleInputs.Stop("plugin-destroyed");
+void StopVehicleDiagnostics(const string &in reason) {
+    stateCopy.Stop(reason);
+    vehicleInputs.Stop(reason);
 }

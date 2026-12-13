@@ -55,8 +55,8 @@ Outputs are `physical005.json`, `original-connect.json` and `diagnostic.json`;
 partial original telemetry remains available after interruption. Issued controls,
 API observations, physical source bits and PRE-copy cache bits stay separate.
 
-Wait for the other controller to exit. Compile and load the matching plugin
-before running the command below.
+Wait for the other controller to exit. Enable Vehicle Diagnostics in the development
+build of Connect before running the command below.
 
 ```powershell
 Set-Location <CHECKOUT>
@@ -65,8 +65,8 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
 & <CHECKOUT>/.venv/Scripts/python.exe -m scripts.headless_windows_physical_probe <OUTPUT> --live --game-dir <GAME_DIR> --no-artificial-lag
 ```
 
-Use a fresh output directory. With `--no-artificial-lag`, load
-[Input Lag Control](../InputLagControl/README.md) first. Omit the flag to
+Use a fresh output directory. With `--no-artificial-lag`, enable
+[Input Lag Control](../InputLagControl.md) first. Omit the flag to
 keep the current settings. Before relying on the result, check the report
 from the same run for successful code restoration.
 

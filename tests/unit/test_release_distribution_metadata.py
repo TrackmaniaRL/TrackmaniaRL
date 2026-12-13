@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import check_distribution
+from scripts import build_openplanet, check_distribution
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 
@@ -16,6 +16,26 @@ def test_distribution_retains_attribution() -> None:
     assert "Copyright (c) 2021 Edouard Geze and Yann Bouteiller" in license_text
     assert "Copyright (c) 2026 Jakub Szulc" in license_text
     assert "This repository originated from TMRL" in (REPOSITORY / "NOTICE").read_text()
+
+
+def test_connect_keeps_diagnostics_out_of_public_build(tmp_path: Path) -> None:
+    public = build_openplanet.build_connect(tmp_path)
+    development = build_openplanet.build_connect(tmp_path, development=True)
+    with zipfile.ZipFile(public) as release, zipfile.ZipFile(development) as dev:
+        shared = {"Connect.as", "Telemetry.as", "OnDemandTelemetry.as"}
+        assert set(release.namelist()) == shared | {"Main.as", "info.toml"}
+        assert all(release.read(name) == dev.read(name) for name in shared)
+        assert b"siteid = 421" in release.read("info.toml")
+        assert b"siteid" not in dev.read("info.toml")
+        assert {"InputLagControl.as", "CaptureSession.as", "VehicleDiagnostics.as"} <= set(
+            dev.namelist()
+        )
+        assert b"EnableInputLagControl = false" in dev.read("Main.as")
+        assert b"EnableVehicleDiagnostics = false" in dev.read("Main.as")
+        code = b"\n".join(release.read(name) for name in release.namelist())
+        assert b"EnableOnDemandTelemetry = false" in code
+        assert b"Dev::" not in code
+        assert b"FakeInputLag" not in code
 
 
 def test_wheel_rejects_repository_only_openplanet_plugins(

@@ -1,3 +1,0 @@
-# Preserve the exact source bytes bound by local collector receipts.
-*/Main.as -text -whitespace
-*/info.toml -text -whitespace

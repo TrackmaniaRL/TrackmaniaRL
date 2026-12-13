@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).parents[3] / "benchmarks/headless_diagnostics/openplanet/VehicleDiagnostics"
+ROOT = Path(__file__).parents[3] / "openplanet/diagnostics/VehicleDiagnostics"
 
 
 def test_capture_verifies_the_same_snapshot_before_and_after_installation() -> None:
@@ -33,7 +33,7 @@ def test_capture_verifies_the_same_snapshot_before_and_after_installation() -> N
 
 def test_each_mode_has_its_own_callback_and_instruction_length() -> None:
     source = (ROOT / "CaptureSession.as").read_text(encoding="utf-8")
-    entry = (ROOT / "Main.as").read_text(encoding="utf-8")
+    entry = (ROOT / "VehicleDiagnostics.as").read_text(encoding="utf-8")
     callbacks = re.findall(r'Dev::Hook\(targetAddress, (\d+), "(\w+)"', source)
     assert callbacks == [("2", "CaptureStateCopy"), ("3", "CaptureVehicleInputs")]
     for _, name in callbacks:

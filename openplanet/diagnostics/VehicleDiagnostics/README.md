@@ -1,16 +1,17 @@
-# TrackmaniaRL Vehicle Diagnostics
+# Vehicle Diagnostics
 
-Use this Windows plugin to compare two points in the game's vehicle update.
-For live training, use [Connect](../../../../openplanet/TrackmaniaRLConnect/README.md).
+In the [development build of Connect](../../TrackmaniaRLConnect/README.md),
+turn on **Enable Vehicle Diagnostics** to compare two points in the game's
+vehicle update.
 
 | Mode | Loopback port | What each sample contains |
 | --- | --- | --- |
 | [State copy](StateCopy.md) | 19178 | Pose and velocity just before the game copies them into the player cache |
 | [Vehicle inputs](VehicleInputs.md) | 19180 | Throttle, brake and steering when the game writes filtered steering |
 
-Loading the plugin opens both ports. If one port is busy, the other still
+Enabling this module opens both ports. If one port is busy, the other still
 works. Each mode keeps its own client, nonce, sample buffer and report.
-You can try each mode once per load. Reload the plugin to repeat a measurement,
+You can try each mode once per load. Reload Connect to repeat a measurement,
 even if the first attempt failed a build check.
 
 Starting a capture requires explicit consent from the client because it

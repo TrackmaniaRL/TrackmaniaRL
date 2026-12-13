@@ -1,13 +1,15 @@
-# TrackmaniaRL Input Lag Control
+# Input Lag Control
 
-This plugin sets `FakeInputLagAvg` and `FakeInputLagVar` to zero for a
-timing experiment and restores their previous values afterwards. Loading
-the plugin opens `127.0.0.1:19177`. The settings stay unchanged until a
-client acquires a lease. A lease lasts at most 120 seconds without renewal.
+This module sets `FakeInputLagAvg` and `FakeInputLagVar` to zero during a timing
+experiment. It restores both values when the test ends or you disable the
+module. A lease lasts at most 120 seconds.
 
 ## Run a measurement
 
-Load the plugin, open the local map and focus the game. Use
+In the [development build of Connect](../TrackmaniaRLConnect/README.md),
+turn on **Enable Input Lag Control**. This opens `127.0.0.1:19177`.
+Settings stay unchanged until a client acquires a lease.
+Open the local map, focus the game and use
 `NoArtificialLagLease` from `scripts/headless_input_profile.py`.
 
 ```python
