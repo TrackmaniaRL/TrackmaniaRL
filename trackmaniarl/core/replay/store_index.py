@@ -39,19 +39,45 @@ def _episode_code(store: InMemoryReplayStore, episode_id: str | None) -> int:
     store._next_episode_code += 1
     store._episode_names[code] = episode_id
     store._episode_codes_by_name[episode_id] = code
+    pace = store._pending_paces.pop(episode_id, None)
+    if pace is not None:
+        store._episode_sampling_paces[episode_id] = pace
     return code
+
+
+def validate_episode_transition(
+    store: InMemoryReplayStore, row: Transition, *, single_endpoint: bool = False
+) -> None:
+    """Check a named episode while the caller holds the replay lock."""
+    if row.episode_id is None:
+        return
+    code = store._episode_codes_by_name.get(row.episode_id)
+    if code is None or code not in store._episode_refcounts:
+        return
+    steps = store._episode_steps.get(code)
+    terminal = store._completed_prefixes.get(code, store._episode_terminal_steps.get(code))
+    if (row.step is not None) != (steps is not None or terminal is not None):
+        raise ValueError("Cannot mix numbered and unnumbered steps in a replay episode")
+    if row.step is None:
+        return
+    if store.contains_episode_step(row.episode_id, row.step):
+        raise ValueError(
+            f"duplicate replay episode step: episode={row.episode_id!r}, step={row.step}"
+        )
+    if not single_endpoint:
+        return
+    if terminal is not None and row.step > terminal:
+        raise ValueError("Replay step follows the episode endpoint")
+    if (row.terminated or row.truncated) and steps and max(steps) > row.step:
+        raise ValueError("Replay endpoint precedes an existing step")
 
 
 def _previous_transition(
     store: InMemoryReplayStore, transition: Transition, episode_code: int
 ) -> TransitionId:
+    validate_episode_transition(store, transition)
     if episode_code < 0 or transition.step is None:
         return _previous_unindexed(store, episode_code)
-    episode_id = store._episode_names[episode_code]
-    if store.contains_episode_step(episode_id, transition.step):
-        raise ValueError(
-            f"duplicate replay episode step: episode={episode_id!r}, step={transition.step}"
-        )
     return store._episode_step(store._episode_steps.get(episode_code, {}), int(transition.step) - 1)
 
 
@@ -97,7 +123,7 @@ def _episode_step(
 
 def _release_completed_episode(store: InMemoryReplayStore, episode_code: int) -> None:
     terminal_step = store._episode_terminal_steps.get(episode_code)
-    if terminal_step is None:
+    if terminal_step is None or episode_code in store._completed_prefixes:
         return
     steps = store._episode_steps[episode_code]
     if len(steps) != terminal_step + 1:
@@ -108,6 +134,9 @@ def _release_completed_episode(store: InMemoryReplayStore, episode_code: int) ->
         step in steps and not store._demo_flags[steps[step] % store.capacity]
         for step in range(terminal_step + 1)
     ):
+        # A local producer may later append a disconnected fragment. Keep
+        # the completed range independent of any new sparse step index.
+        store._completed_prefixes[episode_code] = store._episode_terminal_steps.pop(episode_code)
         store._episode_steps.pop(episode_code)
 
 
@@ -153,4 +182,9 @@ def _tree_equal(left: Any, right: Any) -> bool:
         left = left.detach().cpu().numpy()
     if isinstance(right, torch.Tensor):
         right = right.detach().cpu().numpy()
-    return bool(np.array_equal(np.asarray(left), np.asarray(right)))
+    left_array, right_array = np.asarray(left), np.asarray(right)
+    # Object equality can itself raise or return arrays. Keep the explicit
+    # next observation instead of failing after a slot has been replaced.
+    if left_array.dtype.hasobject or right_array.dtype.hasobject:
+        return False
+    return bool(np.array_equal(left_array, right_array))

@@ -143,6 +143,12 @@ positions from both statistics.
 
 These parameters affect sampling. Rewards stay unchanged.
 
+The built-in store retains a finished episode's pace while any of its rows
+remain in replay. A label that arrives before the first row waits in a
+separate cache with at most `capacity` episode IDs. A new label evicts the
+least recently labeled pending ID when the cache is full. Checkpoints
+preserve the remaining labels and their order.
+
 | Parameter | Default | Exact effect |
 | --- | --- | --- |
 | `elite_time_s` | `null` | A transition whose `sampling/projected_lap_time_s` is at most this threshold is elite. Positive seconds. |
@@ -167,9 +173,17 @@ It selects as many eligible demonstrations as possible up to
 startup. An incomplete online pool keeps collection active. With the built-in
 store, eligibility is cached by store, revision and horizon. A restore rebuilds
 the pools in FIFO ID order so the RNG sees the same sequence of candidates.
-For runs that will overwrite protected rows, reserve more than twice the
-demonstration count in replay capacity. The online budget is checked before
-collection.
+For asynchronous online collection, replay capacity must exceed twice the
+number of imported demonstrations. Actors can submit a complete episode or
+chunk beyond the nominal target. The learner checks this bound before opening
+the actor server and reserves space for pending writes before acknowledging
+each chunk. Offline-only pretraining does not need this extra space.
+
+Custom feature pipelines must implement any optional `replay_info` hook as
+a deterministic, side-effect-free projection. The built-in replay checks the
+projected metadata before acknowledging a chunk and regenerates it during
+ingest or recovery.
+
 Use PER's expert stratum when priority learning and a fixed expert proportion
 are both required.
 
@@ -180,9 +194,14 @@ samplers reconstruct contiguous histories within each episode.
 
 - Linked IDs can interleave across actors and arrive out of order.
 - `episode_id` is present and unchanged.
-- `step` increments when present.
-- the preceding transition is neither terminal nor truncated.
-- every learning position has its complete n-step horizon.
+- Use either numbered or unnumbered steps throughout each named episode.
+  Numbered steps increment by one along a link. The actor protocol accepts
+  earlier steps arriving after the endpoint, but rejects steps beyond it.
+  The local store also supports disconnected fragments with distinct step
+  numbers after an endpoint. History and returns never cross that boundary.
+  Existing steps remain protected against duplicates, including on restore.
+- The preceding transition is neither terminal nor truncated.
+- Every learning position has its complete n-step horizon.
 
 By default both samplers require a full history. The camera GRU example sets
 `PrioritizedSampler.allow_padded_history=true`. With this option the sampler

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -80,8 +80,10 @@ class InMemoryReplayStore:
         self._episode_codes_by_name: dict[str, int] = {}
         self._episode_steps: dict[int, dict[int, TransitionId]] = {}
         self._episode_terminal_steps: dict[int, int] = {}
+        self._completed_prefixes: dict[int, int] = {}
         self._episode_refcounts: dict[int, int] = {}
         self._episode_sampling_paces: dict[str, float] = {}
+        self._pending_paces: OrderedDict[str, float] = OrderedDict()
         self._next_episode_code = 0
         self._demo_flags = np.zeros(self.capacity, dtype=np.bool_)
         self._demo_count = 0
@@ -104,11 +106,13 @@ class InMemoryReplayStore:
 
     def _append_locked(self, transition: Transition) -> tuple[TransitionId, Transition | None]:
         is_demo = validate_transition(transition)
-        self._allocate_columns(transition)
-        assert self._observations is not None
-        assert self._actions is not None
-        observations = self._observations.prepare(transition.observation)
-        actions = self._actions.prepare(transition.action)
+        observations = self._observations or _TreeColumns(self.capacity, transition.observation)
+        actions = self._actions or _TreeColumns(self.capacity, transition.action)
+        observation_values = observations.prepare(transition.observation)
+        action_values = actions.prepare(transition.action)
+        # Terminal endpoints may be absent or have a different diagnostic payload.
+        if not transition.terminated:
+            observations.prepare(transition.next_observation)
         info = cast(dict[str, Any], tree_snapshot(dict(transition.info)))
         pace = store_pace.transition_sampling_pace(self, transition.episode_id, info)
         next_observation = tree_snapshot(transition.next_observation)
@@ -121,8 +125,9 @@ class InMemoryReplayStore:
         previous_id = self._previous_transition(transition, episode_code)
         evicted = self._evict_slot(slot, episode_code)
         context = _AppendContext(transition_id, slot, episode_code, previous_id, evicted)
-        self._observations.write(slot, observations)
-        self._actions.write(slot, actions)
+        self._observations, self._actions = observations, actions
+        observations.write(slot, observation_values)
+        actions.write(slot, action_values)
         self._sampling_pace[slot] = pace
         self._next_overrides[transition_id] = next_observation
         self._write_transition(context, transition)
@@ -222,6 +227,7 @@ class InMemoryReplayStore:
             self._episode_sampling_paces.pop(name, None)
         self._episode_steps.pop(episode_code, None)
         self._episode_terminal_steps.pop(episode_code, None)
+        self._completed_prefixes.pop(episode_code, None)
 
     @contextmanager
     def sampling_transaction(self) -> Iterator[None]:
@@ -230,18 +236,27 @@ class InMemoryReplayStore:
         with self._lock:
             yield
 
-    def validate_online_capacity(self, remaining: int) -> None:
-        """Fail before collection if the online budget would evict a protected row."""
+    def validate_online_capacity(
+        self, remaining: int, *, pending_demos: int = 0, asynchronous: bool = False
+    ) -> None:
+        """Include all reserved writes, even when actors exceed the collection target."""
         with self._lock:
-            if self._demo_count * 2 < self.capacity or not remaining:
+            protected = self._demo_count + pending_demos
+            if protected * 2 < self.capacity or not remaining:
                 return
+            if asynchronous or pending_demos:
+                # The target does not bound writes already in flight from actors.
+                raise ValueError(
+                    "Replay capacity must exceed twice the demonstration count "
+                    "to protect demonstrations during asynchronous collection"
+                )
             first_demo = next(
                 item for item in self.available_id_range() if self._demo_flags[item % self.capacity]
             )
             if self._next_index + remaining > first_demo + self.capacity:
                 raise ValueError(
                     "Replay capacity is too small to protect demonstration transitions "
-                    f"({self._demo_count} demonstrations, capacity {self.capacity}, "
+                    f"({protected} demonstrations, capacity {self.capacity}, "
                     f"{remaining} online writes remaining)"
                 )
 
@@ -263,16 +278,9 @@ class InMemoryReplayStore:
             code = self._episode_codes_by_name.get(episode_id)
             if code is None:
                 return False
-            steps = self._episode_steps.get(code)
-            if steps is not None:
-                return step in steps
-            return 0 <= step <= self._episode_terminal_steps.get(code, -1)
-
-    def _allocate_columns(self, transition: Transition) -> None:
-        if self._observations is None:
-            observations = _TreeColumns(self.capacity, transition.observation)
-            actions = _TreeColumns(self.capacity, transition.action)
-            self._observations, self._actions = observations, actions
+            if 0 <= step <= self._completed_prefixes.get(code, -1):
+                return True
+            return step in self._episode_steps.get(code, {})
 
     def _episode_code(self, episode_id: str | None) -> int:
         return store_index._episode_code(self, episode_id)

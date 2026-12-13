@@ -264,11 +264,13 @@ def _append_journal(
                 "evaluation policy snapshot does not match the assigned policy",
             )
             raise AssertionError("gRPC abort returned")
-    keys = None
+    reservation = None
     if value["transitions"] and not _previously_accepted(submission, message, context):
         try:
-            keys = coordinator._replay_admission.reserve(
-                coordinator.run.replay_store, value["transitions"]
+            reservation = coordinator._replay_admission.reserve(
+                coordinator.run.replay_store,
+                value["transitions"],
+                pipeline=getattr(coordinator.run, "feature_pipeline", None),
             )
         except (TypeError, ValueError, OverflowError) as exc:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"invalid replay row: {exc}")
@@ -284,12 +286,12 @@ def _append_journal(
             )
         return coordinator.journal.append(value["session_id"], value["sequence"], message.value)
     except JournalPayloadConflictError as exc:
-        coordinator._replay_admission.cancel(keys)
+        coordinator._replay_admission.cancel(reservation)
         coordinator._log_rollout_rejected(value, _RolloutRejection("payload_conflict"))
         context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(exc))
         raise AssertionError("gRPC abort returned") from exc
     except Exception as exc:
-        coordinator._replay_admission.cancel(keys)
+        coordinator._replay_admission.cancel(reservation)
         coordinator._log_wal_error("append", exc)
         raise
 

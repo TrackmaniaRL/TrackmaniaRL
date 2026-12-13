@@ -10,7 +10,7 @@ import numpy as np
 
 from trackmaniarl.core.pytree import tree_snapshot
 from trackmaniarl.core.replay.store_checkpoint_validation import validate_links, validate_snapshot
-from trackmaniarl.core.replay.store_pace import validate_episode_sampling_paces
+from trackmaniarl.core.replay.store_pace import remember_pace, validate_episode_sampling_paces
 from trackmaniarl.core.replay.store_support import _is_demo, _TreeColumns
 
 if TYPE_CHECKING:
@@ -66,7 +66,7 @@ def _empty_state(store: InMemoryReplayStore) -> dict[str, Any]:
         "size": store._size,
         "next_index": store._next_index,
         "episode_names": dict(store._episode_names),
-        "episode_sampling_paces": dict(store._episode_sampling_paces),
+        "episode_sampling_paces": {**store._episode_sampling_paces, **store._pending_paces},
         "next_overrides": tree_snapshot(store._next_overrides),
         "info": tree_snapshot(store._info),
     }
@@ -130,6 +130,8 @@ def load_state_dict(store: InMemoryReplayStore, state: Mapping[str, Any]) -> Non
     _restore_metadata(candidate, state)
     validate_links(candidate)
     candidate._rebuild_reference_state()
+    if candidate._episode_refcounts.keys() != candidate._episode_names.keys():
+        raise ValueError("Unreferenced episode name in replay checkpoint")
     candidate._rebuild_episode_steps()
     with store._lock:
         for name, value in vars(candidate).items():
@@ -212,7 +214,8 @@ def _restore_metadata(store: InMemoryReplayStore, state: Mapping[str, Any]) -> N
     store._next_episode_code = max(store._episode_names, default=-1) + 1
     raw_paces = state["episode_sampling_paces"]
     paces = cast(Mapping[str, float], raw_paces)
-    store._episode_sampling_paces = dict(paces)
+    for episode_id, pace in paces.items():
+        remember_pace(store, episode_id, pace)
     # The caller may retain and mutate the checkpoint after restoration.
     store._next_overrides = tree_snapshot(state["next_overrides"])
     store._info = tree_snapshot(state["info"])
@@ -232,6 +235,7 @@ def _rebuild_reference_state(store: InMemoryReplayStore) -> None:
 def _rebuild_episode_steps(store: InMemoryReplayStore) -> None:
     store._episode_steps.clear()
     store._episode_terminal_steps.clear()
+    store._completed_prefixes.clear()
     for transition_id in range(store._next_index - store._size, store._next_index):
         slot = transition_id % store.capacity
         code = int(store._episode_codes[slot])
@@ -244,5 +248,8 @@ def _rebuild_episode_steps(store: InMemoryReplayStore) -> None:
         steps[step] = transition_id
         if store._terminated[slot] or store._truncated[slot]:
             store._episode_terminal_steps[code] = step
+    for code, steps in store._episode_steps.items():
+        if len(steps) != store._episode_refcounts[code]:
+            raise ValueError("Mixed numbered and unnumbered steps in replay checkpoint")
     for code in tuple(store._episode_terminal_steps):
         store._release_completed_episode(code)

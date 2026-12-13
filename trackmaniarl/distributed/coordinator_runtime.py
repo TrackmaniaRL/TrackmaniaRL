@@ -43,7 +43,7 @@ def _run_forever(coordinator: Coordinator) -> TrainingResult:
     coordinator._prepare_training()
     _restore_or_validate_run(coordinator)
     coordinator._import_demonstrations()
-    validate_replay(coordinator.run, coordinator.counters.transitions)
+    validate_replay(coordinator.run, coordinator.counters.transitions, asynchronous=True)
     if coordinator.resume_checkpoint is None or coordinator.demo_paths:
         coordinator._offline_pretrain()
     # This is the WAL recovery baseline, independent of optional final saves.

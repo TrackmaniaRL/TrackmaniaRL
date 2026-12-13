@@ -139,12 +139,15 @@ def validate_links(store: InMemoryReplayStore) -> None:
             _validate_successor(store, item, following)
         elif item not in store._next_overrides:
             raise ValueError("Missing replay next observation")
-        if (
-            item in store._next_overrides
-            and not store._terminated[slot]
-            and store._next_overrides[item] is None
-        ):
-            raise ValueError("Missing nonterminal replay next observation")
+        if item in store._next_overrides and not store._terminated[slot]:
+            successor = store._next_overrides[item]
+            if successor is None:
+                raise ValueError("Missing nonterminal replay next observation")
+            assert store._observations is not None
+            try:
+                store._observations.prepare(successor)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Invalid replay next observation") from exc
 
 
 def _validate_successor(store: InMemoryReplayStore, item: int, following: int) -> None:
