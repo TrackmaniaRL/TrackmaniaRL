@@ -123,8 +123,8 @@ It releases controls and closes the environment on failure. Optional
 on-demand samples at the phase boundaries include payload hex and timestamps.
 The requests affect timing and run separately from the monitor callback.
 
-Enable Vehicle Diagnostics in the development build of Connect. Acquire the
-controller window before running the command.
+Turn on **Capture vehicle inputs** in [Connect settings](../README.md).
+Acquire the controller window before running the command.
 
 ```powershell
 Set-Location <CHECKOUT>
@@ -134,7 +134,7 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
 ```
 
 Use a fresh output directory. The two optional flags above also require
-[Input Lag Control](../InputLagControl.md) and [on-demand telemetry](../../TrackmaniaRLConnect/OnDemandTelemetry.md)
+[Input Lag Control](../InputLagControl.md) and [on-demand telemetry](../OnDemandTelemetry.md)
 in Connect settings. Outputs are `input-consumer007.json`,
 `original-connect.json` (including separate `fresh006`) and `diagnostic.json`.
 Linux tests exercise mock sockets and pure validators, not a game or code hook.

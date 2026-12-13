@@ -55,24 +55,6 @@ LocalEndpoint stream(9000);
 LocalEndpoint session(9001);
 MemoryBuffer@ packet;
 
-void StartConnect() {
-    @packet = MemoryBuffer(0);
-}
-
-void StopConnect() {
-    stream.Close();
-    session.Close();
-    sampler.Close();
-}
-
-void UpdateConnect() {
-    try { UpdateSession(); } catch { session.Disconnect(); }
-    try { UpdateStream(); } catch { stream.Disconnect(); }
-    if (EnableOnDemandTelemetry) {
-        try { UpdateSampler(); } catch { sampler.Disconnect(); }
-    }
-}
-
 void UpdateStream() {
     if (!stream.Poll() || !stream.client.IsReady()) return;
     if (packet is null) return;

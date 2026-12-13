@@ -2,7 +2,7 @@
 
 This transport eliminates producer-pushed socket queues. Producer host timestamps
 remain separate from the race clock and do not qualify simulation phase or input
-consumption. Enable on-demand telemetry in either source build of TrackmaniaRL Connect.
+consumption. Enable on-demand telemetry in TrackmaniaRL Connect.
 """
 
 from __future__ import annotations
@@ -151,8 +151,10 @@ class OnDemandTelemetryClient:
             ):
                 raise OnDemandTelemetryProtocolError("fresh idle-producer hello required")
             self.hello = hello
-        except BaseException:
+        except BaseException as error:
             self.close()
+            if isinstance(error, ConnectionRefusedError):
+                error.add_note(f"Check 'Enable on-demand telemetry' in Connect (port {self.port}).")
             raise
 
     def read(self) -> TelemetryFrame:

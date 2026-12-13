@@ -1,7 +1,7 @@
 # On-demand telemetry
 
 Use this mode to measure the time between a request and a fresh sample.
-Both [Connect source builds](README.md) support it. The signed 2.4.0 release
+[Connect](README.md) includes this channel in the source archive. The signed 2.4.0 release
 only provides the standard telemetry and session channels.
 
 In Connect's settings, turn on **Enable on-demand telemetry (localhost port 19179)**.

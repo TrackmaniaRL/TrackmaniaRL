@@ -4,13 +4,14 @@ For live training, install [TrackmaniaRL Connect](https://openplanet.dev/plugin/
 through Plugin Manager and select [School Mode](https://openplanet.dev/docs/school-mode).
 Native headless training runs without Openplanet.
 
-For timing experiments, load the [development build of Connect](../../../openplanet/TrackmaniaRLConnect/README.md).
-Enable the modules you need in its settings.
+For timing experiments, use the [Connect source archive](../../../openplanet/TrackmaniaRLConnect/README.md).
+Choose the measurements in Connect settings. The signed 2.4.0 release only
+provides the standard telemetry and session channels.
 
 | Module | Purpose |
 | --- | --- |
-| [Input Lag Control](../../../openplanet/diagnostics/InputLagControl.md) | Temporarily set artificial input lag to zero and restore the original values. |
-| [Vehicle Diagnostics](../../../openplanet/diagnostics/VehicleDiagnostics/README.md) | Compare pose and velocity before the cache update, or sample controls when the game writes filtered steering. |
+| [Input Lag Control](../../../openplanet/TrackmaniaRLConnect/InputLagControl.md) | Temporarily set artificial input lag to zero and restore the original values. |
+| [Vehicle Diagnostics](../../../openplanet/TrackmaniaRLConnect/VehicleDiagnostics/README.md) | Compare pose and velocity before the cache update, or sample controls when the game writes filtered steering. |
 
 Vehicle Diagnostics temporarily changes game code during a capture. Each
 mode accepts one attempt per plugin load. A sample cannot tell you which

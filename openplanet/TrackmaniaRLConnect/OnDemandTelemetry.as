@@ -1,6 +1,3 @@
-[Setting name="Enable on-demand telemetry (localhost port 19179)"]
-bool EnableOnDemandTelemetry = false;
-
 const string ON_DEMAND_PROTOCOL = "tmrl.fresh-telemetry/v6";
 const string ON_DEMAND_SCHEMA = "tmrl.connect33-float32/v2";
 const uint ON_DEMAND_MAX_REQUESTS = 4096;
@@ -84,10 +81,6 @@ void HandleSampleRequest(const string &in line) {
     }
     idleDeadline = Time::Now + ON_DEMAND_IDLE_MS;
     if (sequenceNumber >= ON_DEMAND_MAX_REQUESTS) sampler.Disconnect();
-}
-
-void ApplySamplerSettings() {
-    if (!EnableOnDemandTelemetry) sampler.Close();
 }
 
 void UpdateSampler() {

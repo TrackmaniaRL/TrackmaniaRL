@@ -6,7 +6,7 @@ module. A lease lasts at most 120 seconds.
 
 ## Run a measurement
 
-In the [development build of Connect](../TrackmaniaRLConnect/README.md),
+In [Connect settings](README.md),
 turn on **Enable Input Lag Control**. This opens `127.0.0.1:19177`.
 Settings stay unchanged until a client acquires a lease.
 Open the local map, focus the game and use

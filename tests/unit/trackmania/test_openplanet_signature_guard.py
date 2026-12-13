@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).parents[3] / "openplanet/diagnostics/VehicleDiagnostics"
+ROOT = Path(__file__).parents[3] / "openplanet/TrackmaniaRLConnect/VehicleDiagnostics"
 
 
 def test_capture_verifies_the_same_snapshot_before_and_after_installation() -> None:

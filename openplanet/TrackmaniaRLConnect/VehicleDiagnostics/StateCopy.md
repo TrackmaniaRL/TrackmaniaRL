@@ -55,8 +55,8 @@ Outputs are `physical005.json`, `original-connect.json` and `diagnostic.json`;
 partial original telemetry remains available after interruption. Issued controls,
 API observations, physical source bits and PRE-copy cache bits stay separate.
 
-Wait for the other controller to exit. Enable Vehicle Diagnostics in the development
-build of Connect before running the command below.
+Wait for the other controller to exit. Turn on **Capture vehicle state** in
+[Connect settings](../README.md) before running the command below.
 
 ```powershell
 Set-Location <CHECKOUT>

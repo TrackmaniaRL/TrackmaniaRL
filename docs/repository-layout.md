@@ -6,7 +6,7 @@ custom components in a separate project created with `trackmaniarl init`.
 | Path | Purpose |
 | --- | --- |
 | `trackmaniarl/` | Published library and bundled project templates |
-| [`openplanet/`](../openplanet/TrackmaniaRLConnect/README.md) | TrackmaniaRL Connect and its optional development modules |
+| [`openplanet/`](../openplanet/TrackmaniaRLConnect/README.md) | TrackmaniaRL Connect, including optional timing and vehicle diagnostics |
 | `examples/` | Runnable Python examples and portable configurations |
 | `readme/` | User guides and API documentation |
 | `tests/` | Automated checks |

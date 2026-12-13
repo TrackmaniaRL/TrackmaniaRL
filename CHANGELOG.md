@@ -16,9 +16,9 @@
   `tools.activation_film`. Use `python -m benchmarks.single_map` to plan runs
   and generate reports. Git now ignores the root `experiments/` directory.
 - Generated projects link to [TrackmaniaRL Connect](https://openplanet.dev/plugin/sac_getdata)
-  in Plugin Manager. Both Connect source builds add optional on-demand
-  sampling. The development build also includes Input Lag Control and
-  Vehicle Diagnostics. You can enable each module separately.
+  in Plugin Manager. One Connect source archive now includes on-demand
+  telemetry, input lag control and both vehicle capture modes. Each is
+  off by default and has its own setting.
 - SD-SAC uses mean absolute replay priorities. PPO checks normalizer formats
   before restoring weights. Full distributed checkpoints require both evaluation
   rankings.

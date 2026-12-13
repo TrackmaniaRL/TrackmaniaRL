@@ -93,7 +93,8 @@ class OpenPlanetClient:
                 if remaining_s <= 0.0:
                     raise ConnectionError(
                         "OpenPlanet telemetry disconnected and did not accept a new "
-                        f"connection within {self.timeout_s:g}s"
+                        f"connection within {self.timeout_s:g}s. Check 'Stream telemetry' "
+                        f"in TrackmaniaRL Connect and the address {self.host}:{self.port}."
                     ) from error
                 sleep(min(0.1, remaining_s))
 

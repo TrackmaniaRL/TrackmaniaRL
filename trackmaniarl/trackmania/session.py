@@ -75,7 +75,9 @@ class OpenPlanetSessionClient:
             raise
         except OSError as exc:
             raise OpenPlanetSessionUnavailableError(
-                f"OpenPlanet session command {command!r} failed: {exc}"
+                f"OpenPlanet session command {command!r} failed: {exc}. "
+                f"Verify the 'Check map and session' setting in TrackmaniaRL Connect "
+                f"and the address {self.host}:{self.port}."
             ) from exc
 
     @staticmethod

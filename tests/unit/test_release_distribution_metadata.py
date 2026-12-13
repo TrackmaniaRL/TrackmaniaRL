@@ -18,24 +18,27 @@ def test_distribution_retains_attribution() -> None:
     assert "This repository originated from TMRL" in (REPOSITORY / "NOTICE").read_text()
 
 
-def test_connect_keeps_diagnostics_out_of_public_build(tmp_path: Path) -> None:
-    public = build_openplanet.build_connect(tmp_path)
-    development = build_openplanet.build_connect(tmp_path, development=True)
-    with zipfile.ZipFile(public) as release, zipfile.ZipFile(development) as dev:
-        shared = {"Connect.as", "Telemetry.as", "OnDemandTelemetry.as"}
-        assert set(release.namelist()) == shared | {"Main.as", "info.toml"}
-        assert all(release.read(name) == dev.read(name) for name in shared)
-        assert b"siteid = 421" in release.read("info.toml")
-        assert b"siteid" not in dev.read("info.toml")
-        assert {"InputLagControl.as", "CaptureSession.as", "VehicleDiagnostics.as"} <= set(
-            dev.namelist()
-        )
-        assert b"EnableInputLagControl = false" in dev.read("Main.as")
-        assert b"EnableVehicleDiagnostics = false" in dev.read("Main.as")
-        code = b"\n".join(release.read(name) for name in release.namelist())
-        assert b"EnableOnDemandTelemetry = false" in code
-        assert b"Dev::" not in code
-        assert b"FakeInputLag" not in code
+def test_connect_packages_one_plugin_with_opt_in_diagnostics(tmp_path: Path) -> None:
+    with zipfile.ZipFile(build_openplanet.build_connect(tmp_path)) as plugin:
+        files = plugin.namelist()
+        assert [name for name in files if name.endswith("info.toml")] == ["info.toml"]
+        assert [name for name in files if name.endswith("Main.as")] == ["Main.as"]
+        assert b"siteid = 421" in plugin.read("info.toml")
+        assert {
+            "Connect.as",
+            "Telemetry.as",
+            "OnDemandTelemetry.as",
+            "InputLagControl.as",
+            "VehicleDiagnostics/VehicleDiagnostics.as",
+            "VehicleDiagnostics/CaptureSession.as",
+            "VehicleDiagnostics/CaptureBuffer.as",
+            "VehicleDiagnostics/MonitorServer.as",
+        } <= set(files)
+        main = plugin.read("Main.as").decode()
+        for setting in ("TelemetryStream", "SessionChecks"):
+            assert f"bool Enable{setting} = true;" in main
+        for setting in ("OnDemandTelemetry", "InputLagControl", "StateCopy", "VehicleInputs"):
+            assert f"bool Enable{setting} = false;" in main
 
 
 def test_wheel_rejects_repository_only_openplanet_plugins(

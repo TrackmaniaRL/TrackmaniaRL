@@ -135,9 +135,15 @@ class NoArtificialLagLease:
         self.events.append({"host_perf_counter_ns": time.perf_counter_ns(), **event})
 
     def _connect(self) -> None:
-        self._socket = socket.create_connection(
-            ("127.0.0.1", self.config.port), self.config.timeout_seconds
-        )
+        try:
+            self._socket = socket.create_connection(
+                ("127.0.0.1", self.config.port), self.config.timeout_seconds
+            )
+        except ConnectionRefusedError as error:
+            error.add_note(
+                f"Check 'Enable Input Lag Control' in Connect (port {self.config.port})."
+            )
+            raise
         self._socket.settimeout(self.config.timeout_seconds)
         self._buffer.clear()
 
