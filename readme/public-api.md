@@ -10,6 +10,7 @@ An importable implementation module is not automatically a supported extension p
 | `trackmaniarl.RunSpec` | Parse and validate run configuration |
 | `trackmaniarl.resolve_run` | Construct configured components |
 | `trackmaniarl.Trainer` | Local training and full-checkpoint resume |
+| `trackmaniarl.evaluation` | Aggregate episode metrics and verify benchmark artifacts |
 | `trackmaniarl.__version__` | Inspect the installed package version |
 | Exports in `trackmaniarl.core` | Runtime protocols, data, replay and training results |
 | `trackmaniarl.project.scaffold.create_project` | Generate a separate application project |
@@ -18,7 +19,7 @@ An importable implementation module is not automatically a supported extension p
 The [configuration reference](configuration.md) defines accepted configuration
 fields. The [support matrix](../docs/support-status.md) describes supported
 combinations. Package versions, RunSpec versions and checkpoint schema versions
-are separate contracts; consult the [changelog](../CHANGELOG.md) before upgrading.
+are separate contracts.
 Exact resume additionally checks run and architecture fingerprints.
 
 ## Extension boundaries
@@ -30,9 +31,8 @@ reward and encoder. Custom components do not require changes to the library.
 
 `trackmaniarl.commands`, underscore-prefixed helpers and runtime implementation
 modules are internal. Import public names through the facades above when available.
-`trackmaniarl.experiments` contains research tooling;
-their importability does not give them the stable SDK contract. Existing paths
-remain available for historical configurations and reproductions.
+Experiment runners under `trackmaniarl.experiments` can change between
+releases. Use `trackmaniarl.evaluation` for metrics.
 
 ## Resource ownership
 

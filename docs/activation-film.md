@@ -48,8 +48,8 @@ the complete first film series with the ghost enabled. Take 03 supersedes it.
 From a source checkout with the local recording and archive present:
 
 ```powershell
-uv run python -m experiments.activation_film.verify artifacts/activation-film/take-03-no-ghost --full-path
-uv run --with imageio-ffmpeg --with opencv-python python -m experiments.activation_film.flow artifacts/activation-film/take-03-no-ghost artifacts/activation-film/neural-drive-new-export.mp4 --finish-time "36.658 s"
+uv run python -m tools.activation_film.verify artifacts/activation-film/take-03-no-ghost --full-path
+uv run --with imageio-ffmpeg --with opencv-python python -m tools.activation_film.flow artifacts/activation-film/take-03-no-ghost artifacts/activation-film/neural-drive-new-export.mp4 --finish-time "36.658 s"
 ```
 
 The enrichment command runs once and refuses to overwrite `path-tensors.npz`.
@@ -67,8 +67,8 @@ and checkpoint, choose a new empty output directory:
 ```powershell
 $Config = 'my-trackmania-agent/sub37-iqn-gnn-simba-v107j-s17-human-recovery.yaml'
 $Checkpoint = 'my-trackmania-agent/artifacts/sub37-iqn-gnn-simba-v107i-s17-incident-gated-recovery/checkpoints/fastest-eval-policy-00000348-at-update-00000433.pt'
-uv run --with imageio-ffmpeg python -m experiments.activation_film.capture --config "$Config" --checkpoint "$Checkpoint" --output artifacts/activation-film/new-take --trials 5
-uv run python -m experiments.activation_film.verify artifacts/activation-film/new-take
+uv run --with imageio-ffmpeg python -m tools.activation_film.capture --config "$Config" --checkpoint "$Checkpoint" --output artifacts/activation-film/new-take --trials 5
+uv run python -m tools.activation_film.verify artifacts/activation-film/new-take
 ```
 
 Capture requires the visible Trackmania window on the matching map, Openplanet
@@ -323,7 +323,7 @@ From the repository root:
 $Run = 'my-trackmania-agent/artifacts/sub37-v108-benchmark-neighbors-20260907T234730538820'
 $Checkpoint = 'my-trackmania-agent/artifacts/sub37-iqn-gnn-simba-v107i-s17-incident-gated-recovery/checkpoints/fastest-eval-policy-00000348-at-update-00000433.pt'
 $Video = 'my-trackmania-agent/artifacts/v108-night-20260908-state-aware.mkv'
-uv run python -m experiments.sub37.audit_activation_sources "$Run" "$Checkpoint" "$Video"
+uv run python -m benchmarks.tmrl_test_track.audit_activation_sources "$Run" "$Checkpoint" "$Video"
 ```
 
 The completed local audit is `artifacts/activation-film/source-audit.json`.

@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import importlib.metadata
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,32 @@ def _run(arguments: list[str], cwd: Path) -> str:
     return result.stdout
 
 
+def _check_examples(examples: Path, work: Path) -> None:
+    """Run the examples with the installed package and no checkout on sys.path."""
+    import numpy as np
+
+    from trackmaniarl.core.spec import RunSpec
+    from trackmaniarl.trackmania.reward_points import save_reward_points
+
+    python = [sys.executable, "-I"]
+    output = _run([*python, str(examples / "nearest_neighbor_filter.py")], work)
+    original, filtered = (json.loads(line) for line in output.splitlines())
+    assert original["selected_action"] == filtered["proposed_action"] == 2
+    assert filtered["selected_action"] == 1
+
+    save_reward_points(
+        work / "synthetic.reward.npz",
+        np.array([[0, 0, 0], [10, 0, 0]]),
+        map_uid="synthetic",
+    )
+    for model in ("gru", "stack"):
+        config = work / f"camera-{model}-iqn.yaml"
+        shutil.copyfile(examples / config.name, config)
+        _run([*python, str(examples / "camera_behavior_cloning.py"), "prepare", config.name], work)
+        spec = RunSpec.from_yaml(config.with_stem(config.stem + "-bc"))
+        assert spec.run_id == f"synthetic-driving-{model}-bc"
+
+
 def main() -> None:
     import trackmaniarl
 
@@ -31,18 +58,28 @@ def main() -> None:
     if installed.is_relative_to(checkout / "trackmaniarl"):
         raise RuntimeError("Smoke test requires an installed wheel, not the source checkout")
     assert trackmaniarl.__version__ == importlib.metadata.version("TrackmaniaRL")
+    files = importlib.metadata.files("TrackmaniaRL")
+    assert files
+    assert not any(path.parts[0] in {"benchmarks", "experiments", "tools"} for path in files), (
+        "Checkout-only code was installed with the library"
+    )
     for namespace in (
         "core",
         "algorithms",
         "models",
         "trackmania",
+        "evaluation",
+        "evaluation.artifacts",
         "experiments",
+        "trackmania.imitation_learning.camera.training",
+        "policies",
         "observability",
         "distributed",
     ):
         importlib.import_module(f"trackmaniarl.{namespace}")
     with tempfile.TemporaryDirectory(prefix="trackmaniarl-release-") as temporary:
         work = Path(temporary)
+        _check_examples(checkout / "examples", work)
         cli = [sys.executable, "-m", "trackmaniarl"]
         _run([*cli, "--help"], work)
         _run([*cli, "--version"], work)
@@ -77,6 +114,8 @@ def main() -> None:
                 {
                     "version": trackmaniarl.__version__,
                     "installed_import": True,
+                    "camera_configs_prepared": 2,
+                    "nearest_neighbor_filter": True,
                     "help": True,
                     "templates": 2,
                     "inspect": True,

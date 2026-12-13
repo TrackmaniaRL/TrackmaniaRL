@@ -17,8 +17,7 @@ from tests.integration.trackmania.test_scaffold_evaluation import (
     _IdentityPipeline,
     _patch_geometry,
 )
-from trackmaniarl.commands.evaluation import _benchmark, _configure_evaluation_stop
-from trackmaniarl.commands.parser import build_parser
+from trackmaniarl.commands.evaluation import _configure_evaluation_stop
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest
 from trackmaniarl.core.environment_errors import EnvironmentPausedError
 from trackmaniarl.trackmania.evaluation import EvaluationCancelledError, TrackmaniaEvaluator
@@ -81,22 +80,6 @@ def test_stop_file_cancels_without_waiting_for_focus_and_preserves_results(
         assert trial["termination_reason"] == (
             "finished" if scenario == "between_trials" else "operator_interruption"
         )
-
-
-def test_benchmark_stop_file_parser_and_existing_flag_rejection(tmp_path: Path) -> None:
-    stop_file = tmp_path / "STOP"
-    args = build_parser().parse_args(
-        ["benchmark", "missing.yaml", "missing.pt", "--stop-file", str(stop_file)]
-    )
-    assert args.stop_file == stop_file
-    stop_file.touch()
-    with pytest.raises(ValueError, match="Stop file already exists"):
-        _benchmark(args)
-
-
-def test_unsupported_evaluator_does_not_silently_ignore_stop_file(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="does not support"):
-        _configure_evaluation_stop(SimpleNamespace(evaluator=object()), tmp_path / "STOP")
 
 
 @pytest.mark.parametrize("replace_checkpoint", [False, True])

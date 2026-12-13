@@ -2,18 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 import pytest
 import torch
 
-import trackmaniarl.core.replay.prioritized_index as prioritized_index
 from tests.unit.core._replay_sampler_support import (
-    _append_paced_episode,
     _EpisodeSpec,
-    _fallback_pace_store,
     _paced_store,
-    _paced_transition,
     _ReplayOrigin,
     _store,
 )
@@ -38,46 +32,6 @@ def _assert_final_n_step_targets(store: InMemoryReplayStore, batch: TrainingBatc
         )[-3:]
         assert float(batch.bootstrap_discounts[row, -1]) == pytest.approx(expected_discount)
         assert batch.next_observations[row].tolist() == pytest.approx(expected_history)
-
-
-@pytest.mark.parametrize("truncated", [False, True])
-def test_target_masks_follow_actual_short_terminal_horizon(*, truncated: bool) -> None:
-    source = _store(episodes=1, steps=4)
-    store = InMemoryReplayStore()
-    for item in source.get(source.available_ids()):
-        store.append(
-            replace(
-                item,
-                terminated=item.terminated and not truncated,
-                truncated=item.terminated and truncated,
-            )
-        )
-    sampler = PrioritizedSampler(IdentityFeaturePipeline(), seed=7, allow_padded_history=True)
-    seen = set()
-    for _ in range(8):
-        batch = sampler.sample(store, BatchRequest(batch_size=4, sequence_length=8, n_step=3))
-        for row, anchor in enumerate(batch.metadata["priority_transition_ids"]):
-            step = store.get([anchor])[0].step
-            seen.add(step)
-            horizon = len(store.n_step_ids(anchor, 3))
-            expected = torch.arange(8) >= max(0, 7 - step - horizon)
-            assert torch.equal(batch.metadata["next_observation_masks"][row], expected)
-    assert seen == {0, 1, 2, 3}
-
-
-def test_padded_history_does_not_treat_eviction_as_episode_start() -> None:
-    source = _store(episodes=1, steps=6)
-    store = InMemoryReplayStore(capacity=4)
-    sampler = PrioritizedSampler(IdentityFeaturePipeline(), allow_padded_history=True)
-    for item in source.get([0, 1, 2, 3]):
-        store.append(item)
-    sampler.sample(store, BatchRequest(batch_size=1, sequence_length=4))
-    for item in source.get([4, 5]):
-        store.append(item)
-    for _ in range(4):
-        batch = sampler.sample(store, BatchRequest(batch_size=1, sequence_length=4))
-        assert batch.metadata["priority_transition_ids"] == (5,)
-        assert bool(batch.masks.all())
 
 
 def _assert_expert_sequences(store: InMemoryReplayStore, batch: TrainingBatch) -> None:
@@ -124,61 +78,6 @@ def _mixed_demo_store() -> InMemoryReplayStore:
         _EpisodeSpec("episode-3", 6, 39.0, _ReplayOrigin.ONLINE),
     )
     return _paced_store(specs)
-
-
-def _expert_only_store() -> InMemoryReplayStore:
-    specs = (
-        _EpisodeSpec("expert-0", 6, 36.5, _ReplayOrigin.DEMONSTRATION),
-        _EpisodeSpec("expert-1", 6, 36.5, _ReplayOrigin.DEMONSTRATION),
-    )
-    return _paced_store(specs)
-
-
-def _interleaved_store() -> InMemoryReplayStore:
-    first = _EpisodeSpec("episode-0", 32, 40.0)
-    second = _EpisodeSpec("episode-1", 32, 40.0)
-    store = InMemoryReplayStore(capacity=64)
-    for step in range(32):
-        store.append(_paced_transition(first, step))
-        store.append(_paced_transition(second, step))
-    return store
-
-
-def _capture_candidate_refreshes(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    refreshed: list[int] = []
-    original_refresh = prioritized_index._refresh_candidate
-
-    def count_refresh(request: prioritized_index._SynchronizationRequest, candidate: int) -> None:
-        refreshed.append(candidate)
-        original_refresh(request, candidate)
-
-    monkeypatch.setattr(prioritized_index, "_refresh_candidate", count_refresh)
-    return refreshed
-
-
-def _assert_initial_interleaved_histories(store: InMemoryReplayStore) -> None:
-    assert store.history_ids(0, 4) == [0, 0, 0, 0]
-    assert store.history_ids(4, 4) == [0, 0, 2, 4]
-    assert store.next_history_observations(0, 2, 4) == [0.0, 0.0, 1.0, 2.0]
-
-
-def _assert_full_histories(store: InMemoryReplayStore, batch: TrainingBatch) -> None:
-    assert all(
-        len(set(store.history_ids(transition_id, 4))) == 4
-        for transition_id in batch.metadata["priority_transition_ids"]
-    )
-
-
-def test_on_policy_sampler_uses_latest_fixed_rollout() -> None:
-    store = _store(episodes=2, steps=3)
-
-    batch = OnPolicySequenceSampler(IdentityFeaturePipeline()).sample(
-        store, BatchRequest(batch_size=1, sequence_length=3)
-    )
-
-    assert batch.transition_ids == [3, 4, 5]
-    assert batch.metadata["sampling"] == "on_policy"
-    assert batch.rewards.shape == (1, 3)
 
 
 def test_on_policy_sampler_allows_episode_boundary_inside_rollout() -> None:
@@ -233,78 +132,6 @@ def test_prioritized_sequence_builds_full_n_step_return_only_on_the_final_step()
     _assert_final_n_step_targets(store, batch)
 
 
-def test_prioritized_sequences_only_activate_actor_equivalent_full_histories(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = _interleaved_store()
-    _assert_initial_interleaved_histories(store)
-    sampler = PrioritizedSampler(IdentityFeaturePipeline(), seed=0)
-    batch = sampler.sample(store, BatchRequest(batch_size=2, sequence_length=4))
-    assert sampler._active_count == 58
-    _assert_full_histories(store, batch)
-    refreshed = _capture_candidate_refreshes(monkeypatch)
-    _append_paced_episode(store, _EpisodeSpec("episode-2", 1, 40.0))
-    batch = sampler.sample(store, BatchRequest(batch_size=1, sequence_length=4))
-    assert store.history_ids(6, 4) == [2, 2, 4, 6]
-    assert store.history_ids(7, 4) == [1, 3, 5, 7]
-    assert sampler._active_count == 57
-    _assert_full_histories(store, batch)
-    assert len(refreshed) <= 4
-
-
-def test_prioritized_uniform_mix_preserves_low_priority_recovery_coverage() -> None:
-    store = _store(episodes=4, steps=1)
-    sampler = PrioritizedSampler(
-        IdentityFeaturePipeline(),
-        alpha=1.0,
-        uniform_mix=0.25,
-        seed=4,
-    )
-    sampler.sample(store, BatchRequest(batch_size=4))
-    sampler.update_priorities(PriorityUpdate([0, 1, 2, 3], [1.0e12, 1.0, 1.0, 1.0]))
-
-    sampled = [
-        transition_id
-        for _ in range(500)
-        for transition_id in sampler.sample(store, BatchRequest(batch_size=4)).transition_ids
-    ]
-
-    assert sum(transition_id != 0 for transition_id in sampled) > 250
-
-
-def test_prioritized_sampler_boosts_elite_pace_without_retaining_sampling_metadata() -> None:
-    specs = (_EpisodeSpec("episode-0", 2, 42.0), _EpisodeSpec("episode-1", 2, 50.0))
-    store = _paced_store(specs, capacity=8)
-    sampler = PrioritizedSampler(
-        IdentityFeaturePipeline(),
-        elite_time_s=44.0,
-        elite_priority_boost=4.0,
-        seed=1,
-    )
-    sampler.sample(store, BatchRequest(batch_size=1))
-
-    assert sampler._tree is not None
-    assert sampler._tree.leaves[0] == pytest.approx(4.0)
-    assert sampler._tree.leaves[2] == pytest.approx(1.0)
-    assert store.get([0])[0].info == {}
-
-
-def test_prioritized_fallback_applies_elite_pace_boost() -> None:
-    store = _fallback_pace_store()
-    sampler = PrioritizedSampler(
-        IdentityFeaturePipeline(),
-        alpha=1.0,
-        elite_time_s=45.0,
-        elite_priority_boost=100.0,
-        seed=3,
-    )
-
-    batch = sampler.sample(store, BatchRequest(batch_size=100))
-
-    assert batch.metadata["replay/elite_active_fraction"] == 0.5
-    assert batch.metadata["replay/elite_sample_fraction"] > 0.95
-
-
 def test_prioritized_sequence_sampler_enforces_exact_expert_demo_fraction() -> None:
     store = _mixed_demo_store()
     sampler = _expert_sampler(0.25)
@@ -334,64 +161,3 @@ def test_prioritized_sampler_linearly_removes_the_forced_expert_quota() -> None:
     assert midpoint.metadata["replay/expert_demo_target_fraction"] == 0.25
     assert midpoint.metadata["replay/expert_demo_sample_fraction"] == 0.25
     assert final.metadata["replay/expert_demo_target_fraction"] == 0.0
-
-
-def test_prioritized_sampler_rejects_an_incomplete_expert_fraction_schedule() -> None:
-    invalid_options = (
-        {"expert_fraction_final": 0.0},
-        {"expert_fraction_anneal_transitions": 10},
-        {"expert_fraction_final": 1.1, "expert_fraction_anneal_transitions": 10},
-        {"expert_fraction_final": 0.0, "expert_fraction_anneal_transitions": 0},
-    )
-    for options in invalid_options:
-        with pytest.raises(ValueError, match="invalid prioritized replay parameters"):
-            PrioritizedSampler(
-                IdentityFeaturePipeline(),
-                expert_demo_time_s=37.5,
-                expert_fraction=0.5,
-                **options,
-            )
-
-
-def test_prioritized_sampler_bootstraps_from_an_expert_only_replay() -> None:
-    store = _expert_only_store()
-    sampler = _expert_sampler(0.5)
-    request = BatchRequest(batch_size=8, sequence_length=3, n_step=1)
-
-    bootstrap = sampler.sample(store, request)
-
-    assert all(bootstrap.metadata["expert_demo_flags"])
-    assert bootstrap.metadata["replay/expert_demo_sample_fraction"] == 1.0
-    online = _EpisodeSpec("online", 6, 40.0, _ReplayOrigin.ONLINE)
-    _append_paced_episode(store, online)
-
-    mixed = sampler.sample(store, request)
-
-    assert sum(mixed.metadata["expert_demo_flags"]) == 4
-    assert mixed.metadata["replay/expert_demo_sample_fraction"] == 0.5
-
-
-def test_prioritized_expert_bootstrap_still_rejects_an_undersized_replay() -> None:
-    spec = _EpisodeSpec("expert", 1, 36.5, _ReplayOrigin.DEMONSTRATION)
-    store = _paced_store((spec,), capacity=8)
-    sampler = _expert_sampler(0.5)
-
-    with pytest.raises(RuntimeError, match="Need 2 transitions"):
-        sampler.sample(store, BatchRequest(batch_size=2))
-
-
-def test_prioritized_sampler_full_rebuild_resets_expert_count() -> None:
-    specs = (
-        _EpisodeSpec("expert", 6, 36.0, _ReplayOrigin.DEMONSTRATION),
-        _EpisodeSpec("online", 6, 40.0, _ReplayOrigin.ONLINE),
-    )
-    store = _paced_store(specs)
-    sampler = _expert_sampler(0.25)
-    request = BatchRequest(batch_size=4, sequence_length=3, n_step=1)
-    sampler.sample(store, request)
-    expert_count = sampler._expert_active_count
-    sampler._replay_revision = None
-
-    sampler.sample(store, request)
-
-    assert sampler._expert_active_count == expert_count

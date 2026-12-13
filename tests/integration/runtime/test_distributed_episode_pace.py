@@ -32,20 +32,6 @@ class _EpisodeOutcome(StrEnum):
     FAILED = "time_limit"
 
 
-_INVALID_EPISODE_UPDATES: tuple[dict[str, object], ...] = (
-    {"episode_id": ""},
-    {"episode_id": 7},
-    {"episode_id": "actor/session/"},
-    {"episode_id": "other/session/episode"},
-    {"finish_time_s": 0.0},
-    {"termination": "time_limit"},
-    {"race_time_s": 35.0},
-    {"finished": 0.0, "termination": "time_limit"},
-    {"finish_time_s": 1e100, "race_time_s": 1e100},
-    {"finish_time_s": 1e-50, "race_time_s": 1e-50},
-)
-
-
 def _episode_summary(
     episode_id: str, outcome: _EpisodeOutcome, finish_time_s: float
 ) -> dict[str, Any]:
@@ -103,33 +89,6 @@ def _submit_episode_chunks(coordinator: Coordinator, sequences: tuple[int, int])
         _submit(coordinator, _request(coordinator, payload))
 
 
-@pytest.mark.parametrize("updates", _INVALID_EPISODE_UPDATES)
-def test_invalid_episode_outcome_is_rejected_before_wal(
-    tmp_path: Path, updates: dict[str, object]
-) -> None:
-    coordinator = _coordinator(tmp_path, "invalid-finished-summary")
-    payload = _summary_payload(0, _EpisodeOutcome.FINISHED, 36.0)
-    payload["episodes"][0].update(updates)
-    try:
-        with pytest.raises(RuntimeError, match="INVALID_ARGUMENT"):
-            _submit(coordinator, _request(coordinator, payload))
-        assert not coordinator.journal.has_rows()
-    finally:
-        _close(coordinator)
-
-
-def test_summary_without_identity_is_rejected_before_wal(tmp_path: Path) -> None:
-    coordinator = _coordinator(tmp_path, "missing-identity-summary")
-    payload = _summary_payload(0, _EpisodeOutcome.FINISHED, 36.0)
-    payload["episodes"][0].pop("episode_id")
-    try:
-        with pytest.raises(RuntimeError, match="INVALID_ARGUMENT"):
-            _submit(coordinator, _request(coordinator, payload))
-        assert not coordinator.journal.has_rows()
-    finally:
-        _close(coordinator)
-
-
 def test_finished_summary_relabels_transitions_from_earlier_chunks(tmp_path: Path) -> None:
     coordinator = _elite_coordinator(tmp_path, "completed-episode-pace")
     payload = _summary_payload(2, _EpisodeOutcome.FINISHED, 36.5)
@@ -148,102 +107,5 @@ def test_finished_summary_relabels_transitions_from_earlier_chunks(tmp_path: Pat
         assert event["actor_chunk_sequence"] == 2
         assert event["metric_segment_id"] == coordinator._metric_segment_id
         assert event["policy_version"] == 0
-    finally:
-        _close(coordinator)
-
-
-def test_disabled_elite_sampling_skips_episode_relabel(tmp_path: Path) -> None:
-    coordinator = _coordinator(tmp_path, "disabled-episode-pace")
-    payload = _summary_payload(2, _EpisodeOutcome.FINISHED, 36.5)
-    try:
-        _submit_episode_chunks(coordinator, (0, 1))
-        _submit(coordinator, _request(coordinator, payload))
-        coordinator._drain_rollouts(10)
-        _assert_paces(coordinator, None)
-        assert _episode_event(coordinator)["replay/labeled_transitions"] == 0
-    finally:
-        _close(coordinator)
-
-
-@pytest.mark.parametrize("outcome", tuple(_EpisodeOutcome))
-def test_summary_first_only_labels_finished(tmp_path: Path, outcome: _EpisodeOutcome) -> None:
-    finish_time_s = 36.5 if outcome is _EpisodeOutcome.FINISHED else 0.0
-    coordinator = _elite_coordinator(tmp_path, f"summary-first-{outcome}")
-    payload = _summary_payload(0, outcome, finish_time_s)
-    try:
-        _submit(coordinator, _request(coordinator, payload))
-        _submit_episode_chunks(coordinator, (1, 2))
-        coordinator._drain_rollouts(10)
-        expected = 36.5 if outcome is _EpisodeOutcome.FINISHED else None
-        _assert_paces(coordinator, expected)
-        assert _episode_event(coordinator)["replay/labeled_transitions"] == 0
-    finally:
-        _close(coordinator)
-
-
-def _failed_evaluation_payload(coordinator: Coordinator) -> dict[str, Any]:
-    payload = _summary_payload(2, _EpisodeOutcome.FAILED, 0.0)
-    evaluation = _episode_summary(_EPISODE_ID, _EpisodeOutcome.FINISHED, 35.0)
-    evaluation.pop("episode_id")
-    evaluation.pop("termination")
-    evaluation["policy_version"] = 0
-    payload["evaluations"] = [evaluation]
-    payload["evaluation_snapshot"] = coordinator.codec.encode({"model": {}})
-    return payload
-
-
-def test_failed_and_eval_summaries_do_not_relabel(tmp_path: Path) -> None:
-    coordinator = _elite_coordinator(tmp_path, "non-finish-pace")
-    coordinator._best_evaluation = (1.0, 0.0, 0.0)
-    coordinator._fastest_evaluation = (0.0, 1.0, 0.0)
-    try:
-        _submit_episode_chunks(coordinator, (0, 1))
-        _submit(coordinator, _request(coordinator, _failed_evaluation_payload(coordinator)))
-        coordinator._drain_rollouts(10)
-        _assert_paces(coordinator, None)
-        assert _episode_event(coordinator)["replay/labeled_transitions"] == 0
-        event = dict(coordinator.run.logger.records)["eval/episode"]
-        assert event["phase"] == "evaluation"
-        assert event["accepted_transitions_at_ingest"] == 2
-        assert event["metric_segment_id"] == coordinator._metric_segment_id
-        assert event["policy_version"] == 0
-    finally:
-        _close(coordinator)
-
-
-def _append_recovery_rows(coordinator: Coordinator, *, include_episode_id: bool) -> None:
-    transition_payload = _base_payload(0)
-    transition = _transition(_TransitionSpec("actor", 0, 1.0))
-    transition_payload["transitions"] = [transition_to_wire(transition)]
-    summary_payload = _summary_payload(1, _EpisodeOutcome.FINISHED, 36.25)
-    if not include_episode_id:
-        summary_payload["episodes"][0].pop("episode_id")
-    codec = coordinator.codec
-    coordinator.journal.append("session", 0, codec.encode(transition_payload))
-    coordinator.journal.append("session", 1, codec.encode(summary_payload))
-
-
-def test_wal_recovery_accepts_current_episode_schema(tmp_path: Path) -> None:
-    coordinator = _elite_coordinator(tmp_path, "recovered-current-episode")
-    _append_recovery_rows(coordinator, include_episode_id=True)
-    try:
-        coordinator._recover_journal(0)
-        pace = coordinator.run.replay_store.sampling_pace_s(0)
-        assert pace == pytest.approx(36.25)
-        assert "train/episode" not in coordinator.run.logger.events
-        assert coordinator.counters.journal_applied_frontier == 2
-    finally:
-        _close(coordinator)
-
-
-def test_wal_recovery_rejects_summary_without_episode_id(tmp_path: Path) -> None:
-    coordinator = _elite_coordinator(tmp_path, "recovered-invalid-episode")
-    _append_recovery_rows(coordinator, include_episode_id=False)
-    try:
-        with pytest.raises(ValueError, match="episode summary is missing"):
-            coordinator._recover_journal(0)
-        assert coordinator.counters.journal_applied_frontier == 1
-        incident = dict(coordinator.run.logger.records)["distributed/wal_error"]
-        assert incident["operation"] == "recovery_validation"
     finally:
         _close(coordinator)

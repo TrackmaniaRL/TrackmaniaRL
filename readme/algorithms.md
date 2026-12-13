@@ -1,6 +1,6 @@
 # Algorithms
 
-This page describes the algorithm implementations in TrackmaniaRL 1.5.0 with
+This page describes the algorithm implementations in TrackmaniaRL 1.4.1 with
 RunSpec 2.0. It is a support contract, not a claim that a class reproduces every
 detail, hyperparameter, benchmark, or result from the paper whose name it uses.
 The paper links identify the closest primary reference.
@@ -233,9 +233,7 @@ components:
 The QR-DQN regression objective sums over learned prediction quantiles and averages
 over target samples, as in Algorithm 1. It preserves batch/sequence positions for
 the learner's mask and importance weighting. Increasing the fixed quantile count
-therefore changes the loss and gradient scale; older checkpoints using the former
-pairwise mean must retain their original frozen runtime. This correction does not
-change the regression reductions used by IQN, FQF or the SAC family.
+therefore changes the loss and gradient scale.
 
 ### IQN
 
@@ -579,12 +577,11 @@ Trackmania baseline with the full 78-action environment table.
 Successful synthetic tests do not establish driving quality or readiness for
 long training. Treat this learner as a research option.
 
-Prioritized replay uses `priority_td_error: mean_absolute`: for target `y`, the
-priority is `(|Q1-y| + |Q2-y|)/2`. The old `|mean(Q1,Q2)-y|` could assign zero
-priority when both critics were wrong in opposite directions. Historical
-checkpoints require explicit `priority_td_error: mean_value` to retain their
-original sampling trajectory; the loader rejects silent switches. This change
-does not affect uniform sampling. `critic/twin_td_mae`, `critic/twin_td_rmse` and
+For target `y`, prioritized replay uses `(|Q1-y| + |Q2-y|)/2`. Taking the
+absolute values first prevents opposite critic errors from cancelling. SD-SAC
+rejects checkpoints that lack this priority rule or use a different one.
+Uniform sampling ignores replay priorities.
+`critic/twin_td_mae`, `critic/twin_td_rmse` and
 `critic/priority_cancellation_fraction` expose residuals hidden by a mean critic.
 Existing `critic/td_rmse` remains the mean-value residual for continuity.
 

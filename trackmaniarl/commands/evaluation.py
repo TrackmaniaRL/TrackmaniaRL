@@ -113,6 +113,9 @@ def _evaluate_checkpoint(
     prepare_run(run)
     _load_checkpoint(run, checkpoint_path)
     record_run_attempt(run)
+    bind = getattr(run.evaluator, "bind_benchmark_files", None)
+    if callable(bind):
+        bind()
     metrics = dict(run.evaluator.evaluate(run.learner.policy()))
     artifact = _load_evaluation_artifact(run.run_dir)
     return _artifact_trials(artifact), metrics, _artifact_checkpoint(artifact)

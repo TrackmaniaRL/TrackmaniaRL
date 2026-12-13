@@ -1,10 +1,8 @@
-"""Synthetic contracts verify plumbing; they never qualify either engine."""
+"""Exercise native and Connect transitions with synthetic data."""
 
 import copy
-import hashlib
-import json
 import struct
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -16,21 +14,15 @@ from trackmaniarl.core.data import BatchRequest
 from trackmaniarl.trackmania.common_training import (
     COMMON6_PROFILE,
     ClockSpec,
-    CommonFeaturePipeline,
-    CommonPolylineReference,
     CommonReplayStore,
     CommonSampler,
     CommonTrainingContract,
     CommonTransitionInput,
     DurationUpdateBudget,
-    ProjectionLimits,
-    QualificationEvidence,
     RewardMeasurement,
     RewardSpec,
     make_learner,
     make_transition,
-    require_paired_comparison,
-    validate_transition,
 )
 from trackmaniarl.trackmania.common_training.contract import sha256
 from trackmaniarl.trackmania.common_training.learning import lazy_targets
@@ -93,126 +85,6 @@ def source(  # noqa: PLR0913 - explicit test fixture axes
     )
 
 
-@pytest.mark.parametrize("profile", [None, COMMON6_PROFILE])
-def test_both_raw_backends_share_real_tensor_reward_and_model(profile: str | None) -> None:
-    selected = contract(**({"observation_profile": profile} if profile else {}))
-    windows = make_transition(source(), selected)
-    native = make_transition(source(backend="native-headless"), selected)
-    assert torch.equal(windows.observation, native.observation)
-    assert torch.equal(windows.next_observation, native.next_observation)
-    assert windows.reward == native.reward == pytest.approx(0.087)
-    assert windows.observation.shape == (selected.feature_dim,)
-    selected.require_checkpoint(json.loads(json.dumps(selected.envelope())))
-
-
-def test_common6_does_not_read_excluded_rpm_gear_fields() -> None:
-    selected = contract(observation_profile=COMMON6_PROFILE)
-    packet = endpoint("windows-connect33")
-    packet["raw"][17:19] = [np.nan, np.nan]
-    values = CommonFeaturePipeline(selected).transform_observation(packet)
-    assert values.shape == (6,)
-    assert torch.isfinite(values).all()
-    with pytest.raises(ValueError, match="actual finite"):
-        CommonFeaturePipeline(contract()).transform_observation(packet)
-    native = endpoint("native-headless")
-    native_packet = bytearray.fromhex(native["raw"]["native76Hex"])
-    struct.pack_into("<f", native_packet, 40, float("nan"))
-    native["raw"]["native76Hex"] = native_packet.hex()
-    assert torch.equal(CommonFeaturePipeline(selected).transform_observation(native), values)
-
-
-def test_complete_serialized_contract_roundtrip_rejects_missing_conversion() -> None:
-    selected = contract(observation_profile=COMMON6_PROFILE)
-    saved = json.loads(json.dumps(selected.envelope()))
-    restored = CommonTrainingContract.from_envelope(saved)
-    assert restored.envelope() == selected.envelope()
-    del saved["clock"]["seconds_per_tick"]
-    with pytest.raises(TypeError, match="seconds_per_tick"):
-        CommonTrainingContract.from_envelope(saved)
-
-
-def test_shared_polyline_projection_is_continuous_and_binds_full_json(tmp_path: Path) -> None:
-    payload = json.dumps(
-        {
-            "points": [[0, 0, 0], [10, 0, 0], [10, 0, 10]],
-            "source": {"fixture": True},
-            "nativeTimes": [0, 10, 20],
-        }
-    ).encode()
-    full_sha = hashlib.sha256(payload).hexdigest()
-    path = tmp_path / "reference.json"
-    path.write_bytes(payload)
-    reference = CommonPolylineReference.from_json(path, expected_sha256=full_sha)
-    result = reference.project_world([3, 4, 0])
-    assert result.segment_index == 0
-    assert result.segment_fraction == pytest.approx(0.3)
-    assert result.progress_units == pytest.approx(3)
-    assert result.deviation_units == pytest.approx(4)
-    assert reference.project_world([10, 0, 0]).segment_index == 0
-    assert reference.project_world([10, 0, 7]).progress_units == pytest.approx(17)
-    measured = reference.measure_world(([3, 4, 0], [10, 0, 7]), finished=True)
-    spec = reference.reward_spec()
-    assert spec.reference_sha256 == full_sha
-    assert spec.coordinate_unit == "engine-world-unit"
-    assert spec.score(measured, 0.05) == pytest.approx(21.39)
-    path.write_bytes(payload + b" ")
-    with pytest.raises(ValueError, match="SHA-256"):
-        CommonPolylineReference.from_json(path, expected_sha256=full_sha)
-
-
-def test_projection_limits_reject_without_clamping_or_inferred_motion() -> None:
-    raw = json.dumps([[0, 0, 0], [10, 0, 0]]).encode()
-    reference = CommonPolylineReference(
-        raw,
-        expected_sha256=hashlib.sha256(raw).hexdigest(),
-        limits=ProjectionLimits(max_deviation_units=2, max_progress_delta_units=3),
-    )
-    with pytest.raises(ValueError, match="deviation rejection limit"):
-        reference.project_world([3, 4, 0])
-    with pytest.raises(ValueError, match="progress rejection limit"):
-        reference.measure_world(([0, 0, 0], [8, 0, 0]), finished=False)
-
-
-def test_stationary_reference_samples_preserve_continuous_arc_and_original_index() -> None:
-    raw = json.dumps([[0, 0, 0], [0, 0, 0], [10, 0, 0], [10, 0, 0], [20, 0, 0]]).encode()
-    reference = CommonPolylineReference(raw, expected_sha256=hashlib.sha256(raw).hexdigest())
-    projected = reference.project_world([15, 2, 0])
-    assert projected.segment_index == 3
-    assert projected.segment_fraction == pytest.approx(0.5)
-    assert projected.progress_units == pytest.approx(15)
-    assert projected.deviation_units == pytest.approx(2)
-
-
-def test_both_backend_features_use_the_same_shared_projection() -> None:
-    raw = json.dumps([[0, 10, 20], [100, 10, 20]]).encode()
-    reference = CommonPolylineReference(raw, expected_sha256=hashlib.sha256(raw).hexdigest())
-    selected = contract(observation_profile=COMMON6_PROFILE, reward=reference.reward_spec())
-    pipeline = CommonFeaturePipeline(selected)
-    measurements = []
-    for backend in ("windows-connect33", "native-headless"):
-        before = pipeline.transform_observation(endpoint(backend))
-        after = pipeline.transform_observation(endpoint(backend, position=2))
-        measurements.append(reference.measure_features((before, after), finished=False))
-    assert measurements[0] == measurements[1]
-
-
-def test_unknown_clock_mapping_is_not_inferred_from_iterations_or_timestamps() -> None:
-    kwargs = asdict(contract().clock)
-    for changes in (
-        {"seconds_per_tick": None},
-        {"evidence_sha256": None},
-        {"unit": "unknown"},
-        {"seconds_per_tick": 1.0},
-    ):
-        with pytest.raises(ValueError, match=r"required|disagree"):
-            ClockSpec(**{**kwargs, **changes})
-    for before, after in ((10, 10), (11, 10), (None, 50), (10, np.nan)):
-        with pytest.raises(ValueError, match=r"timestamps required|finite number required"):
-            make_transition(
-                replace(source(), before_timestamp=before, after_timestamp=after), contract()
-            )
-
-
 def test_terminal_is_ragged_and_truncation_requires_actual_next() -> None:
     selected = contract()
     terminal = make_transition(source(terminated=True, elapsed_ms=20), selected)
@@ -241,100 +113,6 @@ def test_terminal_is_ragged_and_truncation_requires_actual_next() -> None:
     ):
         with pytest.raises(ValueError, match=r"NEXT|both"):
             make_transition(invalid, selected)
-
-
-def test_reward_and_endpoint_metadata_cannot_silently_change_in_replay() -> None:
-    selected = contract()
-    row = make_transition(source(), selected)
-    for changed in (
-        replace(row, reward=123),
-        replace(row, observation=torch.zeros(8)),
-        replace(row, next_observation=torch.zeros(8)),
-        replace(row, action=40),
-    ):
-        with pytest.raises(ValueError, match="differ"):
-            validate_transition(changed, selected)
-
-
-@pytest.mark.parametrize(
-    "field",
-    [
-        "reset_profile",
-        "input_schedule",
-        "observation_semantics",
-        "clock",
-        "reward",
-        "gamma",
-        "discount_reference_seconds",
-        "updates_per_reference",
-        "observation_profile",
-    ],
-)
-def test_checkpoints_bind_every_training_contract(field: str) -> None:
-    selected = contract()
-    replacement = {
-        "clock": replace(selected.clock, evidence_sha256=sha256("other mapping")),
-        "reward": replace(selected.reward, finish_bonus=21),
-        "gamma": 0.99,
-        "discount_reference_seconds": 0.1,
-        "updates_per_reference": 0.5,
-        "observation_profile": COMMON6_PROFILE,
-    }.get(field, "changed")
-    changed = replace(selected, **{field: replacement})
-    with pytest.raises(ValueError, match="incompatible"):
-        changed.require_checkpoint(selected.envelope())
-    with pytest.raises(ValueError, match="incompatible"):
-        selected.require_checkpoint({})
-
-
-def test_duration_credit_ignores_replay_capacity_and_keeps_short_steps_fractional() -> None:
-    selected = contract()
-    replay, budget = CommonReplayStore(selected, capacity=2), DurationUpdateBudget(selected)
-    for _ in range(20):
-        row = make_transition(source(elapsed_ms=10), selected)
-        replay.append(row)
-        budget.credit(row)
-    assert len(replay) == 2
-    assert budget.transitions == 20
-    assert budget.elapsed_seconds == pytest.approx(0.2)
-    assert budget.integral_available == 1
-    budget.consume()
-    assert budget.credit_available == pytest.approx(0)
-    with pytest.raises(ValueError, match="no duration-earned"):
-        budget.consume()
-    restored = DurationUpdateBudget(selected)
-    restored.load_state_dict(budget.state_dict())
-    assert restored.state_dict() == budget.state_dict()
-
-
-def test_synthetic_and_incomplete_evidence_cannot_qualify_learning_comparison() -> None:
-    selected = contract()
-    model_hashes = (sha256("same weights"), sha256("same weights"))
-    with pytest.raises(ValueError, match="offline plumbing"):
-        require_paired_comparison((selected, selected), initial_model_sha256=model_hashes)
-    with pytest.raises(ValueError, match="synthetic"):
-        replace(selected, purpose="qualified-training")
-    real_clock = replace(selected.clock, synthetic=False)
-    with pytest.raises(ValueError, match="reset_sha256"):
-        replace(selected, clock=real_clock, purpose="qualified-training")
-    evidence = QualificationEvidence(
-        **{
-            name: real_clock.evidence_sha256 if name == "clock_mapping_sha256" else sha256(name)
-            for name in asdict(QualificationEvidence())
-        }
-    )
-    qualified = replace(selected, clock=real_clock, evidence=evidence, purpose="qualified-training")
-    require_paired_comparison((qualified, qualified), initial_model_sha256=model_hashes)
-    with pytest.raises(ValueError, match="contracts differ"):
-        require_paired_comparison(
-            (qualified, replace(qualified, reset_profile="other")),
-            initial_model_sha256=model_hashes,
-        )
-    with pytest.raises(ValueError, match="identical model"):
-        require_paired_comparison(
-            (qualified, qualified),
-            initial_model_sha256=(model_hashes[0], sha256("other weights")),
-        )
 
 
 @pytest.mark.parametrize("profile", [None, COMMON6_PROFILE])
@@ -384,6 +162,13 @@ def test_cpu_update_checkpoint_replay_sampler_and_optimizer_resume(
         checkpoint,
     )
     saved = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    restored_budget = DurationUpdateBudget(selected)
+    restored_budget.load_state_dict(saved["budget"])
+    assert restored_budget.state_dict() == budget.state_dict()
+    del saved["budget"]["elapsed_seconds_exact_numerator"]
+    del saved["budget"]["elapsed_seconds_exact_denominator"]
+    with pytest.raises(ValueError, match="exact elapsed"):
+        restored_budget.load_state_dict(saved["budget"])
     twin.load_state_dict(saved["learner"])
     other_replay, other_sampler = CommonReplayStore(selected, 8), CommonSampler(selected)
     other_replay.load_state_dict(saved["replay"])

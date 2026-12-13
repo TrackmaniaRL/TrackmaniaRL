@@ -25,15 +25,21 @@ impact in the pull request.
 
 ## Where changes belong
 
-- stable interfaces, data and runtime mechanics: `trackmaniarl.core`;
-- reusable learner/objective implementations: `trackmaniarl.algorithms`;
-- frame encoders, temporal cores, heads, value strategies and model composition:
-  `trackmaniarl.models`;
-- Trackmania/OpenPlanet behavior only: `trackmaniarl.trackmania`;
-- actor/learner transport and durability: `trackmaniarl.distributed`;
-- logging/artifacts: `trackmaniarl.observability`;
-- experiment orchestration: `trackmaniarl.experiments`;
-- application-specific behavior: a generated extension project.
+| Change | Location |
+| --- | --- |
+| Stable interfaces, data and runtime behavior | `trackmaniarl.core` |
+| Learners and objectives | `trackmaniarl.algorithms` |
+| Encoders, temporal cores, heads and value strategies | `trackmaniarl.models` |
+| Trackmania and OpenPlanet integration | `trackmaniarl.trackmania` |
+| Actor and learner communication and recovery | `trackmaniarl.distributed` |
+| Logs and artifacts | `trackmaniarl.observability` |
+| Policy filters | `trackmaniarl.policies` |
+| Evaluation metrics | `trackmaniarl.evaluation` |
+| Reusable experiment orchestration | `trackmaniarl.experiments` |
+| Reproducible studies and map-specific settings | `benchmarks/` in this repository |
+
+Keep application code in a generated extension project. Store private campaigns
+and outputs in the ignored `experiments/` directory at the repository root.
 
 Keep the public CLI portable: `trackmaniarl init` and `trackmaniarl validate`
 must behave the same on Windows and Linux. Avoid local file access, environment

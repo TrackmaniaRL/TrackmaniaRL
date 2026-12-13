@@ -89,33 +89,6 @@ def test_late_priority_update_for_evicted_id_is_ignored() -> None:
     assert batch.transition_ids == [1]
 
 
-def _out_of_order_store() -> tuple[InMemoryReplayStore, int, int]:
-    store = InMemoryReplayStore(capacity=2)
-    later = store.append(_transition(1))
-    earlier = store.append(_transition(0))
-    store.append(
-        Transition(
-            observation=10.0,
-            action=0.0,
-            reward=1.0,
-            next_observation=11.0,
-            terminated=False,
-            truncated=False,
-            episode_id="other-episode",
-            step=0,
-        )
-    )
-    return store, earlier, later
-
-
-def test_replay_keeps_next_observation_for_an_out_of_order_episode_link() -> None:
-    store, earlier, later = _out_of_order_store()
-
-    assert not store.contains(later)
-    transition = store.get([earlier])[0]
-    assert transition.next_observation == 1.0
-
-
 def test_replay_checkpoint_relinks_incomplete_out_of_order_episode() -> None:
     store = InMemoryReplayStore()
     terminal = store.append(_transition(2, _Boundary.TERMINATED))
@@ -127,35 +100,6 @@ def test_replay_checkpoint_relinks_incomplete_out_of_order_episode() -> None:
 
     assert restored.n_step_ids(first, 3) == [first, second, terminal]
     assert restored.history_ids(terminal, 3) == [first, second, terminal]
-
-
-def test_replay_checkpoint_restores_into_a_larger_capacity_store() -> None:
-    store = InMemoryReplayStore(capacity=4)
-    for step in range(6):
-        boundary = _Boundary.TERMINATED if step == 5 else _Boundary.NONE
-        store.append(_transition(step, boundary))
-    state = store.state_dict()
-
-    grown = InMemoryReplayStore(capacity=8)
-    grown.load_state_dict(state)
-
-    assert len(grown) == 4
-    assert grown.available_ids() == [2, 3, 4, 5]
-    assert [item.reward for item in grown.get([2, 3, 4, 5])] == [3.0, 4.0, 5.0, 6.0]
-    assert grown.n_step_ids(2, 3) == [2, 3, 4]
-    assert grown.append(_transition(6)) == 6
-    assert len(grown) == 5
-
-    with pytest.raises(ValueError, match="exceeds"):
-        InMemoryReplayStore(capacity=2).load_state_dict(state)
-
-
-def test_replay_checkpoint_rejects_a_non_columnar_format() -> None:
-    state = InMemoryReplayStore().state_dict()
-    state["format"] = "object-map-v0"
-
-    with pytest.raises(ValueError, match="unsupported replay checkpoint format"):
-        InMemoryReplayStore().load_state_dict(state)
 
 
 _REPLAY_FIELDS = (

@@ -265,14 +265,9 @@ def _evaluation_timing(case: _EvaluationCase) -> dict[str, float]:
 def _progress_metrics() -> dict[str, float]:
     return {
         "progress_bin/90_100/action_count": 2.0,
-        "progress_bin/90_100/action_entropy": 0.5,
+        "progress_bin/90_100/action_histogram_entropy_normalized": 0.5,
         "progress_bin/90_100/action_coverage": 0.25,
         "progress_bin/90_100/q_margin_mean": 1.5,
         "progress_bin/90_100/q_margin_min": 0.75,
         "progress_bin/90_100/q_max_mean": 3.0,
     }
-
-
-def _queue_backlog(coordinator: Coordinator) -> None:
-    for chunk in range(3):
-        coordinator._rollouts.put((chunk + 1, time.monotonic()))

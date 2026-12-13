@@ -23,21 +23,6 @@ class EvaluationJournalMixin:
     def _metadata_value(self, key: str) -> str:
         raise NotImplementedError
 
-    def evaluation_state(self) -> str | None:
-        with self._lock:
-            row = self._connection.execute(
-                "SELECT value FROM metadata WHERE key = 'evaluation_delivery'"
-            ).fetchone()
-        return None if row is None else str(row[0])
-
-    def save_evaluation_state(self, state: str) -> None:
-        with self._lock:
-            self._connection.execute(
-                "INSERT OR REPLACE INTO metadata(key, value) VALUES ('evaluation_delivery', ?)",
-                (state,),
-            )
-            self._connection.commit()
-
     def evaluation_delivery(self) -> tuple[set[str], dict[str, dict[str, Any]], int] | None:
         with self._lock, self._connection:
             # Multiple SELECTs must observe the same database version even if
@@ -47,6 +32,10 @@ class EvaluationJournalMixin:
                 "SELECT value FROM metadata WHERE key = 'evaluation_delivery_frontier'"
             ).fetchone()
             if row is None:
+                if self._connection.execute(
+                    "SELECT 1 FROM metadata WHERE key = 'evaluation_delivery'"
+                ).fetchone():
+                    raise JournalSchemaError("unsupported JSON evaluation delivery state")
                 return None
             due = {
                 str(item[0])
@@ -121,7 +110,6 @@ class EvaluationJournalMixin:
                 "VALUES ('evaluation_delivery_frontier', ?)",
                 (str(frontier),),
             )
-            self._connection.execute("DELETE FROM metadata WHERE key = 'evaluation_delivery'")
 
     def is_canonical_evaluation(self, actor_id: str, assignment_id: str, row_id: int) -> bool:
         """Persist the first row while allowing replay of that row after a crash.

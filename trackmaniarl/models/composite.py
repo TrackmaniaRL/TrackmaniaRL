@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from hashlib import sha256
@@ -58,6 +58,25 @@ def history_padding(masks: torch.Tensor, shape: tuple[int, int]) -> torch.Tensor
     if not shape[1] or not bool(masks[:, -1].all()) or bool((masks[:, :-1] & ~masks[:, 1:]).any()):
         raise ValueError("history masks must contain only a missing prefix")
     return (~masks).sum(dim=1)
+
+
+def unroll_padded_history(  # noqa: PLR0913 - explicit temporal core and replay context
+    unroll: Callable[[torch.Tensor, int], torch.Tensor],
+    features: torch.Tensor,
+    padding: torch.Tensor,
+    burn_in: int,
+) -> torch.Tensor:
+    """Skip synthetic episode prefixes and restore the original batch and loss alignment."""
+    rows = []
+    outputs = []
+    for start in torch.unique(padding).tolist():
+        indices = (padding == start).nonzero(as_tuple=True)[0]
+        values = unroll(features[indices, start:], max(0, burn_in - start))
+        values = torch.nn.functional.pad(values, (0, 0, max(0, start - burn_in), 0))
+        rows.append(indices)
+        outputs.append(values)
+    order = torch.cat(rows).argsort()
+    return torch.cat(outputs)[order]
 
 
 def _flatten_sequence(observation: PyTree, batch_size: int, time_steps: int) -> PyTree:
@@ -158,17 +177,7 @@ class CompositeValueModel(nn.Module):
         if not bool(padding.any()):
             return self.encode_sequence(observation, layout, burn_in)
         features = batch.restore(self.encode_frames(batch.frames))
-        rows = []
-        outputs = []
-        for start in torch.unique(padding).tolist():
-            indices = (padding == start).nonzero(as_tuple=True)[0]
-            values = self.temporal.unroll(features[indices, start:], max(0, burn_in - start))
-            # Invalid output positions still exist for the existing loss mask.
-            values = torch.nn.functional.pad(values, (0, 0, max(0, start - burn_in), 0))
-            rows.append(indices)
-            outputs.append(values)
-        order = torch.cat(rows).argsort()
-        return torch.cat(outputs)[order]
+        return unroll_padded_history(self.temporal.unroll, features, padding, burn_in)
 
     def support(
         self,

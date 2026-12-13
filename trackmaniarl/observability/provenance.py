@@ -61,7 +61,6 @@ class _SourceTree:
     dirty: bool | None
     tracked: frozenset[str]
     candidates: tuple[str, ...]
-    patch: bytes
 
 
 def _git(root: Path, *arguments: str) -> bytes:
@@ -113,7 +112,6 @@ def _source_tree(root: Path, *, restricted: bool = False) -> _SourceTree:
         bool(_git(git_root, "status", "--porcelain=v1", "-z")),
         tracked,
         candidates,
-        b"",
     )
 
 
@@ -123,7 +121,7 @@ def _unversioned_tree(root: Path) -> _SourceTree:
         for path in root.rglob("*")
         if path.is_file() and not _EXCLUDED_PARTS.intersection(path.relative_to(root).parts)
     )
-    return _SourceTree(root, root, False, None, None, frozenset(), candidates, b"")
+    return _SourceTree(root, root, False, None, None, frozenset(), candidates)
 
 
 def _included(name: str) -> bool:
@@ -194,10 +192,9 @@ def capture_source_snapshot(
     An installed wheel archives its package sources without claiming a Git HEAD.
     Supply ``root`` explicitly for a separate project's custom components; an
     explicit root limits the snapshot to that directory even inside a Git repo.
-    New snapshots retain an empty patch file for compatibility: source.zip
-    contains current source bytes without reintroducing deleted secrets.
-    Call with a quiescent tree before collection; changes detected while capturing
-    fail rather than yield a mixed snapshot. The destination must be local.
+    The archive contains the current source bytes, including local edits.
+    Use a local destination and finish editing first. Capture fails if the
+    source changes while the archive is being assembled.
     """
     package = Path(__file__).resolve().parents[1]
     source_root = Path(root).resolve() if root is not None else package
@@ -207,12 +204,11 @@ def capture_source_snapshot(
     if not payloads:
         raise ValueError(f"No source/configuration files found in {source_root}")
     identity = {
-        "schema_version": 1,
+        "schema_version": 2,
         "git_revision": tree.revision,
         "dirty": tree.dirty,
         "files": records,
         "omitted": omitted,
-        "patch_sha256": hashlib.sha256(tree.patch).hexdigest(),
     }
     snapshot_id = hashlib.sha256(
         json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
@@ -233,8 +229,6 @@ def capture_source_snapshot(
         }
     directory.mkdir(parents=True, exist_ok=True)
     _write_archive(archive, payloads)
-    patch_path = directory / "working-tree.patch"
-    _write_bytes(patch_path, tree.patch)
     result = {
         **identity,
         "status": "captured",
@@ -244,7 +238,6 @@ def capture_source_snapshot(
         "scope": "source/configuration; ignored datasets, weights and external modules excluded",
         "archive_path": str(archive),
         "archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
-        "patch_path": str(patch_path),
     }
     _write_bytes(
         manifest_path,
@@ -305,17 +298,17 @@ def _write_bytes(path: Path, content: bytes) -> None:
 def validate_source_snapshot(manifest_path: str | Path) -> dict[str, Any]:
     """Verify the adjacent bundle's identity, archive and every source member.
 
-    Use source.zip and working-tree.patch beside the manifest, not old absolute
-    paths on the originating machine. Hashes establish byte identity, not whether
+    Read source.zip beside the manifest so the bundle can move between
+    machines. Hashes establish byte identity. They cannot establish whether
     the claimed experiment actually used those bytes.
     """
     path = Path(manifest_path).resolve(strict=True)
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(manifest, dict):
         raise ValueError("Source snapshot manifest must be an object")
-    if manifest.get("schema_version") != 1 or manifest.get("status") != "captured":
-        raise ValueError("Source snapshot requires captured schema_version 1")
-    fields = ("schema_version", "git_revision", "dirty", "files", "omitted", "patch_sha256")
+    if manifest.get("schema_version") != 2 or manifest.get("status") != "captured":
+        raise ValueError("Source snapshot requires captured schema_version 2")
+    fields = ("schema_version", "git_revision", "dirty", "files", "omitted")
     if any(key not in manifest for key in fields):
         raise ValueError("Source snapshot is missing identity fields")
     identity = {key: manifest[key] for key in fields}
@@ -325,14 +318,11 @@ def validate_source_snapshot(manifest_path: str | Path) -> dict[str, Any]:
     if manifest.get("snapshot_id") != expected:
         raise ValueError("Source snapshot identity failed integrity check")
     archive_path = path.parent / "source.zip"
-    patch_path = path.parent / "working-tree.patch"
     if hashlib.sha256(archive_path.read_bytes()).hexdigest() != manifest.get("archive_sha256"):
         raise ValueError(f"Source archive failed integrity check: {archive_path}")
-    if hashlib.sha256(patch_path.read_bytes()).hexdigest() != manifest["patch_sha256"]:
-        raise ValueError("Source patch failed integrity check")
     expected_files = _snapshot_members(manifest["files"])
     _validate_archive_members(archive_path, expected_files)
-    return {**manifest, "archive_path": str(archive_path), "patch_path": str(patch_path)}
+    return {**manifest, "archive_path": str(archive_path)}
 
 
 def _validate_archive_members(path: Path, expected: dict[str, dict[str, Any]]) -> None:

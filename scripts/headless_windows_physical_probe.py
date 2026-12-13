@@ -135,6 +135,8 @@ def verify_capture(report: dict[str, Any]) -> None:
 class PhysicalProbeClient:
     """One arm connection, bounded background drain, verified restoration on exit."""
 
+    connect_setting = "Capture vehicle state"
+
     def __init__(self, port: int = 19178, *, timeout_seconds: float = 1.0) -> None:
         if type(port) is not int or not 1 <= port <= 65535:
             raise ValueError("valid loopback port required")
@@ -226,6 +228,8 @@ class PhysicalProbeClient:
             return self
         except BaseException as error:
             self._close_socket()
+            if isinstance(error, ConnectionRefusedError) and not self._arm_requested:
+                error.add_note(f"Check '{self.connect_setting}' in Connect (port {self.port}).")
             # A lost/malformed arm ACK does not prove no hook was installed.
             if self._arm_requested:
                 try:

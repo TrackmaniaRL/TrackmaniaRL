@@ -93,12 +93,6 @@ def requested_pilot_clock(spec: RunSpec) -> str:
     return validate_clock_source(spec.metadata.get("wall_clock_source", "monotonic"))
 
 
-def for_four_hour_budget(spec: RunSpec) -> RunSpec:
-    if requested_pilot_seconds(spec) != 14400:
-        raise ValueError("four-hour wall-clock stop required by this compatibility entry")
-    return for_wall_clock_budget(spec)
-
-
 def for_wall_clock_budget(spec: RunSpec) -> RunSpec:
     """Raise only the incidental transition stop; preserve the approved task.
 
@@ -117,7 +111,7 @@ def for_wall_clock_budget(spec: RunSpec) -> RunSpec:
         )
         or spec.training.evaluation_stop_min_finish_rate is not None
     ):
-        raise ValueError("explicit historical schedules and four-hour wall-clock stop required")
+        raise ValueError("explicit exploration and replay schedules required for a timed run")
     data = spec.model_dump(mode="json")
     data["training"]["total_transitions"] = sys.maxsize
     return RunSpec.model_validate(data)

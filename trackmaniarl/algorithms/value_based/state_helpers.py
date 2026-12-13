@@ -92,7 +92,8 @@ def _clear_optimizer_state(value: object) -> Mapping[str, Any] | None:
 def load_state_dict(learner: DiscreteValueLearner, state: Mapping[str, Any]) -> None:
     validate_checkpoint_v2(state)
     assert isinstance(learner.model, CompositeValueModel)
-    _validate_architecture(learner.model, state["architecture_fingerprint"])
+    if state["architecture_fingerprint"] != learner.model.architecture_fingerprint():
+        raise ValueError("checkpoint architecture fingerprint does not match the model")
     learner._load_modules(learner.model, cast(Mapping[str, Any], state["online"]))
     learner._load_modules(learner.target_model, cast(Mapping[str, Any], state["target"]))
     _restore_optimizers(learner, cast(Mapping[str, Any], state["optimizers"]))
@@ -131,12 +132,12 @@ def _restore_training(learner: DiscreteValueLearner, training: Mapping[str, Any]
 def load_policy_state_dict(learner: DiscreteValueLearner, state: Mapping[str, Any]) -> None:
     validate_policy_checkpoint_v2(state)
     assert isinstance(learner.model, CompositeValueModel)
-    _validate_architecture(learner.model, state["architecture_fingerprint"])
+    _validate_policy_architecture(learner.model, state["architecture_fingerprint"])
     learner._load_modules(learner.model, cast(Mapping[str, Any], state["online"]))
     learner.target_model.load_state_dict(learner.model.state_dict(), strict=True)
 
 
-def _validate_architecture(model: CompositeValueModel, fingerprint: str) -> None:
+def _validate_policy_architecture(model: CompositeValueModel, fingerprint: str) -> None:
     if fingerprint == model.architecture_fingerprint():
         return
     if fingerprint != model.legacy_architecture_fingerprint():

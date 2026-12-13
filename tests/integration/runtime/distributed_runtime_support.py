@@ -22,7 +22,6 @@ from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.distributed.actor import ActorRuntime
 from trackmaniarl.distributed.coordinator import Coordinator
 from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
-from trackmaniarl.distributed.journal import RolloutJournal
 from trackmaniarl.distributed.protocol import (
     PROTOCOL_VERSION,
     transition_to_wire,
@@ -128,12 +127,6 @@ class _Logger:
 
 def _spawn_probe(queue: Any) -> None:
     queue.put("spawn-ok")
-
-
-def _append_journal_then_exit(path: str, payload: bytes) -> None:
-    journal = RolloutJournal(Path(path))
-    journal.append("crashed-session", 0, payload)
-    os._exit(23)
 
 
 def _submit_rollout_then_exit(path: str) -> None:

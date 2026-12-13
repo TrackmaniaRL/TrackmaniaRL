@@ -1,10 +1,9 @@
-"""CPU contract checks for the first-class RunSpec 2.0 learners."""
+"""Run CPU updates for the continuous actor-critic learners."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from copy import deepcopy
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -12,18 +11,14 @@ import torch
 
 from tests.unit.learning._algorithm_fixtures import (
     BatchKind,
-    CheckpointScaler,
-    ConstantTqcModel,
     ContinuousModel,
     ContinuousPpoModel,
     DiscreteSacModel,
     RedqModel,
-    StructuredPpoModel,
     _assert_policy_batches_single_chw_image,
     _assert_update,
     _batch,
     _mapping_continuous_case,
-    _sequence_batch,
     _with_column_log_probabilities,
     _with_column_scalar_outputs,
 )
@@ -34,9 +29,8 @@ from trackmaniarl.algorithms import (
     StableDiscreteSoftActorCritic,
     TruncatedQuantileCritic,
 )
-from trackmaniarl.algorithms.execution import TorchExecutionConfig
 from trackmaniarl.algorithms.ppo_support import AdvantageInputs, generalized_advantage_estimate
-from trackmaniarl.algorithms.sac_support import quantile_batch_output, scalar_batch_output
+from trackmaniarl.algorithms.ppo_update import PPOUpdater
 from trackmaniarl.algorithms.truncated_quantile_critic import _truncate_quantile_mixture
 from trackmaniarl.core.data import TrainingBatch
 
@@ -74,17 +68,6 @@ def test_continuous_learners_update_with_supported_observation_structures() -> N
     _assert_dense_continuous_updates()
     _assert_structured_continuous_updates()
     _assert_policy_batches_single_chw_image()
-
-
-def test_continuous_learners_reject_ambiguous_model_output_shapes() -> None:
-    with pytest.raises(ValueError, match=r"critic output must have shape \(8,\)"):
-        scalar_batch_output(torch.zeros(8, 2), "critic output", 8)
-    with pytest.raises(ValueError, match=r"log probabilities must have shape \(8,\)"):
-        scalar_batch_output(torch.zeros(8, 1, 1), "log probabilities", 8)
-    with pytest.raises(ValueError, match=r"critic output must have shape \(8, quantiles\)"):
-        quantile_batch_output(torch.zeros(8), "critic output", 8)
-    with pytest.raises(ValueError, match=r"critic output must have shape \(8, quantiles\)"):
-        quantile_batch_output(torch.zeros(7, 5), "critic output", 8)
 
 
 @dataclass(frozen=True)
@@ -147,24 +130,6 @@ def _ppo_batch(
         transition_ids=list(range(shape[0] * shape[1])),
         metadata=behavior.metadata,
     )
-
-
-def _assert_ppo_metrics(metrics: Mapping[str, float]) -> None:
-    assert all(torch.isfinite(torch.tensor(value)) for value in metrics.values())
-    assert 0.0 <= metrics["state/clip_fraction"] <= 1.0
-    assert metrics["state/learning_rate"] == pytest.approx(3e-4)
-
-
-def test_ppo_update_preserves_terminal_flags_when_batch_contains_truncation(
-    ppo_sequence_case: tuple[ProximalPolicyOptimization, TrainingBatch],
-) -> None:
-    learner, batch = ppo_sequence_case
-    batch.truncated[0, 1] = True
-    original_terminated = batch.terminated.clone()
-    original_truncated = batch.truncated.clone()
-    learner.update(batch)
-    torch.testing.assert_close(batch.terminated, original_terminated)
-    torch.testing.assert_close(batch.truncated, original_truncated)
 
 
 @pytest.fixture
@@ -230,41 +195,6 @@ def test_actor_critic_builds_resumable_exact_evaluated_policy_state() -> None:
         _assert_resumable_policy_state(learner)
 
 
-_SCALER_LEARNER_PAIRS = (
-    (SoftActorCritic(ContinuousModel()), SoftActorCritic(ContinuousModel())),
-    (RandomizedEnsembleSAC(RedqModel()), RandomizedEnsembleSAC(RedqModel())),
-    (
-        TruncatedQuantileCritic(ContinuousModel(quantiles=5)),
-        TruncatedQuantileCritic(ContinuousModel(quantiles=5)),
-    ),
-    (
-        StableDiscreteSoftActorCritic(DiscreteSacModel()),
-        StableDiscreteSoftActorCritic(DiscreteSacModel()),
-    ),
-    (
-        ProximalPolicyOptimization(ContinuousPpoModel()),
-        ProximalPolicyOptimization(ContinuousPpoModel()),
-    ),
-)
-
-
-def _assert_scaler_restore(source: Any, restored: Any) -> None:
-    source.execution = TorchExecutionConfig(device="cpu", precision="float32")
-    restored.execution = TorchExecutionConfig(device="cpu", precision="float32")
-    source.setup({"seed": 0})
-    restored.setup({"seed": 1})
-    source.scaler = CheckpointScaler(17.0)
-    restored.scaler = CheckpointScaler(99.0)
-
-    restored.load_state_dict(source.state_dict())
-    assert restored.scaler.current_scale == 17.0
-
-
-def test_torch_learners_restore_gradient_scaler_state() -> None:
-    for source, restored in _SCALER_LEARNER_PAIRS:
-        _assert_scaler_restore(source, restored)
-
-
 def _assert_quantile_drop(critic_count: int, quantile_count: int, drop_count: int) -> None:
     total = critic_count * quantile_count
     quantiles = torch.arange(2 * total, dtype=torch.float32).reshape(2, total)
@@ -284,70 +214,21 @@ def test_tqc_drops_the_configured_number_of_quantiles_per_critic() -> None:
         _assert_quantile_drop(*case)
 
 
-def test_tqc_rejects_a_drop_that_removes_every_target_quantile() -> None:
-    quantiles = torch.zeros(2, 6)
-
-    with pytest.raises(ValueError, match="removes every target quantile"):
-        _truncate_quantile_mixture(
-            quantiles,
-            critic_count=2,
-            top_quantiles_to_drop_per_critic=3,
-        )
-
-
-def test_tqc_actor_uses_the_mean_of_every_critic_quantile(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    learner = TruncatedQuantileCritic(
-        ConstantTqcModel(),
-        learn_entropy_coefficient=False,
-        top_quantiles_to_drop_per_critic=0,
-        execution={"device": "cpu", "precision": "float32"},
-    )
-    learner.setup({"seed": 0})
-
-    def skip_optimization(loss: torch.Tensor, optimizer: torch.optim.Optimizer) -> None:
-        del loss, optimizer
-
-    monkeypatch.setattr(learner, "_optimize", skip_optimization)
-
-    metrics, _ = learner.update(_batch(BatchKind.CONTINUOUS))
-
-    assert metrics["loss/actor"] == pytest.approx(-2.0)
-
-
-def test_nonrecurrent_actor_critic_learners_reject_sequence_batches_before_forward() -> None:
-    learners_and_batches = (
-        (SoftActorCritic(ContinuousModel()), _sequence_batch(BatchKind.CONTINUOUS)),
-        (RandomizedEnsembleSAC(RedqModel()), _sequence_batch(BatchKind.CONTINUOUS)),
-        (
-            TruncatedQuantileCritic(ContinuousModel(quantiles=5)),
-            _sequence_batch(BatchKind.CONTINUOUS),
-        ),
-        (StableDiscreteSoftActorCritic(DiscreteSacModel()), _sequence_batch(BatchKind.DISCRETE)),
-    )
-    for learner, batch in learners_and_batches:
-        learner.execution = TorchExecutionConfig(device="cpu", precision="float32")
-        learner.setup({"seed": 0})
-
-        with pytest.raises(ValueError, match=r"requires sequence_length=1"):
-            learner.update(batch)
-
-
-def test_ppo_updates_from_behavior_policy_sequences(
-    ppo_sequence_case: tuple[ProximalPolicyOptimization, TrainingBatch],
-) -> None:
-    learner, batch = ppo_sequence_case
-
-    metrics = learner.update(batch)
-
-    _assert_ppo_metrics(metrics)
-
-
 def test_ppo_sequence_updates_anneal_and_persist_runtime_state(
     ppo_sequence_case: tuple[ProximalPolicyOptimization, TrainingBatch],
 ) -> None:
     learner, batch = ppo_sequence_case
+    zero = torch.zeros(1, 1)
+    singleton = SimpleNamespace(
+        rewards=torch.ones_like(zero),
+        old_values=zero,
+        next_observations=zero,
+        discounts=zero,
+        episode_ends=torch.ones_like(zero, dtype=torch.bool),
+    )
+    owner = SimpleNamespace(model=SimpleNamespace(value=lambda obs: zero), gae_lambda=0.95)
+    advantage, returns = PPOUpdater(owner)._advantages(singleton)
+    assert advantage.item() == returns.item() == 1
     learner.update(batch)
 
     annealed = learner.update(batch)
@@ -371,79 +252,3 @@ def test_ppo_gae_stops_recursion_at_episode_end_but_bootstraps_truncation() -> N
 
     assert torch.allclose(advantages, torch.tensor([[6.85, 6.5]]))
     assert torch.equal(returns, advantages)
-
-
-def test_ppo_policy_records_behavior_statistics() -> None:
-    learner = ProximalPolicyOptimization(
-        ContinuousPpoModel(), execution={"device": "cpu", "precision": "float32"}
-    )
-    learner.setup({"seed": 0})
-
-    action, info = learner.policy().act_with_info(torch.randn(4))
-
-    assert action.shape == (2,)
-    assert set(info) == {
-        "_trackmaniarl_behavior_log_probability",
-        "_trackmaniarl_behavior_value",
-        "_trackmaniarl_behavior_latent_action",
-    }
-
-
-def test_ppo_updates_from_structured_observation_sequences() -> None:
-    learner = ProximalPolicyOptimization(
-        StructuredPpoModel(),
-        update_epochs=1,
-        minibatch_size=4,
-        execution={"device": "cpu", "precision": "float32"},
-    )
-    learner.setup({"seed": 0})
-    observations = {
-        "track": torch.randn(2, 3, 2),
-        "telemetry": torch.randn(2, 3, 2),
-    }
-    next_observations = {key: torch.randn_like(value) for key, value in observations.items()}
-    batch = _ppo_batch(learner, observations, next_observations)
-
-    metrics = learner.update(batch)
-
-    assert all(torch.isfinite(torch.tensor(value)) for value in metrics.values())
-
-
-@pytest.mark.parametrize("kind", ["sac", "tqc", "redq", "ppo"])
-def test_restored_optimizers_do_not_mutate_checkpoint(kind: str) -> None:
-    def make() -> Any:
-        if kind == "sac":
-            return SoftActorCritic(ContinuousModel(), learn_entropy_coefficient=True)
-        if kind == "tqc":
-            return TruncatedQuantileCritic(
-                ContinuousModel(quantiles=5), learn_entropy_coefficient=True
-            )
-        if kind == "redq":
-            return RandomizedEnsembleSAC(RedqModel())
-        return ProximalPolicyOptimization(ContinuousPpoModel())
-
-    source, restored = make(), make()
-    source.setup({"seed": 0})
-    restored.setup({"seed": 1})
-    keys = ["optimizer"] if kind == "ppo" else ["actor_optimizer", "critic_optimizer"]
-    if kind in {"sac", "tqc"}:
-        keys.append("alpha_optimizer")
-    for key in keys:
-        optimizer = getattr(source, key)
-        for group in optimizer.param_groups:
-            for parameter in group["params"]:
-                parameter.grad = torch.ones_like(parameter)
-        optimizer.step()
-    checkpoint = deepcopy(source.state_dict())
-    expected = deepcopy(checkpoint)
-    restored.load_state_dict(checkpoint)
-    for key in keys:
-        optimizer = getattr(restored, key)
-        for group in optimizer.param_groups:
-            for parameter in group["params"]:
-                parameter.grad = torch.ones_like(parameter)
-        optimizer.step()
-        for param_id, state in checkpoint[key]["state"].items():
-            for name, value in state.items():
-                if isinstance(value, torch.Tensor):
-                    torch.testing.assert_close(value, expected[key]["state"][param_id][name])

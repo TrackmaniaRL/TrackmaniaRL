@@ -112,6 +112,8 @@ class InputConsumerProbeClient(PhysicalProbeClient):
     zero-record failure can retain independently verified cleanup evidence.
     """
 
+    connect_setting = "Capture vehicle inputs"
+
     def __init__(self, port: int = 19180, *, timeout_seconds: float = 1.0) -> None:
         super().__init__(port, timeout_seconds=timeout_seconds)
 

@@ -19,12 +19,12 @@ from scripts.headless_windows_physical_probe import (
 from scripts.input_consumer_probe import InputConsumerProbeClient, verify_capture
 
 
-def drive_three_phases(  # noqa: PLR0913 - shared driver contract plus explicit optional 006 transport
+def drive_three_phases(  # noqa: PLR0913 - shared driver contract plus optional on-demand samples
     env: Any,
     result: dict[str, Any],
     guard: Callable[[], None],
     *,
-    fresh_006: bool = False,
+    on_demand: bool = False,
     phase_profile: str = "default",
 ) -> None:
     """Retain literal observations; phase goals do not claim applied durations."""
@@ -44,10 +44,10 @@ def drive_three_phases(  # noqa: PLR0913 - shared driver contract plus explicit 
     if neutral is None:
         raise ValueError("actual action table lacks neutral without braking")
     fresh = None
-    if fresh_006:
-        from scripts.headless_telemetry006 import Telemetry006Client, Telemetry006Config
+    if on_demand:
+        from scripts.on_demand_telemetry import OnDemandTelemetryClient, OnDemandTelemetryConfig
 
-        fresh = Telemetry006Client(Telemetry006Config(timeout_s=0.4))
+        fresh = OnDemandTelemetryClient(OnDemandTelemetryConfig(timeout_s=0.4))
 
     def retain_fresh(boundary: str) -> None:
         if fresh is None:
@@ -115,7 +115,7 @@ def main() -> int:
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--game-dir", type=Path, required=True)
     parser.add_argument("--no-artificial-lag", action="store_true")
-    parser.add_argument("--fresh-telemetry006", action="store_true")
+    parser.add_argument("--on-demand-telemetry", action="store_true")
     parser.add_argument("--phase-profile", choices=("default", "long-mild-left"), default="default")
     args = parser.parse_args()
     if not args.live:
@@ -125,7 +125,7 @@ def main() -> int:
         verify_capture=verify_capture,
         drive=functools.partial(
             drive_three_phases,
-            fresh_006=args.fresh_telemetry006,
+            on_demand=args.on_demand_telemetry,
             phase_profile=args.phase_profile,
         ),
         report_name="input-consumer007.json",

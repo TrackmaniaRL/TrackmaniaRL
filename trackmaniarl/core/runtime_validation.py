@@ -36,7 +36,7 @@ def _validation_request(run: ResolvedRun) -> BatchRequest:
         return request
     return BatchRequest(
         batch_size=1,
-        sequence_length=max(2, request.sequence_length),
+        sequence_length=request.sequence_length,
         gamma=request.gamma,
     )
 

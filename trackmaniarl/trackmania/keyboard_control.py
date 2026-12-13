@@ -225,6 +225,8 @@ def restart_trackmania_editor_validation(*, guard: ResetGuard | None = None) -> 
 class KeyboardController:
     """Digital W/S/A/D controller matching keyboard-recorded demonstrations."""
 
+    collision_signal_available = False
+
     _GAS = 0x57
     _BRAKE = 0x53
     _LEFT = 0x41

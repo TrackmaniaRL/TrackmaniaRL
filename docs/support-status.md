@@ -1,4 +1,4 @@
-# Support status for 1.5.0
+# Support status for 1.4.1
 
 Tests verify contracts and failure handling. They do not prove fast driving on
 unseen maps. The [algorithm matrix](../readme/algorithms.md) is authoritative for
@@ -23,10 +23,12 @@ supported learner/replay/model combinations.
 | Graph IQN V1–V6, residual GRU, Mamba | Optional model families whose graph layers are required implementation dependencies, not public aliases |
 | W&B | Optional projection of authoritative local logs, no account required for default workflow |
 | Gemini/Optuna orchestration | Optional experiment scheduling, no speed or reliability guarantee |
-| `experiments/sub37/` | Repository-only single-map benchmark reproduction, never a default policy |
+| `benchmarks/tmrl_test_track/` | Reproduce the policy comparison on the TMRL test track from a source checkout |
+| `benchmarks/headless_diagnostics/` | Compare headless telemetry and timing against the Windows game using local captures |
+| [Camera IQN, nearest-neighbor filtering and artifact checks](../readme/driving-workflows.md) | Experimental. Tests use synthetic laps on one map. Live recording and driving still need validation. |
 | `scripts/` | Maintainer distribution checks, soak verification and analysis, not public Python API |
 
-Historical failed experiments and forensic reports stay in `experiments/` and
+Benchmark reproductions live in `benchmarks/`. Historical reports stay in
 `docs/benchmarks/`. Local checkpoints, recordings, databases and generated logs
 remain ignored and are not distributed. Preserve them separately if reproducing
 an old result. No local training data was deleted for this release cleanup.

@@ -1,4 +1,4 @@
-# Trackmania training and release workflow for 1.5.0
+# Trackmania training and release workflow for 1.4.1
 
 The default configuration below trains IQN from lidar and telemetry. The generated
 `run-ppo.yaml` trains PPO from telemetry, and `run-ppo-vision.yaml` trains PPO from
@@ -84,12 +84,15 @@ experimental because the game and compatibility layer can change independently.
 
 In Openplanet's **Plugin Manager**, install the signed
 [**TrackmaniaRL Connect**](https://openplanet.dev/plugin/sac_getdata) plugin
-(identifier `SAC_GetData`) and verify version **2.4.0**. Enable
+and verify version **2.4.0**. Enable
 [School Mode](https://openplanet.dev/docs/school-mode) on Openplanet 1.26.0 or
 newer, which blocks online play and official leaderboard submissions while the
-plugin is active. Do not copy the bundled developer-reference `.as` file into
-`Scripts` or enable an unmanaged loose TrackmaniaRL script alongside the managed
-plugin.
+plugin is active. Connect is the only TrackmaniaRL plugin you need for this setup.
+
+The [Connect source archive](../openplanet/TrackmaniaRLConnect/README.md)
+also includes optional timing and vehicle diagnostics. The signed release
+is sufficient for training.
+Install it once per game installation. You can reuse it across Python projects.
 
 <p align="center">
   <img src="../docs/diagrams/trackmania-integration-preview.svg" alt="Trackmania and signed Openplanet plugin integration boundary" width="900">
@@ -222,7 +225,7 @@ The reference baseline is a 78-action dueling IQN (`13` steering levels × `2`
 gas levels × no brake, full brake, or timed brake tap), not TQC. With default
 feature settings, each observation contains 20 normalized telemetry values, a
 `[4, 60]` car-local boundary tensor and a 60-element validity mask, all derived
-from the documented 33-field `SAC_GetData` packet and the geometry
+from the documented 33-field Connect packet and the geometry
 asset. The four lidar channels are the lateral/forward coordinates of the left
 and right boundaries. The local frame comes from `api.Position` and `vis.Dir`.
 it does not require aim-yaw telemetry. TQC remains an optional example only.
@@ -560,3 +563,31 @@ focus. This mode requires Windows; fixed-region capture remains available.
 Training and resume also accept `--stop-file PATH`. Use a path that does not
 already exist, then create the file to request orderly shutdown. Blocking native
 calls must return before the request can be observed.
+
+## Reading collision metrics
+
+A car can hit a wall and still finish. As before, `eval/crash_rate` includes
+any episode with a positive collision signal, even if the car finishes. It
+also includes episodes that ended in a crash or off track. To measure how
+often either event ended a run, use `eval/crash_terminal_rate`. Each trial
+records the cause in `crash_terminal_reason`.
+
+Check coverage before interpreting a zero collision rate.
+
+| Metric | What it measures |
+| --- | --- |
+| `eval/collision_signal_observed_fraction` | Fraction of episodes with at least one measurement |
+| `eval/collision_signal_episode_fraction` | Fraction of episodes with at least one positive signal |
+| `eval/collision_signal_coverage_complete` | 1 if every episode has steps and every step has a measurement, otherwise 0 |
+
+For each trial, `collision_signal_observed_steps` counts steps with a Boolean
+value in `collision` or `collision_detected`. `collision_signal_positive_steps`
+counts steps where the signal was true. A single impact can trigger several
+positive steps. The evaluator records the first positive step and, when
+available, the race clock, progress and signal sources.
+
+The keyboard and recording controllers have no rumble sensor. Their
+placeholder values do not count as measurements. Custom environments can set
+`collision_signal_available` to `false` on any step without a measurement.
+Each native provider sets its own detection threshold and how long a signal
+stays active. The signal alone cannot confirm a physical impact or its force.

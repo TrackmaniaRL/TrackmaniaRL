@@ -1,55 +1,51 @@
-"""Static safety contracts for probes; no native code bytes are included."""
+"""Static safety contracts for probes. Native code bytes stay out of the repo."""
 
-import hashlib
 import re
 from pathlib import Path
 
-import pytest
-
-ROOT = Path(__file__).parents[3] / "experiments/full_qr/openplanet"
+ROOT = Path(__file__).parents[3] / "openplanet/TrackmaniaRLConnect/VehicleDiagnostics"
 
 
-@pytest.mark.parametrize(
-    ("folder", "tag", "name", "stolen"),
-    [
-        ("HeadlessPhysicalProbe005", "PHYSICAL005", "Physical005", 7),
-        ("HeadlessInputConsumer007", "CONSUMER007", "Consumer007", 8),
-    ],
-)
-def test_probe_fails_closed_before_hook_and_restores_verified_snapshot(  # noqa: PLR0913
-    folder: str, tag: str, name: str, stolen: int
-) -> None:
-    source = (ROOT / folder / "Main.as").read_text(encoding="utf-8")
-    assert re.search(rf'const string {tag}_HEX_SHA256 = "[0-9a-f]{{64}}";', source)
-    assert not re.search(rf"\b{tag}_(?:HEX|PATTERN)\b", source)
+def test_capture_verifies_the_same_snapshot_before_and_after_installation() -> None:
+    source = (ROOT / "CaptureSession.as").read_text(encoding="utf-8")
+    hashes = re.findall(r'expectedHash = "([0-9a-f]{64})";', source)
+    assert len(set(hashes)) == 2
+    assert not re.search(r"\b(?:HEX|PATTERN)\b", source)
     assert not re.search(r'"[0-9a-fA-F]{128}"', source)
-    start = source.index(f"void {name}ReadSignature(")
-    end = source.index("\n}", start)
-    helper = source[start:end]
-    assert "i < 64" in helper
+    helper = source.split("void ReadSignature(", 1)[1].split("\n    }", 1)[0]
+    assert "const uint SIGNATURE_BYTES = 64;" in source
+    assert "i < MemoryBounds::SIGNATURE_BYTES" in helper
     assert 'Text::Format("%02x", value)' in helper
     assert 'Text::Format("%02X", value)' in helper
-    assert helper.index("Crypto::Sha256(observed)") < helper.index(
-        f"g_{name}OriginalVerified = true"
-    )
-    arm = source[source.index(f"void {name}Arm()") :]
-    first = arm.index(f"{name}ReadSignature(g_{name}Target)")
-    pattern = arm.index(f"Dev::FindPattern(g_{name}VerifiedPattern)")
-    recheck = arm.index(f"{name}Hex(g_{name}Target, 64) != g_{name}BeforeHex")
-    hook = arm.index(f"Dev::Hook(g_{name}Target")
-    assert first < pattern < recheck < hook
-    assert f"g_{name}BeforeHex.SubStr(0, {stolen * 2})" in arm
-    assert f"g_{name}AfterHex == g_{name}BeforeHex" in source
-    assert f"Crypto::Sha256(g_{name}BeforeHex) == {tag}_HEX_SHA256" in source
-
-
-def test_synthetic_window_hash_and_pattern_use_the_same_snapshot() -> None:
-    data = bytes((i * 3 + 7) % 256 for i in range(64))
-    lower = data.hex()
-    pattern = " ".join(f"{value:02X}" for value in data)
-    assert len(lower) == 128
-    assert bytes.fromhex(pattern) == data
+    assert helper.index("Crypto::Sha256(observed)") < helper.index("originalVerified = true")
+    arm = source.split("void Arm(", 1)[1]
     assert (
-        hashlib.sha256(lower.encode("ascii")).digest()
-        != hashlib.sha256(data[:-1].hex().encode("ascii")).digest()
+        arm.index("CheckRuntime(app)")
+        < arm.index("target.CheckPlayer(app, spec.mode)")
+        < arm.index("patch.InstallHook(target.targetAddress, spec)")
     )
+    assert source.index(
+        "patch.ReadSignature(target.targetAddress, spec.expectedHash)"
+    ) < source.index("Dev::FindPattern(patch.verifiedPattern)")
+    assert source.index(
+        "ReadHex(targetAddress, MemoryBounds::SIGNATURE_BYTES) != beforeHex"
+    ) < source.index("Dev::Hook(targetAddress")
+    assert "afterHex == beforeHex" in source
+    assert "Crypto::Sha256(beforeHex) == expectedHash" in source
+
+
+def test_each_mode_has_its_own_callback_and_instruction_length() -> None:
+    source = (ROOT / "CaptureSession.as").read_text(encoding="utf-8")
+    entry = (ROOT / "VehicleDiagnostics.as").read_text(encoding="utf-8")
+    callbacks = re.findall(
+        r'padding = (\d+);\s+instructionBytes = (\d+);\s+callbackName = "(\w+)";', source
+    )
+    assert callbacks == [("2", "7", "CaptureStateCopy"), ("3", "8", "CaptureVehicleInputs")]
+    assert "void CaptureStateCopy(uint64 rdx, uint64 r8, uint64 r9)" in entry
+    assert "void CaptureVehicleInputs(uint64 rbx, uint64 r13)" in entry
+    assert (
+        "Dev::Hook(targetAddress, spec.padding, spec.callbackName, Dev::PushRegisters::SSE)"
+        in source
+    )
+    assert "uint instructionBytes = spec.instructionBytes;" in source
+    assert "beforeHex.SubStr(0, instructionBytes * 2)" in source

@@ -1,9 +1,31 @@
 # Changelog
 
-## Unreleased
+## 1.4.1
 
-## 1.5.0
-
+- Train a camera policy from recorded laps using a GRU or four stacked
+  frames. Use the demonstrations in replay or export the policy to start IQN.
+- Filter actions by their nearest neighbors during evaluation. If the policy
+  mask excludes a held action, the agent releases it immediately.
+- Check episode metrics and saved benchmark files with `trackmaniarl.evaluation`.
+- Report how often the controller measured collisions and how many episodes
+  ended in a crash. Keyboard and recording controllers have no rumble sensor.
+- On Windows, retry SQLite WAL initialization within the existing deadline
+  when a writer exits before the system releases the journal index.
+- Run the TMRL test track benchmark from `benchmarks.tmrl_test_track`. Compare
+  game telemetry with `benchmarks.headless_diagnostics` and render videos with
+  `tools.activation_film`. Use `python -m benchmarks.single_map` to plan runs
+  and generate reports. Git now ignores the root `experiments/` directory.
+- Generated projects link to [TrackmaniaRL Connect](https://openplanet.dev/plugin/sac_getdata)
+  in Plugin Manager. One Connect source archive now includes on-demand
+  telemetry, input lag control and both vehicle capture modes. Each is
+  off by default and has its own setting.
+- SD-SAC uses mean absolute replay priorities. PPO checks normalizer formats
+  before restoring weights. Full distributed checkpoints require both evaluation
+  rankings.
+- Keep protected demonstrations intact when replay wraps. Wait for eligible
+  sequences before updating and keep collecting while the learner needs data.
+- Preserve the reward signal in one-step PPO rollouts. Restoring a prioritized
+  sampler now gives it its own copy of the replay priorities.
 - Isolate replay snapshots from caller mutation and serialize journal updates.
   Check the full n-step horizon of each transition in linked replay windows.
 - Require a supported PyTorch version when loading checkpoints and update the
@@ -11,6 +33,15 @@
 - Limit source snapshots and W&B credential discovery to the intended scope.
 - Verify that release archives match the selected Git commit and reject ambiguous
   archive paths.
+
+### Upgrade notes
+
+- Record camera laps again if you used the development v1 camera format.
+  The v2 recorder keeps measured controls from the decision packet.
+- Drain pending rollouts with the previous actor before upgrading. Startup
+  stops if it finds pending files in the old spool directory.
+- Checkpoint loaders reject unsupported PPO normalizer paths and distributed
+  checkpoints that lack evaluation rankings.
 
 ## 1.4.0
 
@@ -21,8 +52,8 @@
 - Preserve actor rollouts and evaluation assignments across distributed
   interruptions, and migrate the journal transactionally with integrity checks.
 - Improve replay sampling, observation ownership, PPO state replication, and
-  training shutdown behavior; document migration and recovery limitations.
-- Expand setup, configuration, SDK, and recovery documentation.
+  training shutdown behavior.
+- Expand setup, configuration and SDK documentation.
 
 ## 1.3.0
 

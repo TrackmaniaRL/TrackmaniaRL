@@ -35,6 +35,7 @@ def validate_pipeline_binding(pipeline: Any, asset: Any, map_spec: Any) -> None:
     from trackmaniarl.builtins.features import TransitionFeaturePipeline
     from trackmaniarl.core.builtins import IdentityFeaturePipeline
     from trackmaniarl.trackmania.common_training.features import CommonFeaturePipeline
+    from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
     from trackmaniarl.trackmania.features import LidarFeaturePipeline, TelemetryFeaturePipeline
     from trackmaniarl.trackmania.multimodal import LidarVisionFeaturePipeline
     from trackmaniarl.trackmania.native_headless.vision import RibbonVisionFeaturePipeline
@@ -46,6 +47,7 @@ def validate_pipeline_binding(pipeline: Any, asset: Any, map_spec: Any) -> None:
         TelemetryFeaturePipeline,
         TransitionFeaturePipeline,
         CommonFeaturePipeline,
+        DrivingVisionFeaturePipeline,
         VisionFeaturePipeline,
         PreparedVisionFeaturePipeline,
         RibbonVisionFeaturePipeline,

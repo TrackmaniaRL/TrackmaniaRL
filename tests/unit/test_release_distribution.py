@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-import tarfile
 import tomllib
-import zipfile
 from pathlib import Path
 from typing import cast
 
@@ -15,13 +13,6 @@ from scripts import check_distribution
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 PINNED_ACTION = re.compile(r"[^@]+@[0-9a-f]{40}")
-CPU_TORCH_ENV = {
-    "TORCH_CPU_INDEX": "https://download.pytorch.org/whl/cpu",
-    "TORCH_CPU_VERSION": "2.13.0+cpu",
-}
-CPU_THREAD_ENV = {"OMP_NUM_THREADS": "2", "MKL_NUM_THREADS": "2"}
-LOCKED_DEV_EXPORT = "uv export --quiet --locked --group dev --prune torch"
-CPU_REQUIREMENTS = "--with-requirements .ci-dev-requirements.txt"
 
 
 def test_archive_validator_accepts_every_declared_public_extra() -> None:
@@ -48,75 +39,6 @@ def _jobs() -> dict[str, dict[str, object]]:
 def _step_named(job: dict[str, object], name: str) -> dict[str, object]:
     steps = cast(list[dict[str, object]], job["steps"])
     return next(step for step in steps if step.get("name") == name)
-
-
-def _assert_locked_cpu_gate(job: dict[str, object], required: tuple[str, ...]) -> None:
-    commands = _commands(job)
-    assert LOCKED_DEV_EXPORT in commands
-    assert "--no-hashes" not in commands
-    assert "uv sync" not in commands
-    cpu_runs = [
-        str(step["run"])
-        for step in cast(list[dict[str, object]], job["steps"])
-        if CPU_REQUIREMENTS in str(step.get("run", ""))
-    ]
-    assert cpu_runs
-    for command in cpu_runs:
-        assert "uv run --isolated --no-project --no-config" in command
-        assert '--index "${{ env.TORCH_CPU_INDEX }}"' in command
-        assert '--with "torch==${{ env.TORCH_CPU_VERSION }}"' in command
-    assert all(fragment in commands for fragment in required)
-
-
-def test_cpu_index_commands_resolve_dependencies_across_indexes() -> None:
-    for name in ("ci.yml", "release.yml"):
-        workflow = yaml.safe_load(
-            (REPOSITORY / ".github" / "workflows" / name).read_text(encoding="utf-8")
-        )
-        commands = "\n".join(_commands(job) for job in workflow["jobs"].values())
-        cpu_runs = [
-            line
-            for line in commands.splitlines()
-            if "uv run " in line and "TORCH_CPU_INDEX" in line
-        ]
-        assert cpu_runs
-        for command in cpu_runs:
-            assert "--index-strategy unsafe-best-match" in command, command
-            assert "TORCH_CPU_VERSION" in command, command
-
-
-def _assert_windows_wheel_validation_requires_cpu_torch() -> None:
-    workflow = _workflow()
-    verify = _jobs()["verify-dist"]
-    step = _step_named(verify, "Verify wheel CLI and generated project on Windows")
-    command = str(step["run"])
-    assert step["if"] == "runner.os == 'Windows'"
-    assert "UV_INDEX" not in cast(dict[str, str], step["env"])
-    assert "'UV_INDEX':" not in str(workflow)
-    assert (
-        '$config.Replace("https://download.pytorch.org/whl/cu132", $env:TORCH_CPU_INDEX)' in command
-    )
-    assert "generated Windows project resolved a CUDA Torch wheel" in command
-    assert "generated Windows project did not resolve CPU Torch" in command
-
-
-def test_release_builds_once_and_verifies_canonical_bytes() -> None:
-    jobs = _jobs()
-    build_commands = _commands(jobs["build"])
-    verify_commands = _commands(jobs["verify-dist"])
-    all_commands = "\n".join(_commands(job) for job in jobs.values())
-    assert all_commands.count("uv build") == 1
-    assert "uv sync" not in all_commands
-    assert "uv run --isolated --no-project python scripts/check_distribution.py" in build_commands
-    assert "--write-checksums" in build_commands
-    assert "--verify-checksums" in verify_commands
-    assert '--release-commit "${{ github.sha }}"' in build_commands
-    assert '--release-commit "${{ github.sha }}"' in verify_commands
-    assert "trackmaniarl --help" in verify_commands
-    assert "import importlib.metadata as m, os, torch, trackmaniarl" in verify_commands
-    assert "trackmaniarl.__version__ == installed == expected" in verify_commands
-    assert "trackmaniarl init" in verify_commands
-    assert "uv lock" in verify_commands
 
 
 def test_distribution_contains_current_packaging_sources() -> None:
@@ -190,18 +112,6 @@ def _assert_release_workflow_publishes_without_rebuilding() -> None:
     assert "pypi-attestations verify attestation" in commands
 
 
-def _assert_release_workflow_publishes_readme_media() -> None:
-    release = _jobs()["github-release"]
-    commands = _commands(release)
-    assert release["needs"] == "attest-publish"
-    assert release["permissions"] == {"contents": "write"}
-    assert "docs/assets/trackmaniarl-neural-flow.gif" in commands
-    assert "docs/assets/trackmaniarl-logo.png" in commands
-    assert "gh release create" in commands
-    assert "gh release upload" in commands
-    assert "--clobber" in commands
-
-
 def _assert_pinned_actions(workflow: dict[str, object]) -> None:
     jobs = workflow["jobs"]
     for job in jobs.values():
@@ -221,76 +131,15 @@ def _assert_ci_workflow_uses_least_privilege_and_pinned_actions() -> None:
         (REPOSITORY / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     )
     assert workflow["permissions"] == {"contents": "read"}
-    assert workflow["env"] == CPU_TORCH_ENV | CPU_THREAD_ENV | {"UV_VERSION": "0.12.5"}
-    commands = "\n".join(_commands(job) for job in workflow["jobs"].values())
-    assert "uv sync" not in commands
-    assert "uv pip" not in commands
-    _assert_locked_cpu_gate(workflow["jobs"]["lint"], ("ruff format --check .", "ruff check ."))
-    _assert_locked_cpu_gate(workflow["jobs"]["test"], ("pytest tests/",))
     _assert_pinned_actions(workflow)
 
 
 def test_release_workflow_secures_and_publishes_canonical_artifacts() -> None:
-    assert _workflow()["env"] == CPU_TORCH_ENV | CPU_THREAD_ENV | {"UV_VERSION": "0.12.5"}
     _assert_release_workflow_uploads_archives_and_spdx_sbom()
     _assert_release_workflow_attests_archives_and_sbom()
     _assert_release_workflow_publishes_without_rebuilding()
-    _assert_release_workflow_publishes_readme_media()
     _assert_pinned_actions(_workflow())
     _assert_ci_workflow_uses_least_privilege_and_pinned_actions()
-
-
-def _assert_wheel_validation_rejects_post_build_source_mutation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    source = Path("trackmaniarl") / "module.py"
-    source.parent.mkdir()
-    source.write_bytes(b"value = 'built'\r\n")
-    archive = tmp_path / "package.whl"
-    _write_wheel_source(archive, source)
-    with zipfile.ZipFile(archive) as package:
-        check_distribution._validate_wheel_checkout_files(package, archive)
-    source.write_bytes(b"value = 'mutated'\n")
-
-    with (
-        zipfile.ZipFile(archive) as package,
-        pytest.raises(RuntimeError, match="differs from the checkout"),
-    ):
-        check_distribution._validate_wheel_checkout_files(package, archive)
-
-
-def _write_wheel_source(archive: Path, source: Path) -> None:
-    with zipfile.ZipFile(archive, "w") as package:
-        package.writestr("trackmaniarl/module.py", source.read_bytes().replace(b"\r\n", b"\n"))
-
-
-def _assert_sdist_validation_rejects_post_build_source_mutation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    source = Path("scripts") / "tool.py"
-    source.parent.mkdir()
-    source.write_bytes(b"value = 'built'\n")
-    archive, root = tmp_path / "package.tar.gz", "trackmaniarl-2.0.0"
-    with tarfile.open(archive, "w:gz") as package:
-        package.add(source, f"{root}/scripts/tool.py")
-    with tarfile.open(archive) as package:
-        check_distribution._validate_sdist_checkout_files(package, archive, root)
-    source.write_bytes(b"value = 'mutated'\n")
-
-    with (
-        tarfile.open(archive) as package,
-        pytest.raises(RuntimeError, match="differs from the checkout"),
-    ):
-        check_distribution._validate_sdist_checkout_files(package, archive, root)
-
-
-def test_distribution_validation_rejects_post_build_source_mutation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _assert_wheel_validation_rejects_post_build_source_mutation(tmp_path, monkeypatch)
-    _assert_sdist_validation_rejects_post_build_source_mutation(tmp_path, monkeypatch)
 
 
 def _assert_release_checksums_cover_exactly_archives_and_sbom(tmp_path: Path) -> None:
@@ -360,22 +209,3 @@ def test_release_sbom_requires_trackmaniarl_and_dependency_relationships(tmp_pat
     sbom.write_text(json.dumps({"spdxVersion": "SPDX-2.2", "packages": []}))
     with pytest.raises(RuntimeError, match=r"not an SPDX 2\.3 JSON document"):
         check_distribution._validate_sbom(sbom, "2.0.0")
-
-
-def test_release_archive_set_rejects_extra_publishable_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    directory = tmp_path / "dist"
-    directory.mkdir()
-    wheel = directory / "trackmaniarl-2.0.0-py3-none-any.whl"
-    sdist = directory / "trackmaniarl-2.0.0.tar.gz"
-    wheel.touch()
-    sdist.touch()
-    check_distribution._validate_archive_set(Path("dist") / wheel.name, Path("dist") / sdist.name)
-
-    (directory / "unexpected.whl").touch()
-    with pytest.raises(RuntimeError, match="archive set differs"):
-        check_distribution._validate_archive_set(
-            Path("dist") / wheel.name, Path("dist") / sdist.name
-        )

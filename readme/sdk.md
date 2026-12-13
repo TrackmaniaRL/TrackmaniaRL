@@ -1,6 +1,6 @@
 # TrackmaniaRL SDK Guide
 
-This guide describes the public SDK in package version 1.5.0.
+This guide describes the public SDK in package version 1.4.1.
 
 Start with the runnable [Python quickstart](python-quickstart.md).
 The [public API guide](public-api.md) distinguishes supported imports and
@@ -343,12 +343,11 @@ The architecture fingerprint includes the current values from all named
 submodules. Extend the parent's tuple when subclassing. Graph encoders declare
 their residual scales and incident gate thresholds this way.
 
-Checkpoints written before 1.2.13 can still load when their legacy architecture
-fingerprint matches, with a `RuntimeWarning` that non-tensor settings cannot be
-verified. Load these checkpoints with their original configuration and retain
-their frozen source environment; the warning is not proof of policy equivalence.
-New graph checkpoints reject changed declared settings before loading weights.
-Exact run resume still requires the original semantic run fingerprint.
+For discrete value models, exact resume requires the current architecture
+fingerprint and a matching run fingerprint. Policy-only loading can still read
+weights with a matching tensor-only fingerprint. It emits a `RuntimeWarning`
+because it cannot verify non-tensor settings. Use the original model
+configuration and evaluate the policy before training.
 
 The local on-policy `Trainer` used by PPO persists a separate schema 2.0 state
 containing its semantic run fingerprint, learner and counters. Its replay-store

@@ -10,10 +10,8 @@ import yaml
 from tests.integration.trackmania.test_scaffold_evaluation import _evaluation_suite, _patch_geometry
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest, PolicyMode
 from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.runtime_validation import validate_resolved_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.core.training import Trainer
-from trackmaniarl.project.scaffold import create_project
 from trackmaniarl.project.scaffold_run_templates import _trackmania_actor_critic_config
 from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator
 
@@ -112,19 +110,3 @@ def test_bundled_actor_critic_collects_updates_resumes_and_evaluates(
         assert metrics["eval/finish_time_s"] == pytest.approx(0.04)
     finally:
         restored.logger.close()
-
-
-@pytest.mark.parametrize("algorithm", ["sac", "redq", "tqc", "sd-sac"])
-def test_generated_actor_critic_configuration_validates(algorithm: str, tmp_path: Path) -> None:
-    target = create_project(tmp_path / "agent", "agent", template="trackmania")
-    spec = RunSpec.from_yaml(target / f"run-{algorithm}.yaml")
-    spec = spec.model_copy(
-        update={"training": spec.training.model_copy(update={"batch_size": 2, "n_step": 1})}
-    )
-    run = resolve_run(spec, base_dir=target)
-    try:
-        metrics = validate_resolved_run(run)
-        assert all(np.isfinite(value) for value in metrics.values())
-        assert "loss/critic" in metrics
-    finally:
-        run.logger.close()

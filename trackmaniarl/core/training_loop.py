@@ -17,6 +17,7 @@ from trackmaniarl.core.collector import (
 from trackmaniarl.core.data import BatchRequest
 from trackmaniarl.core.environment_errors import EvaluationCancelledError
 from trackmaniarl.core.evaluation_checkpoint import prune_evaluation_snapshots
+from trackmaniarl.core.replay.readiness import minimum_replay_size, replay_ready, validate_replay
 from trackmaniarl.core.runtime import prepare_run, record_run_attempt
 from trackmaniarl.core.training_support import TrainingCounters, TrainingResult, rollout_metrics
 from trackmaniarl.observability.artifacts import AsyncEpisodeWriter
@@ -87,6 +88,8 @@ def _start_session(trainer: Trainer) -> _TrainingSession:
         _resume_session(trainer, session)
         if trainer.on_policy:
             _start_on_policy_collection(trainer, session)
+        else:
+            validate_replay(trainer.run, session.counters.transitions)
     except BaseException:
         _close_session(session)
         raise
@@ -314,8 +317,7 @@ def _schedule_updates(
     previous_transitions: int,
 ) -> None:
     training = trainer.run.spec.training
-    footprint = training.batch_size * training.sequence_length + training.n_step - 1
-    ready = 1 if trainer.on_policy else max(training.warmup_transitions, footprint)
+    ready = 1 if trainer.on_policy else minimum_replay_size(training)
     newly_ready = max(0, session.counters.transitions - ready)
     newly_ready -= max(0, previous_transitions - ready)
     earned = 1.0 if trainer.on_policy else newly_ready * training.updates_per_transition
@@ -325,10 +327,9 @@ def _schedule_updates(
 def _perform_updates(
     trainer: Trainer, session: _TrainingSession, result: CollectionResult | None
 ) -> None:
-    training = trainer.run.spec.training
-    footprint = training.batch_size * training.sequence_length + training.n_step - 1
-    ready = 1 if trainer.on_policy else max(training.warmup_transitions, footprint)
-    while len(trainer.run.replay_store) >= ready and session.counters.fractional_updates >= 1:
+    if not trainer.on_policy and not replay_ready(trainer.run, session.counters.transitions):
+        return
+    while session.counters.fractional_updates >= 1:
         metrics = _update_once(trainer, session, result)
         _maybe_checkpoint(trainer, session)
         _maybe_print_update(trainer, session.counters, metrics)

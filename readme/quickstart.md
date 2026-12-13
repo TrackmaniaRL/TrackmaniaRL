@@ -55,7 +55,7 @@ You need:
 
 - Trackmania 2020 on Windows, or on desktop Linux through Steam and Proton
 - Openplanet in School Mode
-- the **TrackmaniaRL Connect / SAC_GetData** plugin
+- the [TrackmaniaRL Connect](https://openplanet.dev/plugin/sac_getdata) plugin
 - your map open in the editor's validation mode, with the car at the start.
 
 The plugin uses TCP ports 9000 (telemetry) and 9001 (session and map status) on
@@ -142,14 +142,9 @@ Resume the full training state from a checkpoint:
 uv run trackmaniarl resume run.yaml artifacts/RUN/checkpoints/CHECKPOINT.pt
 ```
 
-Resume checks the run fingerprint and refuses mismatches. New checkpoints include
-a diagnostic manifest with hashed configuration sections and relative library
-source paths; an error identifies changed sections or files without printing
-configuration values. Older checkpoints lack this detail and remain subject to
-the same strict compatibility check. Restore the original code and configuration
-to resume; the diagnostic manifest does not bypass fingerprint validation.
-For journal migration, safe shutdown and actor spool recovery, see
-[migration and recovery](recovery.md).
+Resume requires the original code and configuration. If the run fingerprint
+differs, the diagnostic manifest identifies the changed sections or source
+files without printing configuration values.
 
 To start a new run with compatible weights, use
 `train --model-initialization-checkpoint CHECKPOINT.pt`. A policy-only checkpoint

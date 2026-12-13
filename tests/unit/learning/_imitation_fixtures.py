@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 
-import numpy as np
 import torch
 
 from trackmaniarl.trackmania.imitation_learning import (
@@ -34,23 +32,12 @@ class _RecoveryPipeline:
         return transitions
 
 
-@dataclass(frozen=True, slots=True)
-class _RecoveryContractOverrides:
-    map_uid: str = "test-map"
-    geometry_sha256: str = "a" * 64
-    action_repeat_frames: int = 1
-    decision_interval_ms: float | None = 10.0
-
-
-def _recovery_contract(
-    overrides: _RecoveryContractOverrides | None = None,
-) -> RecoveryContract:
-    settings = overrides or _RecoveryContractOverrides()
+def _recovery_contract() -> RecoveryContract:
     return RecoveryContract(
-        map_uid=settings.map_uid,
-        geometry_sha256=settings.geometry_sha256,
-        action_repeat_frames=settings.action_repeat_frames,
-        decision_interval_ms=settings.decision_interval_ms,
+        map_uid="test-map",
+        geometry_sha256="a" * 64,
+        action_repeat_frames=1,
+        decision_interval_ms=10.0,
         control_alignment="frame_start",
     )
 
@@ -74,20 +61,6 @@ def _recovery_save_request(
         _recovery_provenance(),
         metadata or RecoveryMetadata(),
     )
-
-
-def _rewrite_recovery_archive(
-    path: Path,
-    updates: dict[str, np.ndarray | None],
-) -> None:
-    with np.load(path, allow_pickle=False) as data:
-        payload = {key: np.asarray(data[key]) for key in data.files}
-    for key, value in updates.items():
-        if value is None:
-            payload.pop(key)
-        else:
-            payload[key] = value
-    np.savez_compressed(path, **payload)
 
 
 def _observation(value: float) -> dict[str, torch.Tensor]:

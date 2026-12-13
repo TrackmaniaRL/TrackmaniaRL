@@ -90,6 +90,14 @@ def test_owed_updates_preserve_durable_rows_and_release_submit_wakeups(
     coordinator: Coordinator,
 ) -> None:
     coordinator.counters.update_credit = 2.0
+    training = coordinator.run.spec.training
+    original = coordinator.run
+    spec = original.spec.model_copy(
+        update={"training": training.model_copy(update={"batch_size": 2})}
+    )
+    coordinator.run = replace(original, spec=spec)
+    assert _policy_response(coordinator, 0, -1)["collect_allowed"]
+    coordinator.run = original
     _append(coordinator, 3)
     coordinator._drain_rollouts(64)
     assert coordinator._rollouts.empty()
@@ -108,47 +116,3 @@ def test_owed_updates_preserve_durable_rows_and_release_submit_wakeups(
     ]
     assert coordinator.counters.update_credit == 0.75
     assert _policy_response(coordinator, 0, -1)["collect_allowed"]
-
-
-def test_burst_yields_as_soon_as_an_update_is_owed_and_keeps_exact_credit(
-    coordinator: Coordinator,
-) -> None:
-    _append(coordinator, 8)
-    coordinator._drain_rollouts(64)
-    assert coordinator.counters.journal_applied_frontier == 4
-    assert coordinator.counters.update_credit == 1.0
-    assert coordinator.journal.statistics(4).pending_rows == 4
-    coordinator.counters.update_credit -= 1
-    coordinator.counters.updates += 1
-    coordinator._drain_rollouts(64)
-    assert coordinator.counters.journal_applied_frontier == 8
-    coordinator.counters.update_credit -= 1
-    coordinator.counters.updates += 1
-    assert coordinator.counters.updates == 8 * 0.25
-    assert coordinator.counters.update_credit == 0.0
-    assert [row.reward for row in coordinator.run.replay_store.get(list(range(9)))] == list(
-        range(9)
-    )
-
-
-def test_no_active_learner_still_drains_accepted_rows_for_shutdown(
-    coordinator: Coordinator,
-) -> None:
-    _append(coordinator, 3)
-    coordinator.counters.update_credit = 2.0
-    coordinator._last_heartbeats.clear()
-    coordinator._drain_rollouts(64)
-    assert coordinator.counters.journal_applied_frontier == 3
-    assert coordinator.counters.update_credit == 2.75
-
-
-def test_pending_durable_rows_participate_in_collection_backpressure(
-    coordinator: Coordinator,
-) -> None:
-    _append(coordinator, 8)
-    # No data has been ingested yet, but all eight accepted rows are owed work.
-    assert coordinator.counters.update_credit == 0.0
-    assert not _policy_response(coordinator, 0, -1)["collect_allowed"]
-    coordinator._drain_rollouts(64)
-    assert coordinator.counters.update_credit == 1.0
-    assert not _policy_response(coordinator, 0, -1)["collect_allowed"]

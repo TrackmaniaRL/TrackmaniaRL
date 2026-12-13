@@ -1,0 +1,164 @@
+"""Record RGB frames and human controls at the configured decision interval."""
+
+from __future__ import annotations
+
+import json
+from contextlib import closing
+from pathlib import Path
+from time import monotonic, time_ns
+from typing import Any
+
+import numpy as np
+import torch
+from torch.nn import functional as F
+
+from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.trackmania.actions import select_brake_tap_actions
+from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.imitation_learning.camera.dataset import validate_lap
+from trackmaniarl.trackmania.reward_points import RewardPoints
+from trackmaniarl.trackmania.session import OpenPlanetSessionClient
+from trackmaniarl.trackmania.telemetry import OpenPlanetClient, OpenPlanetClientConfig
+from trackmaniarl.trackmania.vision_environment import (
+    CaptureRegion,
+    ScreenFrameSource,
+    VisionEnvironmentFactory,
+)
+
+
+def recording_contract(config_path: Path) -> dict[str, Any]:
+    contract, _ = _recording_setup(config_path)
+    return contract
+
+
+def _recording_setup(config_path: Path) -> tuple[dict[str, Any], TrackmaniaEnvironmentConfig]:
+    spec = RunSpec.from_yaml(config_path)
+    component = spec.components.environment
+    if component is None:
+        raise ValueError("driving recordings require a vision environment")
+    factory = VisionEnvironmentFactory(**{"base_dir": config_path.parent, **component.kwargs})
+    if factory.window_capture is not None or not factory.include_telemetry:
+        raise ValueError("camera demonstrations require fixed capture with telemetry")
+    if factory.include_command_history:
+        raise ValueError("human demonstrations do not include issued commands")
+    contract, _ = build_recording_contract(factory.config, factory.capture.model_dump())
+    return contract, factory.config
+
+
+def build_recording_contract(
+    config: TrackmaniaEnvironmentConfig, capture: dict[str, Any]
+) -> tuple[dict[str, Any], RewardPoints]:
+    if config.reward_points_path is None or config.compact_action_ids is not None:
+        raise ValueError("camera demonstrations require reward points and the full action space")
+    if config.decision_interval_ms is None:
+        raise ValueError("driving demonstrations require decision_interval_ms")
+    points = RewardPoints(config.reward_points_path, expected_map_uid=config.expected_map_uid)
+    return {
+        "format": "trackmaniarl-driving-demo-v2",
+        "map_uid": points.map_uid,
+        "reward_sha256": points.sha256,
+        "interval_ms": config.decision_interval_ms,
+        "capture": capture,
+        "image_size": [160, 90],
+        "alignment": "image_before_control_window",
+    }, points
+
+
+def record_demonstrations(config_path: Path, output: Path, count: int) -> None:
+    """Capture complete human laps on the configured map and save one archive per lap."""
+    if count < 1:
+        raise ValueError("count must be positive")
+    config_path = config_path.resolve()
+    contract, config = _recording_setup(config_path)
+    session = OpenPlanetSessionClient(config.host, config.session_port, timeout_s=config.timeout_s)
+    session.verify_loaded_map(contract["map_uid"])
+    output.mkdir(parents=True, exist_ok=True)
+    client = OpenPlanetClient(OpenPlanetClientConfig(config.host, config.port, config.timeout_s))
+    with (
+        closing(client),
+        closing(ScreenFrameSource(CaptureRegion.model_validate(contract["capture"]))) as source,
+    ):
+        index = 0
+        while index < count:
+            print(
+                f"Lap {index + 1}/{count}: restart, then drive to the finish without respawns.",
+                flush=True,
+            )
+            try:
+                episode = _record_episode(client, source, float(contract["interval_ms"]))
+            except ValueError as error:
+                print(f"Discarded attempt: {error}. Restart for another attempt.", flush=True)
+                continue
+            session.verify_loaded_map(contract["map_uid"])
+            path = output / f"lap-{time_ns()}.npz"
+            stream = path.open("xb")
+            try:
+                with stream:
+                    np.savez_compressed(
+                        stream, **episode, metadata=json.dumps(contract, sort_keys=True)
+                    )
+            except BaseException:
+                path.unlink(missing_ok=True)
+                raise
+            print(f"Saved {path}: {len(episode['actions'])} decisions", flush=True)
+            index += 1
+
+
+def _record_episode(client: OpenPlanetClient, source: Any, interval_ms: float) -> dict[str, Any]:
+    deadline = monotonic() + 600
+    frame = client.read().values
+    while bool(frame[2]) or not 0 < float(frame[3]) <= 500:
+        if monotonic() > deadline:
+            raise TimeoutError("restart the map within ten minutes")
+        frame = client.read().values
+    print("Recording active; drive to the finish.", flush=True)
+    images, telemetry, actions, timestamps = [], [], [], []
+    _, action_table = select_brake_tap_actions(None)
+    table = np.asarray(action_table)
+    allowed = np.flatnonzero(table[:, 1] >= 0)
+    while monotonic() < deadline:
+        state = frame.copy()
+        started = float(state[3])
+        rgb = _resize_rgb(source.capture())
+        # Drain the live stream after capture. This does not measure renderer latency.
+        frame = client.read().values
+        controls = []
+        while float(frame[3]) < started + interval_ms and not bool(frame[2]):
+            if monotonic() >= deadline:
+                raise TimeoutError("telemetry race clock stopped during capture")
+            if float(frame[3]) < started:
+                raise ValueError("lap restarted; no partial demo was saved")
+            controls.append(frame[[31, 32, 30]].copy())
+            frame = client.read_next().values
+        if bool(frame[2]):
+            if float(frame[3]) <= started:
+                raise ValueError("lap ended without a valid finish time")
+            break
+        if not controls or float(frame[3]) - started > interval_ms * 2:
+            raise ValueError("capture/telemetry missed the decision cadence; reduce capture size")
+        label_controls = np.mean(controls, axis=0)
+        distances = np.square(table[allowed] - label_controls).sum(axis=1)
+        action = int(allowed[np.argmin(distances)])
+        # Keep the decision packet intact. Only the label uses later controls.
+        images.append(rgb)
+        telemetry.append(state)
+        actions.append(action)
+        timestamps.append(started)
+    if not bool(frame[2]):
+        raise ValueError("lap did not finish")
+    validate_lap(np.asarray(timestamps), float(frame[3]) / 1000, interval_ms)
+    return {
+        "frames": np.stack(images),
+        "telemetry": np.stack(telemetry),
+        "actions": np.asarray(actions, dtype=np.int64),
+        "timestamps_ms": np.asarray(timestamps, dtype=np.float64),
+        "finish_time_s": float(frame[3]) / 1000,
+    }
+
+
+def _resize_rgb(image: np.ndarray) -> np.ndarray:
+    tensor = torch.from_numpy(image).permute(2, 0, 1).float().unsqueeze(0)
+    resized = F.interpolate(
+        tensor, size=(90, 160), mode="bilinear", align_corners=False, antialias=True
+    )
+    return resized[0].round().clamp(0, 255).to(torch.uint8).permute(1, 2, 0).numpy()

@@ -25,13 +25,15 @@ reference material and explanations; they may appear in more than one section.
 - [Trackmania integration](trackmania.md): connect Openplanet, set up controls and
   prepare map geometry.
 - [Distributed setup](distributed-setup.md): train with actors on multiple computers.
-- [Migration and recovery](recovery.md): preserve checkpoints, journals and actor
-  spools, diagnose resume failures and interpret telemetry coverage.
 - [Native headless and the full QR profile](headless-full-qr.md): prepare a native
   deployment and choose a model. This mixed guide also describes the runtime contract
   and historical profile; it requires caller-supplied assets and references.
 - [Vision](vision.md) and [vision BC](vision-bc.md): use camera observations or
   train with demonstrations.
+- [Camera policies and evaluation](driving-workflows.md) cover IQN initialization,
+  nearest-neighbor action filtering and checking saved benchmark trials.
+- [Benchmark reproductions](../benchmarks/README.md) include map-specific settings,
+  run planning and report generation for use from a source checkout.
 - [Imitation learning](imitation-learning.md): record demonstrations and use BC,
   DAgger or recovery workflows.
 - [Performance](performance.md), [observability](observability.md) and

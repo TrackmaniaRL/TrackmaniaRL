@@ -38,9 +38,9 @@ Re-export from repository root with this original source:
 ```powershell
 $Source = 'my-trackmania-agent/artifacts/v108-night-20260908-state-aware.mkv'
 $Digest = '5ca18480ed6a26868f65558989bd28d5fa4e7aaffeff63e49a8e007db32dbe3a'
-uv run python -m experiments.sub37.export_media "$Source" artifacts/publication/full-30.mp4 --source-sha256 "$Digest" --mode full
-uv run python -m experiments.sub37.export_media "$Source" artifacts/publication/best.mp4 --source-sha256 "$Digest" --mode best
-uv run python -m experiments.sub37.export_media "$Source" artifacts/publication/best.gif --source-sha256 "$Digest" --mode gif
+uv run python -m benchmarks.tmrl_test_track.export_media "$Source" artifacts/publication/full-30.mp4 --source-sha256 "$Digest" --mode full
+uv run python -m benchmarks.tmrl_test_track.export_media "$Source" artifacts/publication/best.mp4 --source-sha256 "$Digest" --mode best
+uv run python -m benchmarks.tmrl_test_track.export_media "$Source" artifacts/publication/best.gif --source-sha256 "$Digest" --mode gif
 ```
 
 Output is H.264/yuv420p MP4 for YouTube and a 384-pixel-wide 8 fps GIF at original

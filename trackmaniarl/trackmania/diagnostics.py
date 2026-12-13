@@ -1,7 +1,7 @@
 """Progress-binned policy diagnostics for TrackMania runs.
 
-``action_entropy`` is a compatibility alias for ``action_histogram_entropy_normalized``:
-entropy of the visited action histogram divided by log(action_count), not the
+The normalized histogram entropy divides the observed action entropy by the
+logarithm of the number of available actions. It differs from the
 policy's conditional entropy in nats. Missing Q measurements remain null.
 """
 
@@ -165,7 +165,6 @@ class ProgressBinDiagnostics:
         maximum_samples = self._q_max_samples[index]
         return {
             "action_count": float(samples),
-            "action_entropy": self._entropy(samples, nonzero),
             "action_histogram_entropy_normalized": self._entropy(samples, nonzero),
             "action_coverage": len(nonzero) / self.action_count,
             "q_margin_mean": self._q_margin_totals[index] / margin_samples
@@ -273,7 +272,12 @@ def _weighted_progress_metrics(
     prefix: str, values: list[Mapping[str, float | None]]
 ) -> dict[str, float | None]:
     result: dict[str, float | None] = {}
-    for metric in ("action_entropy", "action_coverage", "q_margin_mean", "q_max_mean"):
+    for metric in (
+        "action_histogram_entropy_normalized",
+        "action_coverage",
+        "q_margin_mean",
+        "q_max_mean",
+    ):
         count_metric = metric.removesuffix("_mean") + "_sample_count"
         observed = [
             (measurement, float(item.get(count_metric, item["action_count"]) or 0.0))
@@ -288,7 +292,6 @@ def _weighted_progress_metrics(
         )
         if metric.startswith("q_"):
             result[f"{prefix}/{count_metric}"] = count
-    result[f"{prefix}/action_histogram_entropy_normalized"] = result[f"{prefix}/action_entropy"]
     return result
 
 

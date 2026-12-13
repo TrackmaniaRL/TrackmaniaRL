@@ -85,8 +85,8 @@ def _validate_state(state: Mapping[str, Any]) -> None:
 
 
 def _load_array_state(sampler: PrioritizedSampler, state: Mapping[str, Any]) -> None:
-    sampler._priorities = np.asarray(state["priorities"], dtype=np.float32)
-    sampler._slot_ids = np.asarray(state["slot_ids"], dtype=np.int64)
+    sampler._priorities = np.array(state["priorities"], dtype=np.float32)
+    sampler._slot_ids = np.array(state["slot_ids"], dtype=np.int64)
     fallback = cast(Mapping[Any, Any], state["fallback_priorities"])
     sampler._fallback_priorities = {int(key): float(value) for key, value in fallback.items()}
     sampler._maximum_priority = float(state["maximum_priority"])

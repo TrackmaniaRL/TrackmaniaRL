@@ -9,6 +9,7 @@ from time import perf_counter, sleep
 from typing import TYPE_CHECKING, Any
 
 from trackmaniarl.core.checkpoint_milestones import milestone_due
+from trackmaniarl.core.replay.readiness import replay_ready
 from trackmaniarl.distributed.coordinator_metrics import (
     check_actor_timeouts as check_actor_timeouts,
 )
@@ -67,7 +68,7 @@ def _learning_needed(loop: _LearningLoop) -> bool:
         return False
     can_drain_credit = (
         coordinator._evaluation_stop_reason is None
-        and len(coordinator.run.replay_store) >= _minimum_replay_size(coordinator)
+        and replay_ready(coordinator.run, coordinator.counters.transitions)
         and coordinator.counters.update_credit >= 1.0
     )
     journal_pending = coordinator.journal.has_rows_after(
@@ -100,16 +101,10 @@ def _learning_step(loop: _LearningLoop) -> bool:
     return True
 
 
-def _minimum_replay_size(coordinator: Coordinator) -> int:
-    training = coordinator.run.spec.training
-    footprint = training.batch_size * training.sequence_length + training.n_step - 1
-    return max(training.warmup_transitions, footprint)
-
-
 def ready_to_update(coordinator: Coordinator) -> bool:
     return (
         coordinator.counters.update_credit >= 1.0
-        and len(coordinator.run.replay_store) >= _minimum_replay_size(coordinator)
+        and replay_ready(coordinator.run, coordinator.counters.transitions)
         and coordinator._can_update()
     )
 

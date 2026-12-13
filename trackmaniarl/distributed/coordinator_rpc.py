@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 import grpc
 from google.protobuf.wrappers_pb2 import BytesValue
 
+from trackmaniarl.core.replay.readiness import replay_ready
 from trackmaniarl.distributed.codec import WirePayloadFormatError, WirePayloadTooLargeError
 from trackmaniarl.distributed.coordinator_submission import submit as submit
 from trackmaniarl.distributed.coordinator_support import _RolloutRejection
@@ -253,6 +254,7 @@ def _policy_response(coordinator: Coordinator, profile: int, current: int) -> di
         "collect_allowed": (
             not spec.strict_update_budget
             or _outstanding_update_credit(coordinator) < spec.max_update_credit
+            or not replay_ready(coordinator.run, coordinator.counters.transitions)
         ),
         "stop": coordinator._should_stop(),
     }

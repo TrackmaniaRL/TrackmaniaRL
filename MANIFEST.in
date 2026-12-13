@@ -11,9 +11,12 @@ recursive-include scripts *.py
 recursive-include examples *.yaml
 include docs/*.md
 recursive-include docs/benchmarks *.md *.json
-recursive-include experiments/sub37 *.py *.md
-recursive-include experiments/activation_film *.py
-recursive-include experiments/full_qr *.py *.md *.c *.rs *.as *.toml
+include benchmarks/__init__.py benchmarks/README.md
+recursive-include benchmarks/single_map *.py *.md
+recursive-include benchmarks/tmrl_test_track *.py *.md
+recursive-include benchmarks/headless_diagnostics *.py *.md *.c *.rs
+recursive-include openplanet *.as *.md *.toml
+recursive-include tools/activation_film *.py
 recursive-include docs/reviews *.md
 include docs/reviews/2026-11-12-replay-game-free-results.csv
 include docs/reviews/2026-11-12-replay-game-free-corrected-results.csv
@@ -21,10 +24,6 @@ include docs/reviews/2026-11-12-distributed-replay-results.csv
 include docs/reviews/2026-11-12-distributed-replay-matched.csv
 include docs/reviews/2026-11-12-distributed-replay-c77-matched.csv
 recursive-include tests *.py
-recursive-include tests *.json *.bin
-include tests/fixtures/full_qr/README.md
-include tests/fixtures/replay_legacy/README.md
-recursive-include trackmaniarl/project/openplanet *.as *.md *.toml
 include .env-example
 global-exclude .env .env.* *.pem *.key *.pt *.pth *.ckpt *.safetensors
 global-exclude *.npz *.npy *.mp4 *.mkv *.sqlite3 *.log *.pyc *.pyo

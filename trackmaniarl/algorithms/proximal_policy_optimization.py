@@ -208,12 +208,15 @@ class ProximalPolicyOptimization(TorchLearnerBase):
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         assert self.model is not None
+        # Check both normalizers before replacing any live training state.
+        observation = deepcopy(self.observation_normalizer)
+        reward = deepcopy(self.reward_normalizer)
+        observation.load_state_dict(state["observation_normalizer"])
+        reward.load_state_dict(state["reward_normalizer"])
         self.model.load_state_dict(state["model"])
         self.optimizer.load_state_dict(deepcopy(state["optimizer"]))
-        self.observation_normalizer.load_state_dict(
-            cast(Mapping[str, Any], state["observation_normalizer"])
-        )
-        self.reward_normalizer.load_state_dict(cast(Mapping[str, Any], state["reward_normalizer"]))
+        self.observation_normalizer = observation
+        self.reward_normalizer = reward
         self.processed_transitions = int(state["processed_transitions"])
         self._restore_scaler(state["scaler"])
         self._restore_rng(state["rng"])

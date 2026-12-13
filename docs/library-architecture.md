@@ -1,6 +1,6 @@
 # Library architecture and data contracts
 
-This guide describes TrackmaniaRL 1.5.0. RunSpec and checkpoint schemas remain 2.0.
+This guide describes TrackmaniaRL 1.4.1. RunSpec and checkpoint schemas remain 2.0.
 
 The supported entry points are `RunSpec`, `resolve_run`, `Trainer` and
 `__version__` from `trackmaniarl`, the contracts in `trackmaniarl.core` and the
@@ -160,7 +160,8 @@ geometry and are dependencies of existing checkpoints and recovery fine-tuning.
 They are opt-in and have no generalization guarantee. Removing older graph
 classes would break the V6 inheritance chain, not merely remove an alias.
 
-`experiments/sub37/` is repository-only and excluded from wheels. It contains
-map-specific masks, nearest-neighbor action support and the historical candidate
-runner. It imports the library. The public training path does not import it.
-See [support status](support-status.md) for the rest of the surface.
+The [TMRL test track benchmark](../benchmarks/tmrl_test_track/README.md) runs from a source
+checkout. It supplies the masks, reference laps and distance threshold for one
+map. The wheel includes the reusable nearest-neighbor filter in
+`trackmaniarl.policies` and the metrics in `trackmaniarl.evaluation`.
+See [support status](support-status.md) for the workflows we test.

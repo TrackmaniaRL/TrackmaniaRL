@@ -56,10 +56,6 @@ _DISTRIBUTED_KEYS = frozenset(
         "journal_applied_frontier",
         "policy_version",
         "actor_sequences",
-    }
-)
-_DISTRIBUTED_OPTIONAL_KEYS = frozenset(
-    {
         "best_evaluation_rank",
         "fastest_evaluation_rank",
         "consecutive_evaluation_passes",
@@ -341,20 +337,6 @@ def _validate_checkpoint_state(request: _RestoreRequest, state: Mapping[str, Any
         details = fingerprint_mismatch_details(state.get("fingerprint_manifest"), current)
         raise ValueError(f"distributed checkpoint run fingerprint mismatch: {details}")
     _validate_checkpoint_components(state)
-    training = getattr(request.coordinator.run.spec, "training", None)
-    if (
-        request.mode is ReplayRestoreMode.FULL
-        and getattr(training, "evaluation_stop_min_finish_rate", None) is not None
-        and not {"consecutive_evaluation_passes", "evaluation_stop_reason"}.issubset(
-            state["distributed"]
-        )
-    ):
-        raise ValueError(
-            "legacy checkpoint lacks evaluation-stop progress; exact resume requires "
-            "a checkpoint that records consecutive evaluation passes"
-        )
-    if request.mode is ReplayRestoreMode.FULL:
-        _validate_evaluation_stop_state(state["distributed"], training)
     if (
         request.mode is ReplayRestoreMode.FULL
         and state["evaluated_policy_version"] is not None
@@ -395,8 +377,8 @@ def _validate_checkpoint_components(state: Mapping[str, Any]) -> None:
 
 
 def _validate_evaluation_stop_state(distributed: Mapping[str, Any], training: Any) -> None:
-    passes = distributed.get("consecutive_evaluation_passes", 0)
-    reason = distributed.get("evaluation_stop_reason")
+    passes = distributed["consecutive_evaluation_passes"]
+    reason = distributed["evaluation_stop_reason"]
     if isinstance(passes, bool) or not isinstance(passes, int) or passes < 0:
         raise ValueError("consecutive evaluation passes must be a nonnegative integer")
     if reason is not None and (not isinstance(reason, str) or not reason):
@@ -422,13 +404,16 @@ def _validated_distributed_state(
 ) -> dict[str, Any]:
     distributed = dict(state["distributed"])
     _validate_distributed_keys(distributed)
+    _validate_evaluation_stop_state(
+        distributed, getattr(request.coordinator.run.spec, "training", None)
+    )
     _validate_journal(request.coordinator, state, distributed)
     return distributed
 
 
 def _validate_distributed_keys(distributed: Mapping[str, Any]) -> None:
     missing = _DISTRIBUTED_KEYS - distributed.keys()
-    unexpected = distributed.keys() - _DISTRIBUTED_KEYS - _DISTRIBUTED_OPTIONAL_KEYS
+    unexpected = distributed.keys() - _DISTRIBUTED_KEYS
     if missing or unexpected:
         raise ValueError(
             f"distributed runtime keys differ: missing={sorted(missing)}, "
@@ -456,19 +441,13 @@ def _restore_distributed(
         if state["evaluated_policy_version"] is not None
         else state["learner"]
     )
+    best = _evaluation_rank(distributed.pop("best_evaluation_rank"))
+    fastest = _evaluation_rank(distributed.pop("fastest_evaluation_rank"))
     coordinator.run.learner.load_state_dict(learner_state)
-    coordinator._best_evaluation = _evaluation_rank(distributed.pop("best_evaluation_rank", None))
-    coordinator._fastest_evaluation = _evaluation_rank(
-        distributed.pop("fastest_evaluation_rank", None)
-    )
-    passes = distributed.pop("consecutive_evaluation_passes", 0)
-    if isinstance(passes, bool) or not isinstance(passes, int) or passes < 0:
-        raise ValueError("consecutive evaluation passes must be a nonnegative integer")
-    reason = distributed.pop("evaluation_stop_reason", None)
-    if reason is not None and (not isinstance(reason, str) or not reason):
-        raise ValueError("evaluation stop reason must be a nonempty string or null")
-    coordinator._consecutive_evaluation_passes = passes
-    coordinator._evaluation_stop_reason = reason
+    coordinator._best_evaluation = best
+    coordinator._fastest_evaluation = fastest
+    coordinator._consecutive_evaluation_passes = distributed.pop("consecutive_evaluation_passes")
+    coordinator._evaluation_stop_reason = distributed.pop("evaluation_stop_reason")
     coordinator.counters = _Counters(**distributed)
     if not coordinator.run.spec.distributed.strict_update_budget:
         coordinator.counters.update_credit = min(

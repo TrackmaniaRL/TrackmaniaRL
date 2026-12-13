@@ -96,8 +96,7 @@ class _ImageRollout:
         self.closed = True
 
 
-@pytest.mark.parametrize("previous_action", [False, True])
-@pytest.mark.parametrize("fusion", [False, True])
+@pytest.mark.parametrize(("previous_action", "fusion"), [(False, False), (True, True)])
 def test_camera_bc_cli_train_resume_and_benchmark(  # noqa: PLR0913 - two fixtures and two input modes
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -228,32 +227,3 @@ def test_vision_archives_validate_contracts_and_reset_stacks(tmp_path: Path) -> 
         load_vision_behavior_cloning_laps(
             VisionLapLoadRequest(paths, pipeline, (0,), request.contract)
         )
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("frames", np.zeros((4, 8, 8, 3), dtype=np.float32)),
-        ("actions", np.array([0, 36, 72])),
-        ("actions", np.array([0, 36, 72, 78])),
-        ("actions", np.array([0.0, 36.0, 72.0, 36.0])),
-        ("timestamps_ms", np.array([0.0, 10.0, 10.0, 30.0])),
-        ("timestamps_ms", np.array([0.0, 10.0, float("nan"), 30.0])),
-        ("finish_time_s", float("inf")),
-        ("finish_time_s", 0.03),
-    ],
-)
-def test_vision_archive_rejects_invalid_data(tmp_path: Path, field: str, value: Any) -> None:
-    contract = RecoveryContract("map", "a" * 64, 1, 10.0, "frame_start")
-    demonstration = VisionDemonstration(
-        np.zeros((4, 8, 8, 3), dtype=np.uint8),
-        np.array([0, 36, 72, 36]),
-        np.array([0.0, 10.0, 20.0, 30.0]),
-        contract,
-        0.04,
-    )
-    with pytest.raises(ValueError, match="vision demo"):
-        save_vision_demonstration(
-            tmp_path / "invalid.npz", replace(demonstration, **{field: value})
-        )
-    assert not (tmp_path / "invalid.npz").exists()

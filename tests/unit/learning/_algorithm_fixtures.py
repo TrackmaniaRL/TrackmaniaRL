@@ -32,16 +32,6 @@ class Encoder(nn.Module):
         return self.layers(observation.float())
 
 
-class StructuredEncoder(nn.Module):
-    def forward(self, observation: Any) -> torch.Tensor:
-        track, telemetry = (
-            (observation["track"], observation["telemetry"])
-            if isinstance(observation, dict)
-            else observation
-        )
-        return torch.cat((track, telemetry), dim=-1)
-
-
 class ContinuousModel(nn.Module):
     def __init__(self, *, quantiles: int | None = None, critic_count: int = 2) -> None:
         super().__init__()
@@ -67,23 +57,6 @@ class ContinuousPpoModel(nn.Module):
         super().__init__()
         self.actor = GaussianActor(Encoder(), GaussianActorConfig(16, 2))
         self.value = ContinuousValueCritic(Encoder(), 16)
-
-
-class StructuredValue(nn.Module):
-    def __init__(self) -> None:
-        super().__init__()
-        self.encoder = StructuredEncoder()
-        self.value = nn.Linear(4, 1)
-
-    def forward(self, observation: dict[str, torch.Tensor]) -> torch.Tensor:
-        return self.value(self.encoder(observation)).squeeze(-1)
-
-
-class StructuredPpoModel(nn.Module):
-    def __init__(self) -> None:
-        super().__init__()
-        self.actor = GaussianActor(StructuredEncoder(), GaussianActorConfig(4, 2))
-        self.value = StructuredValue()
 
 
 class RedqModel(nn.Module):
@@ -142,44 +115,6 @@ class DiscreteSacModel(nn.Module):
         self.actor = CategoricalActor(Encoder(), 16, 3)
         self.q1 = DiscreteValue(3)
         self.q2 = DiscreteValue(3)
-
-
-class ConstantActor(nn.Module):
-    def __init__(self) -> None:
-        super().__init__()
-        self.action = nn.Parameter(torch.zeros(2))
-
-    def forward(self, observation: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        actions = self.action.expand(*observation.shape[:-1], 2)
-        return actions, actions.sum(dim=-1) * 0.0
-
-
-class ConstantQuantileCritic(nn.Module):
-    def __init__(self, value: float, quantile_count: int = 5) -> None:
-        super().__init__()
-        self.quantiles = nn.Parameter(torch.full((quantile_count,), value))
-
-    def forward(self, observation: torch.Tensor, action: torch.Tensor) -> torch.Tensor:
-        values = self.quantiles.expand(*observation.shape[:-1], self.quantiles.shape[0])
-        return values + action.sum(dim=-1, keepdim=True) * 0.0
-
-
-class ConstantTqcModel(nn.Module):
-    def __init__(self) -> None:
-        super().__init__()
-        self.actor = ConstantActor()
-        self.critics = nn.ModuleList([ConstantQuantileCritic(1.0), ConstantQuantileCritic(3.0)])
-
-
-class CheckpointScaler:
-    def __init__(self, scale: float) -> None:
-        self.current_scale = scale
-
-    def state_dict(self) -> dict[str, float]:
-        return {"current_scale": self.current_scale}
-
-    def load_state_dict(self, state: dict[str, object]) -> None:
-        self.current_scale = float(state["current_scale"])
 
 
 class BatchKind(StrEnum):
@@ -251,25 +186,6 @@ def _assert_policy_batches_single_chw_image() -> None:
     action = policy.act(torch.randn(3, 16, 16), mode=PolicyMode.EVALUATION)
 
     assert action.shape == (2,)
-
-
-def _sequence_batch(kind: BatchKind) -> TrainingBatch:
-    batch = _batch(kind)
-    observations = batch.observations.reshape(2, 4, 4)
-    actions = batch.actions.reshape(2, 4, *batch.actions.shape[1:])
-    return replace(
-        batch,
-        data=observations,
-        observations=observations,
-        actions=actions,
-        rewards=batch.rewards.reshape(2, 4),
-        next_observations=batch.next_observations.reshape(2, 4, 4),
-        terminated=batch.terminated.reshape(2, 4),
-        truncated=batch.truncated.reshape(2, 4),
-        bootstrap_discounts=batch.bootstrap_discounts.reshape(2, 4),
-        masks=torch.ones(2, 4, dtype=torch.bool),
-        metadata={"sequence_length": 4},
-    )
 
 
 def _assert_update(learner: Any, batch: TrainingBatch) -> None:

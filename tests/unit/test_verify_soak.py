@@ -2,13 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
-
-import pytest
 
 from scripts import verify_soak
 
@@ -267,22 +264,6 @@ def _load_jsonl(path: Path) -> list[dict[str, object]]:
     return [_json_object(json.loads(line)) for line in lines]
 
 
-INVALID_OPTIONS = (
-    (
-        BundleOptions(first_duration_s=3_000.0, second_duration_s=3_000.0),
-        "minimum_observed_runtime",
-    ),
-    (BundleOptions(platform="Linux-6.8-x86_64"), "real_windows_attempts"),
-    (BundleOptions(second_frontier=5), "checkpoint_frontiers"),
-    (BundleOptions(fatal_event="distributed/wal_error"), "no_runtime_failures"),
-)
-EVIDENCE_FILES = (
-    ("checkpoints/distributed-update-00000100.pt", "checkpoint_artifact_hashes"),
-    ("evaluation.json", "final_benchmark_artifact"),
-)
-BENCHMARK_ERROR_KEYS = ("telemetry_error", "controller_error")
-
-
 def test_verify_soak_writes_passed_report_with_resume_and_hashes(tmp_path: Path) -> None:
     run_dir = _bundle(tmp_path)
     report = verify_soak.verify_run(run_dir)
@@ -329,49 +310,6 @@ def test_verify_soak_rejects_fingerprint_change_across_resume(tmp_path: Path) ->
     assert not view.check("run_fingerprint_identity")
 
 
-def _assert_invalid_run_fact(tmp_path: Path, options: BundleOptions, check_name: str) -> None:
-    report = verify_soak.verify_run(_bundle(tmp_path, options))
-    assert report["status"] == "failed"
-    assert not ReportView(report).check(check_name)
-
-
-def test_verify_soak_rejects_invalid_run_facts(tmp_path: Path) -> None:
-    for options, check_name in INVALID_OPTIONS:
-        _assert_invalid_run_fact(tmp_path / check_name, options, check_name)
-
-
-def _assert_required_evidence_file(tmp_path: Path, relative_path: str, check_name: str) -> None:
-    run_dir = _bundle(tmp_path)
-    (run_dir / relative_path).unlink()
-    report = verify_soak.verify_run(run_dir)
-
-    assert report["status"] == "failed"
-    assert not ReportView(report).check(check_name)
-
-
-def test_verify_soak_requires_evidence_files(tmp_path: Path) -> None:
-    for relative_path, check_name in EVIDENCE_FILES:
-        _assert_required_evidence_file(tmp_path / check_name, relative_path, check_name)
-
-
-def _assert_benchmark_error_rejected(tmp_path: Path, error_key: str) -> None:
-    run_dir = _bundle(tmp_path)
-    path = run_dir / "evaluation.json"
-    evaluation = _load_json(path)
-    _json_objects(evaluation["trials"])[0][error_key] = "RuntimeError"
-    path.write_text(json.dumps(evaluation), encoding="utf-8")
-    report = verify_soak.verify_run(run_dir)
-
-    assert report["status"] == "failed"
-    assert not ReportView(report).check("benchmark_trial_health")
-    assert ReportView(report).section("benchmark")["error_trial_indices"] == [0]
-
-
-def test_verify_soak_rejects_every_benchmark_error(tmp_path: Path) -> None:
-    for error_key in BENCHMARK_ERROR_KEYS:
-        _assert_benchmark_error_rejected(tmp_path / error_key, error_key)
-
-
 def test_verify_soak_rejects_benchmark_bound_to_resume_source(tmp_path: Path) -> None:
     run_dir = _bundle(tmp_path)
     path = run_dir / "evaluation.json"
@@ -383,16 +321,3 @@ def test_verify_soak_rejects_benchmark_bound_to_resume_source(tmp_path: Path) ->
 
     assert report["status"] == "failed"
     assert not ReportView(report).check("benchmark_checkpoint_binding")
-
-
-def test_verify_soak_cli_returns_failure_and_preserves_report(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    run_dir = _bundle(tmp_path, BundleOptions(platform="Linux-6.8-x86_64"))
-    monkeypatch.setattr(sys, "argv", ["verify_soak.py", str(run_dir)])
-
-    with pytest.raises(SystemExit) as error:
-        verify_soak.main()
-
-    assert error.value.code == 1
-    assert _load_json(run_dir / "soak-report.json")["status"] == "failed"

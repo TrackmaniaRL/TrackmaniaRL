@@ -65,7 +65,7 @@
 <rect x="376" y="462" width="248" height="144" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
 <path d="M396,463 h32" stroke="#285cc4" stroke-width="3"/>
 <text font-weight="600" x="396.0" y="515.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="20" fill="#152b43"><tspan x="396.0" dy="0">Telemetry :9000</tspan></text>
-<text x="396.0" y="546.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="396.0" dy="0">33 little-endian float32</tspan><tspan x="396.0" dy="22.5">values per game tick</tspan></text>
+<text x="396.0" y="546.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="396.0" dy="0">33 little-endian float32</tspan><tspan x="396.0" dy="22.5">values per packet</tspan></text>
 </g>
 <g data-node="features">
 <rect x="688" y="462" width="248" height="144" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
@@ -93,7 +93,7 @@
 </g>
 <g data-note="plugin">
 <rect x="40" y="1016" width="448" height="122" rx="8" fill="#f3f5f7" stroke="none" stroke-width="1.5"/>
-<text x="60" y="1050" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#1f2937"><tspan font-weight="600" x="60" dy="0">PLUGIN BOUNDARY</tspan><tspan x="60" dy="22.5">TrackmaniaRL Connect / SAC_GetData</tspan><tspan x="60" dy="22.5">supplies telemetry and session data. It does not</tspan><tspan x="60" dy="22.5">send controls.</tspan></text>
+<text x="60" y="1050" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#1f2937"><tspan font-weight="600" x="60" dy="0">PLUGIN BOUNDARY</tspan><tspan x="60" dy="22.5">TrackmaniaRL Connect sends telemetry and</tspan><tspan x="60" dy="22.5">session data. The Python controller sends</tspan><tspan x="60" dy="22.5">driving inputs.</tspan></text>
 </g>
 <g data-note="geometry">
 <rect x="512" y="1016" width="448" height="122" rx="8" fill="#eff4fc" stroke="none" stroke-width="1.5"/>

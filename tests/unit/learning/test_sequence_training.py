@@ -1,10 +1,11 @@
-"""Contract tests for all-step recurrent sequence training and demo protection."""
+"""Preserve demonstrations and sequence history in replay."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
 
+import numpy as np
 import pytest
 import torch
 
@@ -66,7 +67,13 @@ def _assert_prioritized_sequence_masks_cover_complete_histories() -> None:
     _fill_episode(store, _EpisodeSpec("episode-0", 6))
     sampler = PrioritizedSampler(IdentityFeaturePipeline(), seed=3)
 
-    batch = sampler.sample(store, BatchRequest(batch_size=3, sequence_length=4, n_step=1))
+    request = BatchRequest(batch_size=3, sequence_length=4, n_step=1)
+    assert not sampler.can_sample(store, BatchRequest(batch_size=4, sequence_length=4))
+    assert sampler.can_sample(store, request)
+    expert = PrioritizedSampler(IdentityFeaturePipeline(), expert_fraction=1, expert_demo_time_s=30)
+    with pytest.raises(ValueError, match="expert_fraction"):
+        expert.validate_expert_pool(store, request)
+    batch = sampler.sample(store, request)
 
     assert isinstance(batch.masks, torch.Tensor)
     assert batch.masks.shape == (3, 4)
@@ -78,4 +85,24 @@ def _assert_prioritized_sequence_masks_cover_complete_histories() -> None:
 
 def test_replay_preserves_demonstrations_and_sequence_histories() -> None:
     _assert_demo_transitions_survive_fifo_eviction()
+    store = InMemoryReplayStore(4)
+    for i in range(20):
+        store.append(
+            Transition(
+                {"image": torch.tensor([i])},
+                np.array([10 + i]),
+                float(i),
+                {"image": torch.tensor([i + 1])},
+                True,
+                False,
+                info={"is_demo": i == 0},
+                episode_id=str(i),
+                step=0,
+            )
+        )
+    (demo,) = [t for t in store.get(store.available_ids()) if t.info["is_demo"]]
+    assert demo.observation["image"].item() == 0
+    assert demo.action.item() == 10
+    assert demo.reward == 0
+    assert demo.next_observation["image"].item() == 1
     _assert_prioritized_sequence_masks_cover_complete_histories()

@@ -81,16 +81,19 @@ to the actor/policy episode and is never stored inside the model checkpoint.
 [Editable source](../docs/diagrams/imitation-learning.excalidraw) ·
 [local preview](../docs/diagrams/imitation-learning-preview.html)
 
-Behavior cloning shares the lidar encoder and temporal cores but uses a
-categorical policy head and an `OfflineSupervisedLearner` validation lifecycle.
-It is intentionally offline: demonstrations do not pass through actor WAL or RL
-replay. Data is quality-gated, split by complete lap/episode, tensorized once,
-trained with weighted supervised losses and attributed through an immutable
-dataset manifest. Exact BC resume restores RNG and trainer-selection state.
+The [standard imitation workflow](imitation-learning.md) splits demonstrations
+by lap and records the split in a dataset manifest. The learner trains on
+those samples directly, outside actor logging and RL replay. It uses a lidar
+encoder and temporal core with a categorical action head. Resuming restores
+the trainer state, including the random number generators and model selection.
 
-Closed-loop `bc-benchmark` is a required promotion gate. Compatible encoder and
-temporal weights may then warm-start a composed IQN/FQF model. Categorical heads
-are not transferred into value heads. See [imitation learning](imitation-learning.md).
+Run `bc-benchmark` before promoting a policy. The standard transfer copies
+compatible encoder and temporal weights into IQN or FQF and leaves the new
+value head untouched.
+
+The [camera example](driving-workflows.md#train-a-camera-policy-from-recorded-laps)
+has a separate exporter. It uses the classifier weights to initialize IQN's
+action preferences. The model learns the distribution of returns during RL.
 
 ## Package ownership
 
@@ -102,6 +105,8 @@ are not transferred into value heads. See [imitation learning](imitation-learnin
 | `trackmaniarl.distributed` | authenticated protocol, coordinator, WAL and actor spool | algorithm policy |
 | `trackmaniarl.trackmania` | telemetry, geometry, features, actions, controls and evaluation | generic learner contracts |
 | `trackmaniarl.observability` | manifests, events and optional tracker adapters | training decisions |
+| `trackmaniarl.evaluation` | episode metrics and benchmark file checks | game controls or study protocols |
+| `trackmaniarl.policies` | action filtering | map-specific thresholds or recordings |
 | `trackmaniarl.experiments` | suites, ledgers and study strategies | core configuration |
 | `trackmaniarl.project` | generated extension-project files | live run state |
 
@@ -146,11 +151,6 @@ state. Counters, schedules and RNG. And resolved runtime metadata. Resume
 requires an exact architecture fingerprint and complete state. A Mamba kernel
 backend may differ because `native` and `torch` share parameters and the backend
 is excluded from the architecture fingerprint.
-
-The current Torch checkpoint codec reads older checkpoints, but checkpoints it
-writes with numeric NumPy arrays use a newer restore helper. Older library
-versions and frozen runtimes without that helper cannot load those files; keep
-the current reader available when retaining or moving such checkpoints.
 
 The single-process `Trainer` used by PPO has its own schema 2.0 checkpoint with
 a semantic run fingerprint, learner, replay, sampler and local counters. It is

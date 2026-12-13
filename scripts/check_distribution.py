@@ -122,9 +122,6 @@ def _wheel_required_members(version: str) -> set[str]:
         "trackmaniarl/project/scaffold.py",
         "trackmaniarl/project/scaffold_run_templates.py",
         "trackmaniarl/project/scaffold_templates.py",
-        "trackmaniarl/project/openplanet/README.md",
-        "trackmaniarl/project/openplanet/TrackmaniaRL_Connect.as",
-        "trackmaniarl/project/openplanet/info.toml",
         "trackmaniarl/trackmania/native_headless/_runtime/portable_profile.json",
         "trackmaniarl/trackmania/native_headless/_runtime/immediate_profile.json",
         "trackmaniarl/trackmania/native_headless/_runtime/native_input_v7/v6-to-v7.patch",
@@ -202,8 +199,11 @@ def _validate_wheel(archive: Path, version: str) -> None:
     with zipfile.ZipFile(archive) as package:
         names = set(package.namelist())
         _require_members(names, _wheel_required_members(version), archive)
-        if any(name.startswith("trackmaniarl/project/openplanet/Headless") for name in names):
-            raise RuntimeError(f"{archive} includes repository-only Openplanet probes")
+        if any(
+            "openplanet" in PurePosixPath(name).parts or name.endswith((".as", ".op"))
+            for name in names
+        ):
+            raise RuntimeError(f"{archive} includes repository-only Openplanet plugins")
         private_evidence = {
             "trackmaniarl/trackmania/native_headless/_runtime/native_input_v7/" + name
             for name in ("original-source-manifest.json", "build-receipt.json")

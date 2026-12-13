@@ -194,16 +194,8 @@ trackmaniarl/wandb/
 tmrl/wandb/
 **/wandb/
 
-# Autonomous tuning: generated run data (configs + scripts stay in repo)
-experiments/analysis/*
-!experiments/analysis/.gitkeep
-experiments/logs/*
-!experiments/logs/.gitkeep
-experiments/registry.jsonl
-experiments/ground_truth.json
-experiments/audit_report.json
-experiments/validation_report.json
-experiments/decisions.md
+# Local campaigns and scratch runs. Published reproductions live in benchmarks/.
+/experiments/
 
 config.json
 
@@ -220,19 +212,8 @@ my-trackmania-agent/demos-v*/
 .uv-cache*/
 output/
 
-# Publish only the reviewed reproduction, including on hosts excluding experiments locally.
-!/experiments/
-/experiments/*
-!/experiments/sub37/
-!/experiments/activation_film/
-!/experiments/full_qr/
-!/experiments/tmrl_test_comparison/
-
 # Local training projects and validation outputs
 /campaign1*.yaml
 /assets/
 /demonstrations/
 .release-check-*/
-# Generated plans pin the agreed source checkout.
-/experiments/tmrl_test_comparison/team_campaign/campaign.json
-/experiments/tmrl_test_comparison/team_campaign/configs/

@@ -1,0 +1,208 @@
+"""Aggregate a registered set of single-map runs without dropping failed attempts."""
+
+from __future__ import annotations
+
+import math
+from collections import Counter, defaultdict
+from pathlib import Path
+from statistics import mean, median
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from benchmarks.single_map.manifest import sha256
+from trackmaniarl.evaluation.artifacts import BenchmarkRun, BenchmarkTrial, load_benchmark_trials
+
+
+class RegisteredRun(BenchmarkRun):
+    condition: str = Field(min_length=1)
+    scenario: Literal["per-map", "multi-map", "zero-shot", "fine-tune", "historical"]
+    split: Literal["development", "train", "validation", "test"]
+    provenance_gaps: list[str] = Field(default_factory=list)
+
+
+class ResultRegistry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    schema_version: Literal["1"]
+    evidence: Literal["confirmatory", "exploratory"]
+    runs: list[RegisteredRun] = Field(min_length=1)
+
+
+def wilson_interval(successes: int, count: int) -> list[float]:
+    """Descriptive 95% binomial interval within one checkpoint, not training uncertainty."""
+    if count < 1 or not 0 <= successes <= count:
+        raise ValueError("invalid Wilson interval counts")
+    z = 1.959963984540054
+    rate, correction = successes / count, z * z / count
+    center = (rate + correction / 2) / (1 + correction)
+    radius = z * math.sqrt(rate * (1 - rate) / count + z * z / (4 * count**2))
+    radius /= 1 + correction
+    return [max(0.0, min(rate, center - radius)), min(1.0, max(rate, center + radius))]
+
+
+def _failure_reason(trial: BenchmarkTrial) -> str:
+    if trial.finished:
+        return "finished"
+    if trial.controller_error is not None:
+        return "controller_error"
+    if trial.telemetry_error is not None:
+        return "telemetry_error"
+    if trial.termination_reason:
+        return trial.termination_reason
+    return "crash" if trial.crashed else "unspecified_dnf"
+
+
+def _summarize(
+    run: RegisteredRun, trials: list[BenchmarkTrial], missing: list[str]
+) -> dict[str, Any]:
+    times = [trial.finish_time_s for trial in trials if trial.finish_time_s is not None]
+    costs = [
+        trial.finish_time_s / run.timeout_s
+        if trial.finished and trial.finish_time_s is not None
+        else 1.0
+        for trial in trials
+    ]
+    progress = [trial.progress_pct for trial in trials if trial.progress_pct is not None]
+    latency = [trial.action_latency_ms for trial in trials if trial.action_latency_ms is not None]
+    return {
+        "run_id": run.run_id,
+        "condition": run.condition,
+        "scenario": run.scenario,
+        "map_id": run.map_id,
+        "map_uid": run.map_uid,
+        "map_asset_sha256": run.map_asset.sha256 if run.map_asset is not None else None,
+        "split": run.split,
+        "training_seed": run.training_seed,
+        "trials": len(trials),
+        "finishes": len(times),
+        "finish_rate": len(times) / len(trials),
+        "finish_rate_trial_wilson95": wilson_interval(len(times), len(trials)),
+        "timeout_s": run.timeout_s,
+        "normalized_cost": mean(costs),
+        "best_finish_s": min(times) if times else None,
+        "median_finish_s": median(times) if times else None,
+        "mean_finish_s": mean(times) if times else None,
+        "progress_pct": mean(progress) if len(progress) == len(trials) else None,
+        "action_latency_ms": mean(latency) if len(latency) == len(trials) else None,
+        "outcomes": dict(Counter(_failure_reason(trial) for trial in trials)),
+        "runtime_errors": sum(t.has_runtime_error for t in trials),
+        "runtime_error_status_unknown_trials": sum(
+            not {"telemetry_error", "controller_error"}.issubset(t.model_fields_set) for t in trials
+        ),
+        "provenance_gaps": missing,
+        "missing_trial_metrics": [
+            name
+            for name in ("progress_pct", "action_latency_ms", "finish_time_source")
+            if any(
+                getattr(t, name) is None
+                for t in trials
+                if t.finished or name != "finish_time_source"
+            )
+        ],
+    }
+
+
+def _seed_groups(rows: list[dict[str, Any]], *, confirmatory: bool) -> list[dict[str, Any]]:
+    """Estimate uncertainty across training seeds within each map and split."""
+    import numpy as np
+
+    groups = defaultdict(list)
+    for row in rows:
+        groups[(row["condition"], row["scenario"], row["map_id"], row["split"])].append(row)
+    output = []
+    for key, group in sorted(groups.items()):
+        if len({row["timeout_s"] for row in group}) != 1:
+            raise ValueError("a seed group cannot combine different evaluation timeouts")
+        comparable = len({(row["map_asset_sha256"], row["trials"]) for row in group}) == 1
+        if confirmatory and not comparable:
+            raise ValueError("confirmatory seed group differs in map asset or trial budget")
+        seeds = [row["training_seed"] for row in group]
+        if len([s for s in seeds if s is not None]) != len({s for s in seeds if s is not None}):
+            raise ValueError(
+                "multiple evaluations of a training seed cannot count as independent runs"
+            )
+        known = comparable and all(not row["provenance_gaps"] for row in group)
+        interval = None
+        if known and len(group) >= 2:
+            values = np.array([row["normalized_cost"] for row in group])
+            rng = np.random.default_rng(20260922)
+            estimates = rng.choice(values, size=(10000, len(values)), replace=True).mean(axis=1)
+            interval = np.quantile(estimates, [0.025, 0.975]).tolist()
+        output.append(
+            {
+                "condition": key[0],
+                "scenario": key[1],
+                "map_id": key[2],
+                "map_uid": group[0]["map_uid"],
+                "split": key[3],
+                "timeout_s": group[0]["timeout_s"],
+                "independent_training_seeds": len(seeds) if known else None,
+                "registered_evaluations": len(group),
+                "finish_rate_seed_mean": mean(r["finish_rate"] for r in group),
+                "normalized_cost_seed_mean": mean(r["normalized_cost"] for r in group),
+                "normalized_cost_seed_bootstrap95": interval,
+                "uncertainty_note": "Descriptive only; fewer than five seeds is unstable."
+                if interval
+                else "Training uncertainty unavailable; trials are not seeds.",
+            }
+        )
+    return output
+
+
+def _check_map_identities(runs: list[RegisteredRun]) -> None:
+    """A map label must identify one UID and one split throughout the registry."""
+    by_id: dict[str, str] = {}
+    by_uid: dict[str, tuple[str, str]] = {}
+    for run in runs:
+        if by_id.setdefault(run.map_id, run.map_uid) != run.map_uid:
+            raise ValueError("one map_id cannot identify different map UIDs")
+        identity = (run.map_id, run.split)
+        if by_uid.setdefault(run.map_uid, identity) != identity:
+            raise ValueError("one map UID cannot use different map IDs or data splits")
+
+
+def aggregate_registry(path: Path) -> dict[str, Any]:
+    """Check every registered artifact and raise an error if a run is missing."""
+    registry = ResultRegistry.model_validate_json(path.read_text("utf-8"))
+    _check_map_identities(registry.runs)
+    rows: list[dict[str, Any]] = []
+    trial_records: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    artifacts: set[str] = set()
+    checkpoint_seeds: dict[str, int] = {}
+    strict = registry.evidence == "confirmatory"
+    for run in registry.runs:
+        if run.run_id in seen or run.evaluation.sha256 in artifacts:
+            raise ValueError("duplicate run or evaluation artifact in registry")
+        seen.add(run.run_id)
+        artifacts.add(run.evaluation.sha256)
+        if run.checkpoint is not None and run.training_seed is not None:
+            previous_seed = checkpoint_seeds.setdefault(run.checkpoint.sha256, run.training_seed)
+            if previous_seed != run.training_seed:
+                raise ValueError("the same checkpoint cannot represent independent training seeds")
+        trials, missing = load_benchmark_trials(run, path.parent)
+        missing = [*run.provenance_gaps, *missing]
+        if strict and missing:
+            raise ValueError(f"confirmatory evaluation has provenance gaps: {missing}")
+        if strict and any(
+            trial.progress_pct is None
+            or trial.termination_reason in (None, "", "unknown", "operator_interruption")
+            or not {"telemetry_error", "controller_error"}.issubset(trial.model_fields_set)
+            or (trial.finished and trial.finish_time_source != "race_clock")
+            for trial in trials
+        ):
+            raise ValueError(
+                "confirmatory trials require progress, termination, runtime error status, "
+                "and race-clock times"
+            )
+        rows.append(_summarize(run, trials, missing))
+        trial_records.extend({"run_id": run.run_id, **trial.model_dump()} for trial in trials)
+    return {
+        "schema_version": "1",
+        "evidence": registry.evidence,
+        "registry_sha256": sha256(path),
+        "runs": rows,
+        "groups": _seed_groups(rows, confirmatory=strict),
+        "trials": trial_records,
+        "registry": registry.model_dump(),
+    }

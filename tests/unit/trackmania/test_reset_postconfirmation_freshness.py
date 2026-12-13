@@ -3,7 +3,6 @@
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironment
 from trackmaniarl.trackmania.telemetry import TelemetryFrame
@@ -42,13 +41,3 @@ def test_reset_rewards_and_clock_use_frame_after_confirmation_even_without_settl
     assert environment._test_reward_calls[0][1]["race_time_ms"] == 40
     assert info["reset_confirmation_race_time_ms"] == 10
     assert info["reset_observation_race_time_ms"] == 40
-
-
-@pytest.mark.parametrize(("clock", "finished"), [(0, False), (40, True)])
-def test_changed_race_or_finished_fresh_frame_cannot_fall_back_to_old_state(
-    clock: float, *, finished: bool
-) -> None:
-    environment = reset_environment(clock=clock, finished=finished)
-    with pytest.raises(RuntimeError, match="Race changed or finished"):
-        environment.reset()
-    assert not environment._test_reward_calls

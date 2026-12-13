@@ -184,7 +184,7 @@ class InMemoryReplayStore:
         self._changes.append((self._revision, change))
 
     def _resurrectable_transition(self, transition_id: TransitionId, slot: int) -> Transition:
-        resurrected = self._transition(transition_id)
+        resurrected = store_materialization._transition(self, transition_id, owned=True)
         pace = float(self._sampling_pace[slot])
         if not isfinite(pace):
             return resurrected

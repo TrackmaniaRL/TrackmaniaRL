@@ -208,7 +208,6 @@ class DurationUpdateBudget:
 
     Exact accounting sums the decimal representation of each canonically
     recorded elapsed value. It does not reconstruct timestamps or change units.
-    Legacy checkpoints retain their saved approximation when first imported.
     """
 
     _tolerance = Fraction("1e-10")
@@ -279,12 +278,7 @@ class DurationUpdateBudget:
 
     @classmethod
     def _load_exact_elapsed(cls, state: Mapping[str, Any], elapsed: float) -> Fraction:
-        present = [name in state for name in cls._exact_fields]
-        if not any(present):
-            # Preserve the historical saved approximation; do not infer a past
-            # sequence of intervals from a transition count or elapsed value.
-            return Fraction(str(elapsed))
-        if not all(present):
+        if not all(name in state for name in cls._exact_fields):
             raise ValueError("both exact elapsed numerator and denominator are required")
         numerator, denominator = (state[name] for name in cls._exact_fields)
         if (

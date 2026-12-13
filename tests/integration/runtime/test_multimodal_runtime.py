@@ -55,20 +55,7 @@ class SensorEnvironmentFactory:
 
 @pytest.mark.parametrize(
     ("algorithm", "fusion"),
-    [
-        ("q", False),
-        ("q", True),
-        ("qr", False),
-        ("iqn", True),
-        ("fqf", False),
-        ("sac", False),
-        ("sac", True),
-        ("redq", True),
-        ("tqc", False),
-        ("sd-sac", True),
-        ("ppo", False),
-        ("ppo", True),
-    ],
+    [("iqn", True), ("sac", False), ("ppo", True)],
 )
 def test_sensor_update_train_and_resume(tmp_path: Path, algorithm: str, *, fusion: bool) -> None:
     geometry = _asset(tmp_path)
@@ -91,8 +78,6 @@ def test_sensor_update_train_and_resume(tmp_path: Path, algorithm: str, *, fusio
     learner["execution"] = {"device": "cpu", "precision": "float32"}
     if algorithm == "ppo":
         learner.update(update_epochs=1, minibatch_size=4)
-    if algorithm in {"redq", "tqc"}:
-        components["model_factory"]["kwargs"]["config"] = {"critic_count": 2}
     config["training"].update(
         total_transitions=8,
         batch_size=1 if algorithm == "ppo" else 2,

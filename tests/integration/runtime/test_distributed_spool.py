@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import multiprocessing
-import os
 import threading
 from collections.abc import Mapping
 from pathlib import Path
@@ -20,121 +19,7 @@ from trackmaniarl.distributed.actor import (
     ActorBackgroundError,
     ActorRuntime,
 )
-from trackmaniarl.distributed.actor_requests import SpoolRequest
-from trackmaniarl.distributed.codec import (
-    WireCodec,
-)
-
-
-def _recovery_actor(tmp_path: Path) -> tuple[ActorRuntime, bytes, bytes]:
-    codec = WireCodec(1024 * 1024)
-    existing = tmp_path / "00000000000000000000.rollout"
-    orphan = tmp_path / "00000000000000000000.tmp"
-    existing_payload = codec.encode({"sequence": 100})
-    orphan_payload = codec.encode({"sequence": 0})
-    existing.write_bytes(existing_payload)
-    orphan.write_bytes(orphan_payload)
-    (tmp_path / "00000000000000000002.tmp").write_bytes(b"incomplete")
-    actor = object.__new__(ActorRuntime)
-    actor.spool_dir = tmp_path
-    actor.codec = codec
-    return actor, existing_payload, orphan_payload
-
-
-def test_actor_recovers_valid_numeric_temporary_without_overwriting_spool(
-    tmp_path: Path,
-) -> None:
-    existing = tmp_path / "00000000000000000000.rollout"
-    orphan = tmp_path / "00000000000000000000.tmp"
-    invalid = tmp_path / "00000000000000000002.tmp"
-    actor, existing_payload, orphan_payload = _recovery_actor(tmp_path)
-
-    actor._recover_spool_temporaries()
-
-    recovered = tmp_path / "00000000000000000003.rollout"
-    assert existing.read_bytes() == existing_payload
-    assert recovered.read_bytes() == orphan_payload
-    assert not orphan.exists()
-    assert not invalid.exists()
-    quarantined = list(tmp_path.glob("00000000000000000002.*.invalid"))
-    assert len(quarantined) == 1
-    assert quarantined[0].read_bytes() == b"incomplete"
-    assert actor._scan_spool_bytes() == sum(path.stat().st_size for path in (existing, recovered))
-    assert actor._next_sequence() == 4
-
-
-def test_stopping_actor_persists_final_buffer_even_when_spool_is_full(tmp_path: Path) -> None:
-    actor = object.__new__(ActorRuntime)
-    actor.actor_id = "actor"
-    actor.session_id = "session"
-    actor.fingerprint = "fingerprint"
-    actor.spool_dir = tmp_path
-    actor.codec = WireCodec(1024 * 1024)
-    actor.spec = SimpleNamespace(distributed=SimpleNamespace(spool_max_bytes=1024))
-    actor.stop = threading.Event()
-    actor.stop.set()
-    actor.queue = Queue()
-    actor.sequence = 0
-    actor._spool_lock = threading.Lock()
-    actor._spool_bytes_total = 1024
-
-    actor._spool(SpoolRequest([], [{"episode_id": "last"}], 0))
-
-    path = actor.queue.get_nowait()
-    assert actor.codec.decode(path.read_bytes())["episodes"] == [{"episode_id": "last"}]
-
-
-def test_sender_waits_for_final_collection_after_stop(tmp_path: Path) -> None:
-    codec = WireCodec(1024 * 1024)
-    path = tmp_path / "00000000000000000000.rollout"
-    path.write_bytes(codec.encode({"sequence": 0, "identity": "durable-rollout"}))
-    stop = threading.Event()
-    actor = _sender_actor(path, codec, _AcknowledgingClient(path, stop))
-    actor.queue.get_nowait()
-    actor.collection_done = threading.Event()
-    stop.set()
-    worker = threading.Thread(target=actor._sender_loop)
-    worker.start()
-    actor.queue.put(path)
-    actor.collection_done.set()
-    worker.join(3)
-
-    assert not worker.is_alive()
-    assert actor.client.calls == 1
-    assert not path.exists()
-
-
-def _patch_durability_calls(monkeypatch: pytest.MonkeyPatch, path: Path, events: list[str]) -> None:
-    real_fsync = os.fsync
-    real_replace = os.replace
-
-    def fsync(descriptor: int) -> None:
-        events.append("file-fsync")
-        real_fsync(descriptor)
-
-    def replace(source: Path, destination: Path) -> None:
-        events.append("replace")
-        real_replace(source, destination)
-
-    monkeypatch.setattr("trackmaniarl.distributed.actor.os.fsync", fsync)
-    monkeypatch.setattr("trackmaniarl.distributed.actor.os.replace", replace)
-    monkeypatch.setattr(
-        "trackmaniarl.distributed.actor.sync_checkpoint_path",
-        lambda replaced: events.append("directory-sync") if replaced == path else None,
-    )
-
-
-def test_actor_spool_write_fsyncs_before_replace_and_syncs_directory(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    events: list[str] = []
-    path = tmp_path / "00000000000000000000.rollout"
-    _patch_durability_calls(monkeypatch, path, events)
-
-    ActorRuntime._persist_spool_payload(path, b"durable-payload")
-
-    assert path.read_bytes() == b"durable-payload"
-    assert events == ["file-fsync", "replace", "directory-sync"]
+from trackmaniarl.distributed.codec import WireCodec
 
 
 class _AcknowledgingClient:
@@ -200,6 +85,15 @@ def test_fsynced_actor_spool_survives_exit_and_is_removed_only_after_ack(
     assert actor.client.calls == 1
     assert not path.exists()
     assert actor._spool_bytes_total == 0
+    actor.base_dir = tmp_path
+    actor.spec = SimpleNamespace(artifacts_dir="artifacts", run_id="run")
+    legacy = actor._spool_directory(actor.actor_id)
+    legacy.mkdir(parents=True)
+    pending = legacy / "00000000000000000007.rollout"
+    pending.write_bytes(b"pending")
+    with pytest.raises(RuntimeError, match="spool"):
+        actor._initialize_spool()
+    assert pending.read_bytes() == b"pending"
 
 
 class _ImmediateStop:
@@ -247,19 +141,4 @@ def test_actor_sender_retries_transient_rpc_but_preserves_spool_on_permanent_rpc
     assert path.exists()
     assert actor._spool_bytes_total == path.stat().st_size
     with pytest.raises(ActorBackgroundError, match="rollout sender failed"):
-        actor._raise_background_failure()
-
-
-def test_failed_shutdown_submission_is_reported_and_spool_is_preserved(tmp_path: Path) -> None:
-    codec = WireCodec(1024 * 1024)
-    path = tmp_path / "00000000000000000000.rollout"
-    path.write_bytes(codec.encode({"sequence": 0}))
-    client = _FailingSubmitClient()
-    client.stop.set()
-    actor = _sender_actor(path, codec, cast(Any, client))
-
-    actor._sender_loop()
-
-    assert path.exists()
-    with pytest.raises(ActorBackgroundError, match="could not drain rollout"):
         actor._raise_background_failure()

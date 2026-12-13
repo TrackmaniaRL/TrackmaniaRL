@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import math
-from copy import deepcopy
 from dataclasses import replace
 
 import pytest
@@ -11,11 +9,7 @@ from torch import nn
 from tests.unit.learning._algorithm_fixtures import BatchKind, DiscreteSacModel, _batch
 from trackmaniarl.algorithms import StableDiscreteSoftActorCritic
 from trackmaniarl.algorithms.sac_support import discrete_batch
-from trackmaniarl.algorithms.sd_sac_objectives import (
-    actor_diagnostics,
-    soft_q_log_probabilities,
-    terminal_value_loss,
-)
+from trackmaniarl.algorithms.sd_sac_objectives import actor_diagnostics, soft_q_log_probabilities
 from trackmaniarl.models.actors import CategoricalActor
 
 
@@ -63,33 +57,6 @@ def test_actor_gradient_matches_scalar_objective_without_a_critic_graph() -> Non
     assert float(step.diagnostics["critic/action_value_spread"]) == pytest.approx(0.08)
 
 
-def test_terminal_loss_is_not_diluted_by_nonterminal_rows() -> None:
-    q = torch.full((256,), 18.0, requires_grad=True)
-    terminal = torch.zeros(256, dtype=torch.bool)
-    terminal[0] = True
-    loss = terminal_value_loss((q, q), torch.full((256,), -2.0), terminal)
-    loss.backward()
-    assert float(loss.detach()) == 800
-    assert float(q.grad[0]) == 80
-    assert not bool(q.grad[1:].any())
-
-
-def test_terminal_loss_respects_relative_importance_weights() -> None:
-    q = torch.tensor([1.0, 3.0], requires_grad=True)
-    loss = terminal_value_loss(
-        (q, q), torch.zeros(2), torch.ones(2, dtype=torch.bool), torch.tensor([0.25, 0.75])
-    )
-    assert float(loss.detach()) == 14
-
-
-def test_no_true_terminal_has_zero_auxiliary_gradient() -> None:
-    q = torch.tensor([1.0, 3.0], requires_grad=True)
-    loss = terminal_value_loss((q, q), torch.zeros(2), torch.zeros(2, dtype=torch.bool))
-    loss.backward()
-    assert float(loss.detach()) == 0
-    assert torch.equal(q.grad, torch.zeros(2))
-
-
 def test_auxiliary_loss_restores_terminal_gradient_when_clipping_blocks_td() -> None:
     model = nn.Module()
     model.actor = CategoricalActor(nn.Identity(), 4, 3)
@@ -117,55 +84,90 @@ def test_auxiliary_loss_restores_terminal_gradient_when_clipping_blocks_td() -> 
     assert float(model.q2.values.grad[0]) == 40
 
 
-@pytest.mark.parametrize("coefficient", [-1, float("nan"), float("inf")])
-def test_invalid_terminal_coefficient_is_rejected(coefficient: float) -> None:
-    with pytest.raises(ValueError, match="finite and non-negative"):
-        StableDiscreteSoftActorCritic(
-            DiscreteSacModel(), terminal_value_loss_coefficient=coefficient
-        )
+def test_small_temperature_keeps_entropy_and_forward_kl_gradient_finite() -> None:
+    values = torch.tensor([[0.0, 1.0]])
+    alpha = torch.nextafter(torch.tensor(0.0), torch.tensor(1.0))
+    target = soft_q_log_probabilities(values, alpha)
+    logits = torch.tensor([[10.0, -10.0]], requires_grad=True)
+    logp = logits.log_softmax(1)
+    loss = -(target.exp() * logp).sum()
+    gradient = torch.autograd.grad(loss, logits)[0]
+    metrics = actor_diagnostics((logp.exp(), logp), (values, values), target)
+    assert torch.isfinite(target).all()
+    assert torch.isfinite(loss)
+    assert torch.allclose(gradient, torch.tensor([[1.0, -1.0]]), atol=1e-6)
+    assert all(bool(torch.isfinite(value)) for value in metrics.values())
+    assert float(metrics["policy/soft_q_entropy"]) == 0
 
 
-def test_default_keeps_previous_checkpoint_options_and_loss() -> None:
-    learner = StableDiscreteSoftActorCritic(DiscreteSacModel())
-    learner.setup({"seed": 17})
-    assert "terminal_value_loss_coefficient" not in learner.state_dict()["sd_sac_options"]
-    batch = discrete_batch(learner._batch(_batch(BatchKind.DISCRETE)))
-    step = learner._critic_step(batch, torch.tensor(0.2))
-    losses, _ = learner._critic_losses(batch, (step.q1, step.q2, step.targets))
-    assert torch.equal(step.loss, losses.mean())
-
-
-def test_checkpoint_pins_terminal_objective_before_loading_weights() -> None:
-    learner = StableDiscreteSoftActorCritic(DiscreteSacModel(), terminal_value_loss_coefficient=1.0)
-    learner.setup({"seed": 17})
-    state = deepcopy(learner.state_dict())
-    restored = StableDiscreteSoftActorCritic(
-        DiscreteSacModel(), terminal_value_loss_coefficient=1.0
+def _learner() -> StableDiscreteSoftActorCritic:
+    learner = StableDiscreteSoftActorCritic(
+        DiscreteSacModel(),
+        entropy_penalty_coefficient=0,
+        execution={"device": "cpu", "torch_threads": 1},
     )
-    restored.setup({"seed": 17})
-    restored.load_state_dict(state)
-    assert restored.state_dict()["sd_sac_options"]["terminal_value_loss_coefficient"] == 1
-    wrong = StableDiscreteSoftActorCritic(DiscreteSacModel())
-    wrong.setup({"seed": 17})
-    before = deepcopy(wrong.model.state_dict())
-    with pytest.raises(ValueError, match="options do not match"):
-        wrong.load_state_dict(state)
-    assert all(torch.equal(v, before[k]) for k, v in wrong.model.state_dict().items())
+    learner.setup({"seed": 17})
+    return learner
 
 
-def test_broad_policy_reports_wrong_greedy_maximum_and_small_margin() -> None:
-    probabilities = torch.full((1, 78), 1 / 78)
-    probabilities[0, 0] += 0.001
-    probabilities[0, 57] -= 0.001
-    values = torch.zeros_like(probabilities)
-    values[0, 57] = 0.1
-    target = soft_q_log_probabilities(values, torch.tensor(0.01))
-    metrics = actor_diagnostics((probabilities, probabilities.log()), (values, values), target)
+class _MixedValues(nn.Module):
+    def forward(self, observation: torch.Tensor) -> torch.Tensor:
+        result = observation.new_ones((len(observation), 3))
+        result[[0, 2]] = float("nan")
+        return result
 
-    assert float(metrics["policy/entropy_min"]) > math.log(78) - 0.01
-    assert float(metrics["policy/q_greedy_agreement"]) == 0
-    assert float(metrics["policy/greedy_probability_margin"]) == pytest.approx(0.001)
-    assert float(metrics["policy/critic_greedy_probability"]) == pytest.approx(1 / 78 - 0.001)
-    assert float(metrics["critic/greedy_value_margin"]) == pytest.approx(0.1)
-    assert float(metrics["policy/soft_q_cross_entropy"]) > math.log(78)
-    assert all(torch.isfinite(value) and not value.requires_grad for value in metrics.values())
+
+def test_only_true_terminal_rows_ignore_invalid_continuation_in_mixed_batch() -> None:
+    learner = _learner()
+    original = _batch(BatchKind.DISCRETE)
+    terminal = torch.zeros(len(original.transition_ids), dtype=torch.bool)
+    terminal[[0, 2]] = True
+    discounts = original.bootstrap_discounts.clone()
+    discounts[terminal] = 0
+    batch = replace(original, terminated=terminal, bootstrap_discounts=discounts)
+    learner.target_model.q1 = _MixedValues()
+    learner.target_model.q2 = _MixedValues()
+    targets = learner._critic_targets(discrete_batch(batch), torch.tensor(0.2))
+    assert torch.isfinite(targets).all()
+    assert torch.equal(targets[terminal], batch.rewards[terminal])
+    assert (targets[~terminal] > batch.rewards[~terminal]).all()
+
+
+def test_saturated_forward_kl_has_a_gradient_toward_the_missed_best_action() -> None:
+    model = nn.Module()
+    model.actor = CategoricalActor(nn.Identity(), 4, 3)
+    model.q1, model.q2 = FixedValues([0, 0, 1.0]), FixedValues([0, 0, 1.0])
+    learner = StableDiscreteSoftActorCritic(
+        model, actor_objective="soft_q_forward_kl", entropy_penalty_coefficient=0
+    )
+    learner.setup({"seed": 17})
+    with torch.no_grad():
+        model.actor.logits.weight.zero_()
+        model.actor.logits.bias.copy_(torch.tensor([1000.0, 0.0, -1000.0]))
+    batch = replace(_batch(BatchKind.DISCRETE), observations=torch.zeros(2, 4))
+    step = learner._actor_step(discrete_batch(learner._batch(batch)), torch.tensor(0.01))
+    gradient = torch.autograd.grad(step.loss, model.actor.logits.bias)[0]
+    assert torch.isfinite(step.loss)
+    assert torch.allclose(gradient, torch.tensor([1.0, 0.0, -1.0]), atol=1e-6)
+    assert model.q1.values.grad is None
+    assert not model.q1.saw_grad_enabled
+    assert float(step.diagnostics["policy/q_greedy_regret"]) == 1
+    assert float(step.diagnostics["policy/q_greedy_agreement"]) == 0
+    assert all(torch.isfinite(v) for v in step.diagnostics.values())
+
+
+def test_opposing_twin_critic_errors_keep_their_replay_priority() -> None:
+    model = nn.Module()
+    model.actor = CategoricalActor(nn.Identity(), 4, 3)
+    model.q1, model.q2 = FixedValues([2.0] * 3), FixedValues([-2.0] * 3)
+    learner = StableDiscreteSoftActorCritic(model, entropy_penalty_coefficient=0)
+    learner.setup({"seed": 17})
+    batch = replace(
+        _batch(BatchKind.DISCRETE),
+        rewards=torch.zeros(8),
+        terminated=torch.ones(8, dtype=torch.bool),
+        bootstrap_discounts=torch.zeros(8),
+    )
+    _, priorities = learner.update(batch)
+    assert priorities.transition_ids == batch.transition_ids
+    assert priorities.priorities == pytest.approx([2.0] * 8)

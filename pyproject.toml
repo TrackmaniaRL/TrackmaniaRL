@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "TrackmaniaRL"
-version = "1.5.0"
+version = "1.4.1"
 description = "Reinforcement-learning library for training agents in Trackmania 2020"
 readme = "README.md"
 license = "MIT"
@@ -151,7 +151,7 @@ include = ["trackmaniarl*"]
 exclude = ["tests*"]
 
 [tool.setuptools.package-data]
-trackmaniarl = ["py.typed", "project/openplanet/*.as", "project/openplanet/*.toml",
+trackmaniarl = ["py.typed",
                "trackmania/native_headless/_runtime/portable_profile.json",
                "trackmania/native_headless/_runtime/immediate_profile.json",
                "trackmania/native_headless/_runtime/native_input_v7/*.patch",
@@ -214,10 +214,7 @@ addopts = [
     "--strict-markers",
 ]
 cache_dir = ".pytest-cache/cache"
-markers = [
-    "must_have: critical regression coverage run by default",
-]
-testpaths = ["tests"]
+testpaths = ["tests", "tools/record_rl1168", "tools/tmrl_native1164/test_contract.py"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
@@ -230,7 +227,6 @@ fmt = [
 lint = "ruff check ."
 types = "mypy trackmaniarl"
 test = "pytest"
-test-full = "pytest -o addopts='' tests"
 check = ["lint", "types"]
 
 [tool.mypy]

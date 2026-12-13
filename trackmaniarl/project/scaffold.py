@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import keyword
 import re
-from importlib.resources import files
-from importlib.resources.abc import Traversable
 from pathlib import Path
 
 from trackmaniarl.project.scaffold_run_templates import (
@@ -38,7 +36,6 @@ def create_project(directory: str | Path, package: str, *, template: str = "star
     _write_project_metadata(target, package, template)
     if template == "trackmania":
         _write_trackmania_assets(target)
-        _copy_openplanet_assets(target)
     _write_package(target, package_dir, package)
     return target
 
@@ -123,22 +120,6 @@ def _write_trackmania_assets(target: Path) -> None:
         spacing_m=np.asarray(5.0, dtype=np.float32),
         recorded_count=np.asarray(len(boundary), dtype=np.int32),
     )
-
-
-def _copy_openplanet_assets(target: Path) -> None:
-    plugin_dir = target / "openplanet"
-    plugin_dir.mkdir()
-    resources = files("trackmaniarl.project").joinpath("openplanet")
-    _copy_resource(
-        resources.joinpath("TrackmaniaRL_Connect.as"),
-        plugin_dir / "SAC_GetData-2.4.0-reference.as",
-    )
-    _copy_resource(resources.joinpath("info.toml"), plugin_dir / "info.reference.toml")
-    _copy_resource(resources.joinpath("README.md"), plugin_dir / "README.md")
-
-
-def _copy_resource(resource: Traversable, destination: Path) -> None:
-    destination.write_text(resource.read_text(encoding="utf-8"), encoding="utf-8")
 
 
 def _write_package(target: Path, package_dir: Path, package: str) -> None:

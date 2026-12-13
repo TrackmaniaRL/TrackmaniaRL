@@ -16,10 +16,9 @@ kwargs:
     # runtime, assets, geometry, reward and event_source bindings
 ```
 
-`NativeTelemetryEnvironment` and `NativeTelemetryEnvironmentFactory` export the
-existing implementation. Historical `full_qr` import paths remain valid, so a
-renamed factory path is an explicit new run configuration, not a checkpoint
-migration. The V8 wire profile and native source pins keep their original names.
+For an application, use the SDK factory above. The Full QR campaign checks
+the exact path `trackmaniarl.trackmania.native_headless.full_qr.factory:FullQrEnvironmentFactory`
+in its pinned configuration. Changing a factory path changes the run fingerprint.
 
 ## Install and prerequisites
 
@@ -29,15 +28,15 @@ not an older PyPI release that predates it. For a wheel built from this PR, run:
 ```bash
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install /path/to/trackmaniarl-1.5.0-py3-none-any.whl
+python -m pip install /path/to/trackmaniarl-1.4.1-py3-none-any.whl
 ```
 
 Replace the wheel path with the actual built filename. For distributed training,
 install the `distributed` extra from the same wheel, for example
-`python -m pip install '/path/to/trackmaniarl-1.5.0-py3-none-any.whl[distributed]'`.
+`python -m pip install '/path/to/trackmaniarl-1.4.1-py3-none-any.whl[distributed]'`.
 Choose a Torch installation appropriate for your host separately if the default does not match
 its CPU or CUDA setup. See the [Python quickstart](python-quickstart.md) for
-normal installation and [engineering tools](../experiments/full_qr/README.md)
+normal installation and [engineering tools](../benchmarks/headless_diagnostics/README.md)
 for the distinction between packaged components and repository-only diagnostics.
 
 The package does not include game assets, native binaries, private build receipts
@@ -203,7 +202,7 @@ qualification durations remain 14,400 and 25,200 seconds.
 
 ## Package boundaries
 
-The environment entry is
+The Full QR campaign requires
 `trackmaniarl.trackmania.native_headless.full_qr.factory:FullQrEnvironmentFactory`.
 Its explicit `config` binds runtime paths, the whole asset-manifest SHA, map
 identity, geometry, historical rewards, archive location and a qualified event
