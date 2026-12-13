@@ -39,7 +39,10 @@ def test_on_off_preserves_proposal_and_logs_intervention_scale() -> None:
         "supported_action_count": 2,
         "nearest_squared_distance": 0.0,
         "reason": "supported",
+        "filter_version": "nearest-neighbor-v1",
+        "reference_sha256": support.reference_sha256,
     }
+    assert original.log_record()["reference_sha256"] == support.reference_sha256
     torch.testing.assert_close(values, torch.tensor([2.0, 1.0, 4.0]))
 
 
@@ -74,9 +77,37 @@ def test_reference_snapshot_does_not_change_when_caller_mutates_bank() -> None:
         actions,
         config=NeighborFilterConfig(action_count=2, neighbors=2, max_squared_distance=1.0),
     )
+    identity = support.reference_sha256
     features.fill_(100)
     actions.fill_(1)
     assert support.apply(torch.tensor([0.0, 1.0]), torch.zeros(1)).selected_action == 0
+    assert support.reference_sha256 == identity
+
+
+def test_reference_hash_tracks_ordered_features_and_effective_action_ids() -> None:
+    features = torch.arange(6, dtype=torch.bfloat16).reshape(2, 3).T
+    actions = torch.tensor([1, 0, 1], dtype=torch.uint8)
+    config = NeighborFilterConfig(action_count=2, neighbors=3, max_squared_distance=1.0)
+
+    def fingerprint(rows: torch.Tensor, labels: torch.Tensor) -> str:
+        return NearestNeighborActionFilter(rows, labels, config=config).reference_sha256
+
+    identity = fingerprint(features, actions)
+    assert len(bytes.fromhex(identity)) == 32
+    assert identity == fingerprint(features.contiguous(), actions.long())
+    assert identity != fingerprint(features, 1 - actions)
+    assert identity != fingerprint(features + 1, actions)
+    assert identity != fingerprint(features.flip(0), actions)
+
+
+def test_distance_gates_the_query_including_the_boundary_then_all_neighbors_vote() -> None:
+    support = NearestNeighborActionFilter(
+        torch.tensor([[1.0], [100.0], [101.0]]),
+        torch.tensor([0, 1, 1]),
+        config=NeighborFilterConfig(action_count=2, neighbors=3, max_squared_distance=1.0),
+    )
+    torch.testing.assert_close(support.votes(torch.zeros(1)), torch.tensor([1, 2]))
+    assert support.votes(torch.tensor([-0.01])) is None
 
 
 def test_training_mode_is_rejected_even_when_disabled() -> None:
