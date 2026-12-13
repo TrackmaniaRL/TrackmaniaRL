@@ -78,6 +78,7 @@ SDIST_REQUIRED_PATHS = frozenset(
         "readme/development.md",
         "readme/trackmania.md",
         "scripts/distribution_manifest.py",
+        "scripts/check_sdist.py",
         "scripts/fetch_analysis.py",
         "scripts/iteration_report.py",
         "scripts/verify_soak.py",

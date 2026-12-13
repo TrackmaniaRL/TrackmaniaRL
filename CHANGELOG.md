@@ -20,12 +20,15 @@
   Base SD-SAC is supported. See [algorithm details](readme/algorithms.md).
 - Bind benchmark evidence to the evaluated training run, keep exploratory
   results separate and require race-clock coverage for time-based gates.
+  A planned final checkpoint must reach the training budget and use its
+  latest policy. Version zero cannot substantiate a trained policy.
 - Run the experimental camera workflow from the installed CLI. Check effective
-  episode identity, timed control labels, execution device, masked accuracy
+  episode inputs even when relabeled, timed controls, device, masked accuracy
   and compatibility across BC transfer. Re-record v1 archives and keep legacy
   v2 packet-mean labels separate from timed recordings.
-- Check wheel installation with CPU PyTorch, collect tests from the unpacked
-  source archive and pin published documentation links to the package version.
+- Check wheel installation with CPU PyTorch and compare collected test IDs
+  in the checkout and source archive before release. Pin published
+  documentation links to the package version.
 
 RunSpec and checkpoint schemas remain 2.0. Review existing soft actor-critic
 runs with multi-step targets, custom live PPO configs and model identities

@@ -140,6 +140,17 @@ def _assert_ci_workflow_uses_least_privilege_and_pinned_actions() -> None:
         (REPOSITORY / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     )
     assert workflow["permissions"] == {"contents": "read"}
+    assert (
+        workflow["concurrency"]["cancel-in-progress"]
+        == "${{ github.event_name == 'pull_request' }}"
+    )
+    for job in (workflow["jobs"]["package"], _jobs()["verify-dist"]):
+        commands = _commands(job)
+        assert commands.index("scripts/check_distribution.py") < commands.index(
+            "scripts/check_sdist.py"
+        )
+        assert "scripts/check_sdist.py dist/*.tar.gz" in commands
+    assert "verify-dist" in _jobs()["attest-publish"]["needs"]
     _assert_pinned_actions(workflow)
 
 

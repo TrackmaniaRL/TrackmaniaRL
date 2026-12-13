@@ -182,6 +182,13 @@ jobs:
       - name: Verify distribution contents and checksums
         run: uv run --isolated --no-project python scripts/check_distribution.py --tag "${{ github.ref_name }}" --release-commit "${{ github.sha }}" --verify-checksums
 
+      - name: Verify source distribution test parity
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          uv export --quiet --locked --group dev --prune torch --prune vgamepad --no-header --no-annotate --no-emit-project --output-file "$RUNNER_TEMP/dev.txt"
+          uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with-requirements "$RUNNER_TEMP/dev.txt" python scripts/check_sdist.py dist/*.tar.gz
+
       - name: Verify wheel CLI on Linux
         if: runner.os == 'Linux'
         shell: bash

@@ -69,5 +69,10 @@ Security reports follow [SECURITY.md](SECURITY.md), not the public issue tracker
   remove nonessential container/EXIF/XMP metadata before publishing media.
 - Build the wheel and source distribution and run `scripts/check_distribution.py`
   on that exact pair. Git ignore rules alone do not control setuptools archives.
+  With the development dependencies installed, run
+  `python scripts/check_sdist.py dist/<archive>.tar.gz` on the verified archive.
+  This compares collected pytest IDs with the checkout and runs documentation
+  and packaging tests from the unpacked sources. The suite uses pytest 9
+  subtests to report variants of a shared contract independently.
 - Read [the release review](docs/reviews/1.2.0-release-review.md) and resolve its
   publication blockers. Preserve license and upstream attribution.
