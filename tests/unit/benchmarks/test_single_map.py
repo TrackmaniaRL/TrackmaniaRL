@@ -167,30 +167,20 @@ def test_same_checkpoint_cannot_be_relabelled_as_fresh_seeds(tmp_path: Path) -> 
         aggregate_registry(path)
 
 
-@pytest.mark.parametrize("split", ["validation", "test"])
-def test_planner_cannot_turn_held_out_maps_into_training(tmp_path: Path, split: str) -> None:
+def test_planner_cannot_turn_held_out_maps_into_training(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     manifest = _manifest(tmp_path)
     maps = json.loads(manifest.read_text())
-    maps["maps"][0]["split"] = split
-    _json(manifest, maps)
-    protocol = _json(
-        tmp_path / "protocol.json",
-        {
-            "schema_version": "1",
-            "scenario": "per-map",
-            "training_seeds": [101],
-            "evaluation_trials_per_checkpoint": 3,
-            "steps_per_training_run": 10000,
-            "timeout_s": 60,
-            "checkpoint_rule": "final",
-            "variants": [{"id": "a", "config": "a.yaml"}],
-            "required_splits": {split: 1},
-            "runtime_gate": "",
-        },
-    )
-    with pytest.raises(ValueError, match="cannot use validation or test"):
-        plan_runs(manifest, protocol, tmp_path / "planned")
-    assert not (tmp_path / "planned").exists()
+    for split in ("validation", "test"):
+        with subtests.test(split=split):
+            maps["maps"][0]["split"] = split
+            _json(manifest, maps)
+            protocol = _protocol(tmp_path, required_splits={split: 1})
+            output = tmp_path / f"planned-{split}"
+            with pytest.raises(ValueError, match="cannot use validation or test"):
+                plan_runs(manifest, protocol, output)
+            assert not output.exists()
 
 
 def _update_evaluation(path: Path, payload: dict[str, object]) -> None:
@@ -360,7 +350,7 @@ def _confirmatory_registry(tmp_path: Path, *, seed: int = 101, difference: str =
         training={
             "training_seed": seed,
             "training_run_id": run["training_run_id"],
-            "transitions": 40,
+            "transitions": 10_000,
             "updates": 10,
             "run_fingerprint": "fixture",
         },
@@ -373,30 +363,32 @@ def _confirmatory_registry(tmp_path: Path, *, seed: int = 101, difference: str =
     return path
 
 
-@pytest.mark.parametrize("difference", ["asset", "budget", ""])
 def test_confirmatory_seeds_require_the_same_map_asset_and_trial_budget(
-    tmp_path: Path, difference: str
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
     path = _confirmatory_registry(tmp_path)
-    registry = json.loads(path.read_text())
-    other = tmp_path / "other"
-    other.mkdir()
-    extra = _confirmatory_registry(other, seed=202, difference=difference)
-    second = json.loads(extra.read_text())["runs"][0]
-    for name in ("evaluation", "checkpoint", "config", "attempts", "map_asset"):
-        second[name]["path"] = str(other / second[name]["path"])
-    registry["runs"].append(second)
-    _json(path, registry)
-    if difference:
-        with pytest.raises(ValueError, match="map asset or trial budget"):
-            aggregate_registry(path)
-    else:
-        result = aggregate_registry(path)
-        assert result["groups"][0]["independent_training_seeds"] == 2
-        registry["runs"][0]["run_id"] = "unrelated-run"
-        _json(path, registry)
-        with pytest.raises(ValueError, match="manifest"):
-            aggregate_registry(path)
+    original = path.read_text()
+    for difference in ("asset", "budget", ""):
+        with subtests.test(difference=difference):
+            registry = json.loads(original)
+            other = tmp_path / f"other-{difference}"
+            other.mkdir()
+            extra = _confirmatory_registry(other, seed=202, difference=difference)
+            second = json.loads(extra.read_text())["runs"][0]
+            for name in ("evaluation", "checkpoint", "config", "attempts", "map_asset"):
+                second[name]["path"] = str(other / second[name]["path"])
+            registry["runs"].append(second)
+            _json(path, registry)
+            if difference:
+                with pytest.raises(ValueError, match="map asset or trial budget"):
+                    aggregate_registry(path)
+            else:
+                result = aggregate_registry(path)
+                assert result["groups"][0]["independent_training_seeds"] == 2
+                registry["runs"][0]["run_id"] = "unrelated-run"
+                _json(path, registry)
+                with pytest.raises(ValueError, match="manifest"):
+                    aggregate_registry(path)
 
 
 def test_training_identity_is_independent_of_evaluation_seed(tmp_path: Path) -> None:
@@ -407,7 +399,22 @@ def test_training_identity_is_independent_of_evaluation_seed(tmp_path: Path) -> 
     _json(path, registry)
     with pytest.raises(ValueError, match="training identity"):
         aggregate_registry(path)
+    registry["evidence"] = "exploratory"
+    row["training_seed"] = None
+    assert (
+        "training_seed" in aggregate_registry(_json(path, registry))["runs"][0]["provenance_gaps"]
+    )
+    registry["evidence"] = "confirmatory"
     row["training_seed"] = 101
+    _json(path, registry)
+    evaluation = json.loads((tmp_path / "evaluation.json").read_text())
+    for version, reason in ((0, "optimizer_updates"), (11, "exceeds trainer updates")):
+        evaluation["training"]["evaluated_policy_version"] = version
+        _update_evaluation(path, evaluation)
+        with pytest.raises(ValueError, match=reason):
+            aggregate_registry(path)
+    del evaluation["training"]["evaluated_policy_version"]
+    _update_evaluation(path, evaluation)
     del row["training_run_id"]
     _json(path, registry)
     with pytest.raises(ValueError, match="training_lineage"):
@@ -426,6 +433,16 @@ def test_plan_binds_all_variants_assets_and_budgets(tmp_path: Path) -> None:
     row.update(condition="test", scenario="per-map", planned_run_id=row["run_id"])
     registry["checkpoint_rule"] = "final"
     assert aggregate_registry(_json(path, registry))["plan_matched"]
+    evaluation = json.loads((tmp_path / "evaluation.json").read_text())
+    training = evaluation["training"]
+    for transitions, version in ((40, None), (10_000, 9)):
+        training.update(transitions=transitions, evaluated_policy_version=version)
+        _update_evaluation(path, evaluation)
+        with pytest.raises(ValueError, match="planned training budget or policy"):
+            aggregate_registry(path)
+    training.update(transitions=10_001, evaluated_policy_version=10)
+    _update_evaluation(path, evaluation)
+    assert aggregate_registry(path)["plan_matched"]
     row["condition"] = "other"
     with pytest.raises(ValueError, match="condition or budget"):
         aggregate_registry(_json(path, registry))

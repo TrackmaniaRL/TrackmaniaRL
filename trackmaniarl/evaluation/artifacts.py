@@ -43,6 +43,19 @@ class TrainingEvidence(BaseModel):
     evaluated_policy_version: int | None = Field(default=None, ge=0)
     run_fingerprint: str = Field(min_length=1)
 
+    @property
+    def policy_updates(self) -> int:
+        """Promoted policies can predate the trainer counters saved with them."""
+        return (
+            self.updates if self.evaluated_policy_version is None else self.evaluated_policy_version
+        )
+
+    @model_validator(mode="after")
+    def _check_policy_version(self) -> TrainingEvidence:
+        if self.policy_updates > self.updates:
+            raise ValueError("evaluated policy version exceeds trainer updates")
+        return self
+
 
 class BenchmarkRun(BaseModel):
     """Expected identity, trial budget, and artifacts for one evaluation."""
@@ -172,23 +185,33 @@ def _verify_manifest(run: BenchmarkRun, paths: dict[str, Path], payload: dict[st
         raise ValueError("benchmark evaluation asset or plugin protocol differs")
 
 
-def _check_provenance(run: BenchmarkRun, root: Path, payload: dict[str, Any]) -> list[str]:
+def _check_training(run: BenchmarkRun, training: Any, final_budget: int | None) -> list[str]:
     missing: list[str] = []
     if run.training_seed is None:
         missing.append("training_seed")
-    if payload.get("training") is None or run.training_run_id is None:
+    if training is None and final_budget is not None:
+        raise ValueError("final checkpoint requires training evidence")
+    if training is None or run.training_run_id is None:
         missing.append("training_lineage")
-    else:
-        evidence = TrainingEvidence.model_validate(payload["training"])
+    if training is not None:
+        evidence = TrainingEvidence.model_validate(training)
         if (
-            evidence.training_run_id != run.training_run_id
-            or evidence.training_seed != run.training_seed
-        ):
+            run.training_run_id is not None and evidence.training_run_id != run.training_run_id
+        ) or (run.training_seed is not None and evidence.training_seed != run.training_seed):
             raise ValueError(
                 "registered training identity or seed differs from evaluated checkpoint"
             )
-        if evidence.updates == 0:
+        if final_budget is not None and (
+            evidence.transitions < final_budget or evidence.policy_updates != evidence.updates
+        ):
+            raise ValueError("final checkpoint differs from planned training budget or policy")
+        if evidence.policy_updates == 0:
             missing.append("optimizer_updates")
+    return missing
+
+
+def _check_provenance(run: BenchmarkRun, root: Path, payload: dict[str, Any]) -> list[str]:
+    missing: list[str] = []
     paths: dict[str, Path] = {}
     for name in ("config", "checkpoint", "source_snapshot", "map_asset", "attempts"):
         artifact = getattr(run, name)
@@ -227,15 +250,19 @@ def _check_provenance(run: BenchmarkRun, root: Path, payload: dict[str, Any]) ->
     return missing
 
 
-def load_benchmark_trials(run: BenchmarkRun, root: Path) -> tuple[list[BenchmarkTrial], list[str]]:
+def load_benchmark_trials(
+    run: BenchmarkRun, root: Path, *, final_budget: int | None = None
+) -> tuple[list[BenchmarkTrial], list[str]]:
     """Return all trials and the names of missing provenance records.
 
     Artifact paths are resolved relative to root. Invalid or inconsistent records
-    raise ValueError. Require an empty list of gaps for a fully documented run.
+    raise ValueError. A final budget requires the latest policy and at least
+    that many training transitions. Require no gaps for a fully documented run.
     """
     path = run.evaluation.verify(root)
     payload = json.loads(path.read_text("utf-8"))
     missing = _check_evaluation_binding(run, payload)
+    missing.extend(_check_training(run, payload.get("training"), final_budget))
     missing.extend(_check_provenance(run, root, payload))
     trials = [BenchmarkTrial.model_validate(row) for row in payload["trials"]]
     if len({(t.map_id, t.map_uid) for t in trials}) > 1:

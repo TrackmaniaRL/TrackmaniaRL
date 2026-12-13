@@ -176,6 +176,7 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
     """Check every registered artifact and raise an error if a run is missing."""
     registry = ResultRegistry.model_validate_json(path.read_text("utf-8"))
     _check_map_identities(registry.runs)
+    final_budgets: dict[str, int] = {}
     if registry.plan is not None:
         plan = json.loads(registry.plan.verify(path.parent).read_text("utf-8"))
         expected = {item["run_id"]: item for item in plan["runs"]}
@@ -190,6 +191,11 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
             raise ValueError("study differs from planned runs or declared checkpoint rule")
         for run in registry.runs:
             entry = expected[run.planned_run_id or ""]
+            if registry.checkpoint_rule == "final":
+                budget = entry.get("training_transitions")
+                if type(budget) is not int or budget <= 0:
+                    raise ValueError("final checkpoint requires a positive planned training budget")
+                final_budgets[run.run_id] = budget
             if (
                 run.scenario != plan["scenario"]
                 or run.map_asset is None
@@ -223,7 +229,9 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
             previous_seed = checkpoint_seeds.setdefault(run.checkpoint.sha256, run.training_seed)
             if previous_seed != run.training_seed:
                 raise ValueError("the same checkpoint cannot represent independent training seeds")
-        trials, missing = load_benchmark_trials(run, path.parent)
+        trials, missing = load_benchmark_trials(
+            run, path.parent, final_budget=final_budgets.get(run.run_id)
+        )
         missing = [*run.provenance_gaps, *missing]
         if strict and missing:
             raise ValueError(f"confirmatory evaluation has provenance gaps: {missing}")

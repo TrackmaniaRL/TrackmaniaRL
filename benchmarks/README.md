@@ -65,8 +65,11 @@ map asset, timeout and trial budget. To check a planned study, provide a
 registry `plan` containing the path and SHA-256 of `plan.json`, copy its
 `checkpoint_rule` and include `planned_run_id` on every row. Use the planned
 variant ID as `condition`. Aggregation checks the complete roster, scenarios,
-splits, seeds, assets and evaluation budgets. Check that the selected weights
-follow the declared rule separately. A matched registry cannot prove when
+splits, seeds, assets and evaluation budgets. The `final` rule also requires
+the latest policy at the checkpoint and at least the planned transition count.
+A completed actor batch may cross this threshold. Version zero counts as
+untrained even when saved by a later trainer. Verify the selection history
+for other rules separately. A matched registry cannot prove when
 the plan was made or how training was conducted.
 
 Both modes reject cancelled suites, missing trials and mixed maps. Failures

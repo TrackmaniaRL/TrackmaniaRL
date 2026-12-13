@@ -67,44 +67,35 @@ def test_optional_mean_gate_is_strict() -> None:
         _apply_benchmark_gate(_finished_trials(times), _metrics(times), _suite(37.0))
 
 
-@pytest.mark.parametrize(
-    "field",
-    ["step_race_time_measurement_count", "step_race_time_measurements_valid"],
-)
-def test_optional_runtime_gate_rejects_an_individual_trial_without_complete_measurements(
-    field: str,
-) -> None:
-    trials = _finished_trials([36.6] * 10)
-    trials[3][field] = 0 if field.endswith("count") else False
+def test_runtime_gate_requires_complete_coverage(subtests: pytest.Subtests) -> None:
+    times = [36.6] * 10
+    evaluation = _suite(None, 100.0)
+    _apply_benchmark_gate(_finished_trials(times), _metrics(times), evaluation)
+    for field, invalid in (
+        ("step_race_time_measurement_count", 0),
+        ("step_race_time_measurements_valid", False),
+    ):
+        with subtests.test(field=field):
+            trials = _finished_trials(times)
+            trials[3][field] = invalid
+            with pytest.raises(RuntimeError, match=r"maximum race-clock step <=100\.0ms"):
+                _apply_benchmark_gate(trials, _metrics(times), evaluation)
 
-    with pytest.raises(RuntimeError, match=r"maximum race-clock step <=100\.0ms"):
-        _apply_benchmark_gate(trials, _metrics([36.6] * 10), _suite(None, 100.0))
 
-
-def test_strict_telemetry_skip_benchmark_rejects_a_finished_trial_with_skips() -> None:
-    trials = _finished_trials([36.6] * 10)
-    trials[3]["telemetry_skipped_frames_total"] = 1
+def test_strict_telemetry_gate_requires_complete_zero_measurements() -> None:
+    times = [36.6] * 10
     evaluation = _suite(None).model_copy(update={"reject_telemetry_skips": True})
+    _apply_benchmark_gate(_finished_trials(times), _metrics(times), evaluation)
 
+    skipped = _finished_trials(times)
+    skipped[3]["telemetry_skipped_frames_total"] = 1
     with pytest.raises(RuntimeError, match="zero skipped telemetry frames"):
-        _apply_benchmark_gate(
-            trials,
-            _metrics([36.6] * 10),
-            evaluation,
-        )
+        _apply_benchmark_gate(skipped, _metrics(times), evaluation)
 
-
-def test_strict_telemetry_gate_accepts_complete_zero_measurements() -> None:
-    evaluation = _suite(None).model_copy(update={"reject_telemetry_skips": True})
-    _apply_benchmark_gate(_finished_trials([36.6] * 10), _metrics([36.6] * 10), evaluation)
-
-
-def test_strict_telemetry_gate_rejects_legacy_trial_without_coverage() -> None:
-    trials = _finished_trials([36.6] * 10)
-    trials[0].pop("telemetry_skipped_frames_measurement_count")
-    evaluation = _suite(None).model_copy(update={"reject_telemetry_skips": True})
+    legacy = _finished_trials(times)
+    legacy[0].pop("telemetry_skipped_frames_measurement_count")
     with pytest.raises(RuntimeError, match="complete measurements"):
-        _apply_benchmark_gate(trials, _metrics([36.6] * 10), evaluation)
+        _apply_benchmark_gate(legacy, _metrics(times), evaluation)
 
 
 def test_elapsed_fallback_is_diagnostic_only() -> None:
