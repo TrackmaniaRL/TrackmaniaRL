@@ -1,13 +1,19 @@
+namespace ProtocolLimits {
+    const int MAX_LINE_BYTES = 4096;
+    const uint HANDSHAKE_TIMEOUT_MS = 5000;
+    const uint NONCE_LENGTH = 32;
+    const uint ARM_FIELDS = 4;
+    const uint REQUEST_FIELDS = 3;
+}
+
 class MonitorServer {
     CaptureSession@ session;
     Net::Socket@ server;
     Net::Socket@ client;
     uint64 handshakeDeadline = 0;
-    string protocol;
 
     MonitorServer(CaptureMode mode) {
         @session = CaptureSession(mode);
-        protocol = mode == CaptureMode::StateCopy ? "tmrl.physical-probe/v5" : "tmrl.input-consumer-probe/v7";
     }
 
     void Start(uint port) {
@@ -24,7 +30,7 @@ class MonitorServer {
     }
 
     void Stop(const string &in reason) {
-        if (session.hook !is null || (session.armAttempted && !session.saved))
+        if (session.patch.hook !is null || (session.armAttempted && !session.saved))
             session.Finish(reason);
         DropClient();
         if (server !is null) {
@@ -40,11 +46,11 @@ class MonitorServer {
 
     Json::Value@ MakeReply(const string &in operation) {
         auto reply = Json::Object();
-        reply["protocol"] = protocol;
+        reply["protocol"] = session.spec.protocol;
         reply["op"] = operation;
         reply["nonce"] = session.sessionNonce;
         reply["status"] = session.status;
-        reply["hook_installed"] = session.hook !is null;
+        reply["hook_installed"] = session.patch.hook !is null;
         reply["record_count"] = session.buffer.recordCount;
         return reply;
     }
@@ -54,7 +60,7 @@ class MonitorServer {
         try {
             auto reply = MakeReply("complete");
             reply["output_path"] = session.outputPath;
-            reply["original_64_bytes_restored"] = session.restored;
+            reply["original_64_bytes_restored"] = session.patch.restored;
             if (session.lastReport !is null) reply["report"] = session.lastReport;
             Send(reply);
         } catch { }
@@ -67,14 +73,14 @@ class MonitorServer {
         }
     }
 
-    void Arm(Json::Value@ request, const string &in nonce) {
-        if (session.armAttempted || session.hook !is null) throw("One arm attempt per mode per plugin load");
+    void HandleArm(Json::Value@ request, const string &in nonce) {
+        if (session.armAttempted || session.patch.hook !is null) throw("One arm attempt per mode per plugin load");
         if (!request.HasKey("acknowledge_temporary_code_hook") ||
                 request["acknowledge_temporary_code_hook"].GetType() != Json::Type::Boolean ||
                 !bool(request["acknowledge_temporary_code_hook"]))
             throw("Explicit temporary code hook acknowledgement required");
         session.Arm(nonce);
-        if (session.hook is null || !session.recording) {
+        if (session.patch.hook is null || !session.recording) {
             auto failed = MakeReply("failed");
             if (session.lastReport !is null) failed["report"] = session.lastReport;
             Send(failed);
@@ -87,44 +93,58 @@ class MonitorServer {
         Send(armed);
     }
 
-    void HandleRequest(const string &in line) {
+    Json::Value@ ParseAndValidateEnvelope(const string &in line) {
         auto request = Json::Parse(line);
-        if (request is null || request.GetType() != Json::Type::Object || !request.HasKey("protocol") ||
-                !request.HasKey("op") || !request.HasKey("nonce") ||
-                request["protocol"].GetType() != Json::Type::String ||
-                request["op"].GetType() != Json::Type::String ||
-                request["nonce"].GetType() != Json::Type::String ||
-                string(request["protocol"]) != protocol) throw("Invalid request");
+        if (request is null || request.GetType() != Json::Type::Object) throw("Invalid request");
+        RequireString(request, "protocol");
+        RequireString(request, "op");
+        RequireString(request, "nonce");
+        if (string(request["protocol"]) != session.spec.protocol) throw("Invalid request");
+
+        auto keys = request.GetKeys();
+        uint expected = string(request["op"]) == "arm"
+            ? ProtocolLimits::ARM_FIELDS : ProtocolLimits::REQUEST_FIELDS;
+        if (keys is null || keys.Length != expected) throw("Invalid request fields or nonce");
+        string nonce = string(request["nonce"]);
+        if (nonce.Length != ProtocolLimits::NONCE_LENGTH) throw("Invalid request fields or nonce");
+        return request;
+    }
+
+    void RequireString(Json::Value@ request, const string &in key) {
+        if (!request.HasKey(key) || request[key].GetType() != Json::Type::String)
+            throw("Invalid request");
+    }
+
+    void HandleRequest(const string &in line) {
+        auto request = ParseAndValidateEnvelope(line);
         string operation = string(request["op"]);
         string nonce = string(request["nonce"]);
-        auto keys = request.GetKeys();
-        uint expectedKeys = operation == "arm" ? 4 : 3;
-        if (keys is null || keys.Length != expectedKeys || nonce.Length != 32)
-            throw("Invalid request fields or nonce");
         if (operation == "arm") {
-            Arm(request, nonce);
+            HandleArm(request, nonce);
             return;
         }
         if (!session.armAttempted || nonce != session.sessionNonce) throw("Matching arm nonce required");
-        if (operation == "stop") {
-            if (session.hook !is null) FinishCapture("explicit-stop");
-            else Send(MakeReply("stopped"));
-            return;
-        }
-        if (operation == "status") {
-            auto status = MakeReply(session.saved ? "complete" : "status");
-            status["output_path"] = session.outputPath;
-            if (session.lastReport !is null) status["report"] = session.lastReport;
-            Send(status);
-            return;
-        }
-        throw("Unknown operation");
+        if (operation == "stop") HandleStop();
+        else if (operation == "status") HandleStatus();
+        else throw("Unknown operation");
+    }
+
+    void HandleStop() {
+        if (session.patch.hook !is null) FinishCapture("explicit-stop");
+        else Send(MakeReply("stopped"));
+    }
+
+    void HandleStatus() {
+        auto status = MakeReply(session.saved ? "complete" : "status");
+        status["output_path"] = session.outputPath;
+        if (session.lastReport !is null) status["report"] = session.lastReport;
+        Send(status);
     }
 
     void AcceptClient() {
         @client = server.Accept();
         if (client is null) return;
-        handshakeDeadline = Time::Now + 5000;
+        handshakeDeadline = Time::Now + ProtocolLimits::HANDSHAKE_TIMEOUT_MS;
         auto hello = MakeReply("hello");
         hello["one_arm_attempt_per_plugin_load"] = true;
         hello["max_duration_ms"] = DURATION_MS;
@@ -135,7 +155,7 @@ class MonitorServer {
     void Poll() {
         if (server is null) return;
         try {
-            if (session.hook !is null) {
+            if (session.patch.hook !is null) {
                 string reason = session.EndReason(client is null || client.IsHungUp());
                 if (reason.Length > 0) {
                     FinishCapture(reason);
@@ -145,18 +165,18 @@ class MonitorServer {
             }
             if (client is null) AcceptClient();
             if (client is null) return;
-            if (client.IsHungUp() || (session.hook is null && Time::Now >= handshakeDeadline)) {
+            if (client.IsHungUp() || (session.patch.hook is null && Time::Now >= handshakeDeadline)) {
                 DropClient();
                 return;
             }
-            if (client.Available() > 4096) throw("Request byte budget exceeded");
+            if (client.Available() > ProtocolLimits::MAX_LINE_BYTES) throw("Request byte budget exceeded");
             if (!client.IsReady()) return;
             string line;
             if (!client.ReadLine(line)) return;
-            if (line.Length > 4096) throw("Request line budget exceeded");
+            if (line.Length > uint(ProtocolLimits::MAX_LINE_BYTES)) throw("Request line budget exceeded");
             HandleRequest(line);
         } catch {
-            if (session.hook !is null) FinishCapture("protocol-or-runtime-error");
+            if (session.patch.hook !is null) FinishCapture("protocol-or-runtime-error");
             DropClient();
         }
     }

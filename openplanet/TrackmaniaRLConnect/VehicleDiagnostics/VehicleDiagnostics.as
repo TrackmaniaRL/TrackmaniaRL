@@ -3,7 +3,7 @@ enum CaptureMode { StateCopy, VehicleInputs }
 MonitorServer stateCopy(CaptureMode::StateCopy);
 MonitorServer vehicleInputs(CaptureMode::VehicleInputs);
 
-// Dev::Hook binds these parameters by register name.
+// Keep both callbacks global. Dev::Hook binds their parameter names to CPU registers.
 void CaptureStateCopy(uint64 rdx, uint64 r8, uint64 r9) {
     stateCopy.session.RecordStateCopy(rdx, r8, r9);
 }
