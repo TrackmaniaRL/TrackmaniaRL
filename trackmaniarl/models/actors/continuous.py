@@ -43,14 +43,20 @@ class GaussianActor(nn.Module):
     def sample_with_latent(
         self, observation: Any, mode: PolicyMode = PolicyMode.ONLINE
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        action, terms, raw = self.sample_with_log_probabilities(observation, mode)
+        return action, terms.sum(dim=-1), raw
+
+    def sample_with_log_probabilities(
+        self, observation: Any, mode: PolicyMode = PolicyMode.ONLINE
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Return the action, its per-axis log densities and the same pre-tanh draw."""
         distribution = self._distribution(observation)
         mean = distribution.mean
         raw = mean if mode is PolicyMode.EVALUATION else distribution.rsample()
         scale = cast(torch.Tensor, self.action_scale)
         bias = cast(torch.Tensor, self.action_bias)
         action = raw.tanh() * scale + bias
-        log_probability = self._log_probability(distribution, raw)
-        return action, log_probability, raw
+        return action, self._log_density_terms(distribution, raw), raw
 
     def evaluate_latent_actions(
         self, observation: Any, latent_actions: torch.Tensor
@@ -71,14 +77,13 @@ class GaussianActor(nn.Module):
         return Normal(mean, log_std.exp())
 
     def _log_probability(self, distribution: Any, raw: torch.Tensor) -> torch.Tensor:
+        return self._log_density_terms(distribution, raw).sum(dim=-1)
+
+    def _log_density_terms(self, distribution: Any, raw: torch.Tensor) -> torch.Tensor:
         correction = 2 * (math.log(2) - raw - torch.nn.functional.softplus(-2 * raw))
         return cast(
             torch.Tensor,
-            (
-                distribution.log_prob(raw)
-                - correction
-                - cast(torch.Tensor, self.action_scale).log()
-            ).sum(dim=-1),
+            (distribution.log_prob(raw) - correction - cast(torch.Tensor, self.action_scale).log()),
         )
 
 

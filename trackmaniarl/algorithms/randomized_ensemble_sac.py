@@ -18,7 +18,7 @@ from trackmaniarl.algorithms._torch import (
     polyak_update,
     weighted_mean,
 )
-from trackmaniarl.algorithms.sac_config import REDQConfig, REDQOptions
+from trackmaniarl.algorithms.sac_config import REDQConfig, REDQOptions, redq_temperature
 from trackmaniarl.algorithms.sac_support import (
     SACBatch,
     continuous_batch,
@@ -27,6 +27,7 @@ from trackmaniarl.algorithms.sac_support import (
 )
 from trackmaniarl.core.contracts import ModelContract
 from trackmaniarl.core.data import PriorityUpdate, TrainingBatch
+from trackmaniarl.models.actors import GaussianActor
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +73,7 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
             raise TypeError("REDQ model must expose actor and critics")
         if len(self.model.critics) < self.target_subset_size:
             raise ValueError("target_subset_size exceeds ensemble size")
+        self._setup_entropy()
         self.target_model = deepcopy(self.model).to(self.device).eval()
         for parameter in self.target_model.parameters():
             parameter.requires_grad_(False)
@@ -113,18 +115,39 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
         priorities = critic.td_errors.cpu().tolist()
         return metrics, PriorityUpdate(prepared.source.transition_ids, priorities)
 
+    def _setup_entropy(self) -> None:
+        alpha = self.entropy_coefficient
+        self._axis_weights: torch.Tensor | None = None
+        if isinstance(alpha, (tuple, list)):
+            actor = self.model.actor
+            if not isinstance(actor, GaussianActor):
+                raise TypeError("vector entropy_coefficient requires a GaussianActor")
+            if len(alpha) != actor.mean.out_features:
+                raise ValueError("entropy_coefficient needs one weight per action dimension")
+            # Equal temperatures use the scalar reduction order for exact parity.
+            if len(set(alpha)) > 1:
+                self._axis_weights = torch.tensor(alpha, device=self.device, dtype=torch.float32)
+            self._scalar_weight = alpha[0]
+        else:
+            self._scalar_weight = alpha
+
+    def _sample(self, observations: Any, size: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """Use the same entropy objective in both optimization steps."""
+        actor = self.model.actor
+        if self._axis_weights is None:
+            actions, log_prob = actor(observations)
+            density = scalar_batch_output(log_prob, "actor log probabilities", size)
+            return actions, self._scalar_weight * density
+        actions, terms, _ = actor.sample_with_log_probabilities(observations)
+        if terms.shape != (size, self._axis_weights.numel()):
+            raise ValueError("REDQ requires one log probability per action dimension")
+        return actions, (terms * self._axis_weights).sum(dim=-1)
+
     def _critic_targets(self, batch: SACBatch) -> torch.Tensor:
         with torch.no_grad():
-            next_actions, next_log_probabilities = self.model.actor(batch.next_observations)
-            batch_size = batch.rewards.shape[0]
-            next_log_probabilities = scalar_batch_output(
-                next_log_probabilities, "actor log probabilities", batch_size
-            )
-            target_values = self._target_values(batch, next_actions)
+            actions, penalty = self._sample(batch.next_observations, batch.rewards.shape[0])
             return finite_bootstrap_target(
-                batch.rewards,
-                batch.discounts,
-                target_values - self.entropy_coefficient * next_log_probabilities,
+                batch.rewards, batch.discounts, self._target_values(batch, actions) - penalty
             )
 
     def _target_values(self, batch: SACBatch, actions: torch.Tensor) -> torch.Tensor:
@@ -163,13 +186,8 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
         if self.update_count % self.policy_update_interval != 0:
             return None
         with frozen_modules(self.model.critics):
-            policy_actions, log_probabilities = self.model.actor(batch.observations)
-            batch_size = batch.rewards.shape[0]
-            log_probabilities = scalar_batch_output(
-                log_probabilities, "actor log probabilities", batch_size
-            )
-            values = self._policy_values(batch, policy_actions)
-            actor_loss = (self.entropy_coefficient * log_probabilities - values).mean()
+            actions, penalty = self._sample(batch.observations, batch.rewards.shape[0])
+            actor_loss = (penalty - self._policy_values(batch, actions)).mean()
             self._optimize(actor_loss, self.actor_optimizer)
         return actor_loss
 
@@ -191,6 +209,7 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
     def state_dict(self) -> Mapping[str, Any]:
         assert self.model is not None
         return {
+            "redq_entropy_v1": self.entropy_coefficient,
             "model": self.model.state_dict(),
             "target_model": self.target_model.state_dict(),
             "actor_optimizer": self.actor_optimizer.state_dict(),
@@ -211,6 +230,21 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         assert self.model is not None
+        # Legacy scalar snapshots predate the entropy marker. A vector experiment
+        # must match its ordered temperatures and bounds before any state changes.
+        alpha = self.entropy_coefficient
+        recorded = state.get("redq_entropy_v1", alpha if isinstance(alpha, float) else None)
+        if "pedal_entropy_v1" in state or recorded is None or redq_temperature(recorded) != alpha:
+            raise ValueError("REDQ checkpoint entropy_coefficient does not match")
+        if isinstance(alpha, (tuple, list)):
+            for name in ("action_scale", "action_bias"):
+                expected = getattr(self.model.actor, name)
+                for key in ("model", "target_model"):
+                    actual = state[key].get(f"actor.{name}")
+                    if not isinstance(actual, torch.Tensor) or not torch.equal(
+                        actual.to(expected.device), expected
+                    ):
+                        raise ValueError("REDQ checkpoint action bounds do not match")
         self.model.load_state_dict(state["model"])
         self.target_model.load_state_dict(state["target_model"])
         self.actor_optimizer.load_state_dict(deepcopy(state["actor_optimizer"]))

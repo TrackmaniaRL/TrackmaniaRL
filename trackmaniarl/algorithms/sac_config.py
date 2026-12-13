@@ -50,11 +50,27 @@ class SACConfig:
             raise ValueError("target_tau, learning_rate, and entropy_coefficient must be positive")
 
 
+type REDQTemperature = float | list[float] | tuple[float, ...]
+
+
+def redq_temperature(value: REDQTemperature) -> float | tuple[float, ...]:
+    """Normalize scalar or ordered action temperatures without retaining mutable inputs."""
+    values = value if isinstance(value, (list, tuple)) else (value,)
+    if not values or not all(
+        type(item) in (float, int) and 0 < item <= torch.finfo(torch.float32).max for item in values
+    ):
+        raise ValueError("REDQ entropy_coefficient requires finite positive numbers")
+    coefficients = tuple(float(item) for item in values)
+    if not torch.tensor(coefficients, dtype=torch.float32).gt(0).all():
+        raise ValueError("REDQ entropy_coefficient must stay positive in float32")
+    return coefficients if isinstance(value, (list, tuple)) else coefficients[0]
+
+
 class REDQOptions(TypedDict, total=False):
     model_factory: Any | None
     target_tau: float
     learning_rate: float
-    entropy_coefficient: float
+    entropy_coefficient: REDQTemperature
     target_subset_size: int
     policy_update_interval: int
     execution: TorchExecutionConfig | Mapping[str, Any] | None
@@ -66,16 +82,20 @@ class REDQConfig:
     model_factory: Any | None = None
     target_tau: float = 0.005
     learning_rate: float = 3e-4
-    entropy_coefficient: float = 0.2
+    entropy_coefficient: REDQTemperature = 0.2
     target_subset_size: int = 2
     policy_update_interval: int = 20
     execution: TorchExecutionConfig | Mapping[str, Any] | None = None
     seed: int = 0
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "entropy_coefficient", redq_temperature(self.entropy_coefficient))
+
     def validate(self) -> None:
-        values = (self.target_tau, self.learning_rate, self.entropy_coefficient)
-        if min(values) <= 0.0 or self.target_tau > 1.0:
-            raise ValueError("target_tau, learning_rate, and entropy_coefficient must be positive")
+        if not (0 < self.target_tau <= 1 and 0 < self.learning_rate < math.inf):
+            raise ValueError(
+                "REDQ requires a finite positive learning rate and target_tau in (0, 1]"
+            )
         if self.target_subset_size < 1 or self.policy_update_interval < 1:
             raise ValueError("target_subset_size and policy_update_interval must be positive")
 

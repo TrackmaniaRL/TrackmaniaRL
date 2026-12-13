@@ -22,6 +22,7 @@ from tests.integration.runtime.test_distributed_wal import _request, _submit
 from trackmaniarl.cli import entrypoint
 from trackmaniarl.commands import distributed, training
 from trackmaniarl.core.data import Transition
+from trackmaniarl.core.fingerprint import run_fingerprint
 from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.core.training import Trainer
@@ -415,7 +416,7 @@ def _assert_collection_only(tmp_path: Path, caplog: pytest.LogCaptureFixture, ru
     assert "train/no_updates" in (run.run_dir / "events.jsonl").read_text(encoding="utf-8")
 
 
-def test_redq_target_rng_uses_effective_seed_and_restores_next_draw(tmp_path: Path) -> None:
+def test_redq_restores_seeded_targets_and_preserves_strict_vector_budget(tmp_path: Path) -> None:
     streams: list[torch.Tensor] = []
     for seed, override in [(31, None), (57, None), (57, 31)]:
         spec = _settings(tmp_path, "redq").model_copy(update={"seed": seed})
@@ -434,6 +435,24 @@ def test_redq_target_rng_uses_effective_seed_and_restores_next_draw(tmp_path: Pa
             assert torch.equal(expected, torch.randperm(3, generator=learner._target_rng))
     assert not torch.equal(streams[0], streams[1])
     assert torch.equal(streams[0], streams[2])
+
+    spec = _settings(tmp_path, "redq")
+    original = run_fingerprint(spec, tmp_path)
+    spec.components.learner.kwargs["entropy_coefficient"] = [0.002, 0.002, 0.2]
+    restored = RunSpec.model_validate_json(spec.model_dump_json())
+    assert restored.components.learner.class_path.endswith(":RandomizedEnsembleSAC")
+    assert run_fingerprint(restored, tmp_path) != original
+    assert restored.distributed.strict_update_budget
+    coordinator = _coordinator(restored)
+    try:
+        coordinator._prepare_training()
+        assert _submit_steps(coordinator, range(8))["accepted"]
+        coordinator._learn()
+        assert coordinator.counters.updates == 8
+        assert coordinator.counters.update_credit == 0
+    finally:
+        coordinator._close_runtime()
+        coordinator.run.logger.close()
 
 
 def test_value_initialization_is_relative_to_yaml_and_detached_from_source(tmp_path: Path) -> None:
