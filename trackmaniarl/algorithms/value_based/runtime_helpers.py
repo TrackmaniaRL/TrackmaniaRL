@@ -59,7 +59,7 @@ def begin_offline_pretraining(learner: DiscreteValueLearner) -> None:
     ):
         return
     assert isinstance(learner.model, CompositeValueModel)
-    parameters = learner._warm_start_parameters()
+    parameters = warm_start_parameters(learner)
     learner._offline_warm_start_requires_grad = tuple(
         (parameter, parameter.requires_grad) for parameter in parameters
     )

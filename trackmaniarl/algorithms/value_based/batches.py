@@ -101,6 +101,15 @@ def _tensor(value: object, name: str) -> torch.Tensor:
     return value
 
 
+def validate_actions(actions: object, action_count: int) -> None:
+    values = _tensor(actions, "actions")
+    if values.dtype not in (torch.uint8, torch.int8, torch.int16, torch.int32, torch.int64):
+        raise TypeError("discrete actions must use an integer dtype, excluding bool")
+    values = values.long()
+    if not values.numel() or not bool(((values >= 0) & (values < action_count)).all()):
+        raise ValueError(f"discrete actions must be in [0, {action_count})")
+
+
 def _batch_values(batch: TrainingBatch) -> _BatchValues:
     actions = _tensor(batch.actions, "actions").long()
     rewards = _tensor(batch.rewards, "rewards").float()

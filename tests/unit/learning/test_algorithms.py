@@ -128,7 +128,7 @@ def _ppo_batch(
         truncated=torch.zeros(shape, dtype=torch.bool),
         bootstrap_discounts=torch.full(shape, 0.99),
         transition_ids=list(range(shape[0] * shape[1])),
-        metadata=behavior.metadata,
+        metadata={**behavior.metadata, "gamma": 0.99},
     )
 
 

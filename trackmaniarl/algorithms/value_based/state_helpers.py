@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 import warnings
 from collections.abc import Mapping, Sequence
@@ -15,6 +14,7 @@ from trackmaniarl.core.checkpoints import (
     validate_checkpoint_v2,
     validate_policy_checkpoint_v2,
 )
+from trackmaniarl.core.runtime import import_symbol
 from trackmaniarl.models.composite import CompositeValueModel
 
 if TYPE_CHECKING:
@@ -27,10 +27,10 @@ def state_dict(learner: DiscreteValueLearner) -> Mapping[str, Any]:
     return {
         "schema_version": CHECKPOINT_SCHEMA_VERSION,
         "architecture_fingerprint": learner.model.architecture_fingerprint(),
-        "online": learner._module_state(learner.model),
-        "target": learner._module_state(learner.target_model),
+        "online": module_state(learner.model),
+        "target": module_state(learner.target_model),
         "optimizers": _optimizer_state(learner),
-        "objectives": learner._objective_state(),
+        "objectives": objective_state(learner),
         "training": _training_state(learner),
         "runtime": learner.model.execution_manifest(),
     }
@@ -65,7 +65,7 @@ def state_dict_for_policy(
     if set(policy_state) != expected:
         raise ValueError("evaluated policy state does not match composite value model")
     state = dict(learner.state_dict())
-    modules = learner._module_state_from_flat(policy_state)
+    modules = module_state_from_flat(policy_state)
     state["online"] = modules
     state["target"] = deepcopy(modules)
     state["optimizers"] = _fresh_policy_optimizers(state)
@@ -94,11 +94,11 @@ def load_state_dict(learner: DiscreteValueLearner, state: Mapping[str, Any]) -> 
     assert isinstance(learner.model, CompositeValueModel)
     if state["architecture_fingerprint"] != learner.model.architecture_fingerprint():
         raise ValueError("checkpoint architecture fingerprint does not match the model")
-    learner._load_modules(learner.model, cast(Mapping[str, Any], state["online"]))
-    learner._load_modules(learner.target_model, cast(Mapping[str, Any], state["target"]))
+    load_modules(learner.model, cast(Mapping[str, Any], state["online"]))
+    load_modules(learner.target_model, cast(Mapping[str, Any], state["target"]))
     _restore_optimizers(learner, cast(Mapping[str, Any], state["optimizers"]))
     _restore_training(learner, cast(Mapping[str, Any], state["training"]))
-    learner._load_objective_state(cast(Sequence[Any], state["objectives"]))
+    load_objective_state(learner, cast(Sequence[Any], state["objectives"]))
 
 
 def _restore_optimizers(learner: DiscreteValueLearner, optimizers: Mapping[str, Any]) -> None:
@@ -133,7 +133,7 @@ def load_policy_state_dict(learner: DiscreteValueLearner, state: Mapping[str, An
     validate_policy_checkpoint_v2(state)
     assert isinstance(learner.model, CompositeValueModel)
     _validate_policy_architecture(learner.model, state["architecture_fingerprint"])
-    learner._load_modules(learner.model, cast(Mapping[str, Any], state["online"]))
+    load_modules(learner.model, cast(Mapping[str, Any], state["online"]))
     learner.target_model.load_state_dict(learner.model.state_dict(), strict=True)
 
 
@@ -203,11 +203,7 @@ def configured(value: Any) -> Any:
     kwargs = value.get("kwargs", {})
     if not isinstance(class_path, str) or not isinstance(kwargs, Mapping):
         raise TypeError("nested components require class_path and kwargs")
-    module_name, separator, symbol_name = class_path.partition(":")
-    if not separator:
-        raise ValueError("nested component class_path must use module:attribute")
-    factory = getattr(importlib.import_module(module_name), symbol_name)
-    return factory(**dict(kwargs))
+    return import_symbol(class_path)(**dict(kwargs))
 
 
 def load_warm_start(learner: DiscreteValueLearner) -> None:

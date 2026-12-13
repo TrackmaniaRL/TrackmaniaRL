@@ -6,7 +6,7 @@ import json
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 import torch
@@ -126,10 +126,11 @@ class _ObservationNormalizer:
             "enabled": self.enabled,
             "clip": self.clip,
             "path_format": 2,
+            "shapes": {key: tuple(value.mean.shape) for key, value in self._moments.items()},
             "moments": {key: value.state_dict() for key, value in self._moments.items()},
         }
 
-    def load_state_dict(self, state: Mapping[str, Any]) -> None:
+    def load_state_dict(self, state: Mapping[str, Any], *, trained: bool = False) -> None:
         if bool(state["enabled"]) != self.enabled or float(state["clip"]) != self.clip:
             raise ValueError("PPO observation normalizer configuration does not match")
         path_format = state.get("path_format")
@@ -138,10 +139,18 @@ class _ObservationNormalizer:
         moments = {}
         for key, value in state["moments"].items():
             _validate_path(key)
-            item = _Moments.from_state(value)
-            if item.mean.shape != item.variance.shape:
-                raise ValueError("inconsistent PPO observation statistics")
-            moments[key] = item
+            moments[key] = _Moments.from_state(value)
+        if self.enabled and trained and not moments:
+            raise ValueError("trained PPO checkpoint is missing observation statistics")
+        # New snapshots retain the observation schema separately from mutable
+        # moments. For legacy snapshots we can also check an initialized learner.
+        shapes = {key: tuple(item.mean.shape) for key, item in moments.items()}
+        if shapes != state.get("shapes", shapes):
+            raise ValueError("inconsistent PPO observation statistics")
+        if self._moments and moments:
+            expected = {key: tuple(item.mean.shape) for key, item in self._moments.items()}
+            if shapes != expected:
+                raise ValueError("PPO observation statistics mismatch")
         self._moments = moments
 
 
@@ -156,18 +165,21 @@ class _RewardNormalizer:
         self,
         rewards: torch.Tensor,
         episode_ends: torch.Tensor,
-        discounts: torch.Tensor,
+        gamma: float,
     ) -> torch.Tensor:
         if not self.enabled:
             return rewards
-        sequence = rewards if rewards.ndim > 1 else rewards.unsqueeze(0)
-        ends = episode_ends if rewards.ndim > 1 else episode_ends.unsqueeze(0)
-        gamma = float(discounts.max().item()) if discounts.numel() else 0.0
+        if not 0.0 <= gamma <= 1.0:
+            raise ValueError("PPO reward normalization requires gamma in [0, 1]")
+        if rewards.ndim != 2 or episode_ends.shape != rewards.shape:
+            raise ValueError("PPO reward sequences must have shape (batch, time)")
+        sequence = rewards
+        ends = episode_ends
         self._ensure_returns(sequence.shape[0], rewards.device, rewards.dtype)
         normalized = torch.empty_like(sequence)
         for step in range(sequence.shape[1]):
             self._normalize_step(_RewardStep(sequence, ends, normalized, step, gamma))
-        return normalized if rewards.ndim > 1 else normalized[0]
+        return normalized
 
     def _normalize_step(self, step: _RewardStep) -> None:
         assert self.discounted_returns is not None
@@ -197,9 +209,20 @@ class _RewardNormalizer:
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         if bool(state["enabled"]) != self.enabled or float(state["clip"]) != self.clip:
             raise ValueError("PPO reward normalizer configuration does not match")
-        self.moments = _Moments.from_state(cast(Mapping[str, Any], state["moments"]))
+        moments = _Moments.from_state(state["moments"])
+        if moments.mean.ndim != 0:
+            raise ValueError("PPO reward statistics must be scalar")
         value = state["discounted_returns"]
-        self.discounted_returns = cast(torch.Tensor | None, value)
+        if value is not None and (
+            not isinstance(value, torch.Tensor)
+            or not value.is_floating_point()
+            or value.ndim != 1
+            or not value.numel()
+            or not torch.isfinite(value).all()
+        ):
+            raise ValueError("invalid PPO discounted returns")
+        self.discounted_returns = None if value is None else value.detach().clone()
+        self.moments = moments
 
 
 class _Moments:
@@ -228,11 +251,23 @@ class _Moments:
 
     @classmethod
     def from_state(cls, state: Mapping[str, Any]) -> _Moments:
-        return cls(
-            cast(torch.Tensor, state["mean"]),
-            cast(torch.Tensor, state["variance"]),
-            float(state["count"]),
-        )
+        mean = state["mean"]
+        variance = state["variance"]
+        count = float(state["count"])
+        if (
+            not math.isfinite(count)
+            or count <= 0
+            or not isinstance(mean, torch.Tensor)
+            or not isinstance(variance, torch.Tensor)
+            or not mean.is_floating_point()
+            or not variance.is_floating_point()
+            or mean.shape != variance.shape
+            or not torch.isfinite(mean).all()
+            or not torch.isfinite(variance).all()
+            or (variance < 0).any()
+        ):
+            raise ValueError("invalid PPO normalizer statistics")
+        return cls(mean.detach().cpu().clone(), variance.detach().cpu().clone(), count)
 
 
 def _map_tensor_tree(
@@ -281,8 +316,17 @@ def _encode_mapping_key(key: Any) -> Any:
 
 
 def generalized_advantage_estimate(inputs: AdvantageInputs) -> tuple[torch.Tensor, torch.Tensor]:
-    """Compute time-limit-aware GAE over flat transitions or ordered sequences."""
+    """Compute time-limit-aware GAE.
 
+    Each row is an independent trajectory. Use (batch, time) for ordered
+    transitions, including (1, time) for one trajectory. A flat (batch,)
+    tensor denotes independent one-step samples.
+    """
+
+    shape = inputs.rewards.shape
+    others = (inputs.values, inputs.next_values, inputs.bootstrap_discounts, inputs.episode_ends)
+    if len(shape) not in (1, 2) or any(tensor.shape != shape for tensor in others):
+        raise ValueError("GAE inputs must share shape (batch,) or (batch, time)")
     return _generalized_advantage(inputs)
 
 

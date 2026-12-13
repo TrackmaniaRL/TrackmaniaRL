@@ -39,6 +39,8 @@ class StructuredMlpSensorEncoder(nn.Module):
     identical semantics. Batch and sequence axes are preserved.
     """
 
+    fingerprint_parameters = ("input_shapes",)
+
     def __init__(
         self,
         input_shapes: Mapping[str, Sequence[int]],

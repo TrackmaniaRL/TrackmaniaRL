@@ -1,0 +1,260 @@
+"""Numerical, checkpoint and live-clock contracts for synchronous PPO."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+import torch
+import yaml
+from torch import nn
+
+from tests.integration.runtime.core_runtime_support import ppo_spec
+from tests.unit.learning._algorithm_fixtures import ContinuousPpoModel
+from trackmaniarl.algorithms import ProximalPolicyOptimization
+from trackmaniarl.algorithms.ppo_support import (
+    AdvantageInputs,
+    NormalizerConfig,
+    _RewardNormalizer,
+    generalized_advantage_estimate,
+)
+from trackmaniarl.algorithms.ppo_update import PPOUpdater
+from trackmaniarl.core.builtins import TensorFeaturePipeline
+from trackmaniarl.core.collector import FixedStepRolloutCollector, RolloutCollectionConfig
+from trackmaniarl.core.data import BatchRequest, TrainingBatch, Transition
+from trackmaniarl.core.replay import InMemoryReplayStore, OnPolicySequenceSampler
+from trackmaniarl.core.runtime import resolve_run
+from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.project.scaffold_run_templates import (
+    _trackmania_ppo_config,
+    _trackmania_sensor_config,
+)
+
+
+def _learner(**kwargs: Any) -> ProximalPolicyOptimization:
+    torch.manual_seed(17)
+    learner = ProximalPolicyOptimization(
+        ContinuousPpoModel(),
+        update_epochs=1,
+        minibatch_size=4,
+        execution={"device": "cpu", "precision": "float32", "torch_threads": 1},
+        **kwargs,
+    )
+    learner.setup({"seed": 17})
+    return learner
+
+
+def _rollout(learner: ProximalPolicyOptimization, rewards: list[float]) -> TrainingBatch:
+    policy = learner.policy()
+    store = InMemoryReplayStore(len(rewards))
+    for step, reward in enumerate(rewards):
+        observation = torch.full((4,), float(step))
+        action, info = policy.act_with_info(observation)
+        store.append(
+            Transition(
+                observation,
+                action,
+                reward,
+                observation + 1,
+                step == len(rewards) - 1,
+                False,
+                info,
+                "episode",
+                step,
+            )
+        )
+    sampler = OnPolicySequenceSampler(TensorFeaturePipeline())
+    return sampler.sample(store, BatchRequest(1, sequence_length=len(rewards), gamma=0.9))
+
+
+def test_ppo_normalized_returns_are_independent_of_rollout_partition() -> None:
+    learner = _learner()
+    batch = _rollout(learner, [1.0, 2.0])
+    assert batch.metadata["gamma"] == 0.9
+    assert batch.bootstrap_discounts[0, 1] == 0.0
+    whole = PPOUpdater(learner)._prepare_batch(batch).rewards
+    split = _learner()
+
+    def part(i: int) -> torch.Tensor:
+        def take(tensor: torch.Tensor) -> torch.Tensor:
+            return tensor[:, i : i + 1]
+
+        one = replace(
+            batch,
+            rewards=take(batch.rewards),
+            terminated=take(batch.terminated),
+            truncated=take(batch.truncated),
+            bootstrap_discounts=take(batch.bootstrap_discounts),
+            metadata={
+                k: take(v) if isinstance(v, torch.Tensor) else v for k, v in batch.metadata.items()
+            },
+        )
+        return PPOUpdater(split)._prepare_batch(one).rewards
+
+    torch.testing.assert_close(torch.cat([part(0), part(1)], dim=1), whole)
+    assert whole[0, 1].item() == pytest.approx(2 / 0.95, rel=0.001)
+
+
+def test_restored_reward_carry_is_owned_and_finite() -> None:
+    initial = _RewardNormalizer(NormalizerConfig(enabled=True, clip=10.0))
+    initial.normalize(torch.tensor([[1.0]]), torch.tensor([[False]]), 0.9)
+    state = initial.state_dict()
+    copies = [_RewardNormalizer(NormalizerConfig(enabled=True, clip=10.0)) for _ in range(2)]
+    for restored in copies:
+        restored.load_state_dict(state)
+    copies[0].normalize(torch.tensor([[3.0]]), torch.tensor([[False]]), 0.9)
+    assert state["discounted_returns"].item() == copies[1].discounted_returns.item() == 1
+    with pytest.raises(ValueError, match="discounted returns"):
+        initial.load_state_dict({**state, "discounted_returns": torch.tensor([torch.nan])})
+
+
+def test_trained_observation_statistics_are_checked_before_replacing_weights() -> None:
+    learner = _learner()
+    learner.load_state_dict(learner.state_dict())
+    learner.update(_rollout(learner, [1.0, 2.0]))
+    original = deepcopy(learner.state_dict())
+    target = _learner()
+    for problem in ("empty", "wrong key", "extra", "broadcast", "variance", "count", "mean"):
+        state = deepcopy(original)
+        moments = state["observation_normalizer"]["moments"]
+        key = next(iter(moments))
+        item = moments[key]
+        if problem == "empty":
+            moments.clear()
+            state["observation_normalizer"].pop("shapes")
+        elif problem == "wrong key":
+            moments['[["mapping",["str","x"]]]'] = moments.pop(key)
+        elif problem == "extra":
+            moments['[["tuple",0]]'] = item
+        elif problem == "broadcast":
+            item.update(mean=torch.zeros(1), variance=torch.ones(1))
+        elif problem == "count":
+            item["count"] = float("nan")
+        elif problem == "variance":
+            item["variance"].fill_(-1)
+        elif problem == "mean":
+            item["mean"].fill_(torch.inf)
+        before = deepcopy(target.model.state_dict())
+        next(iter(state["model"].values())).add_(1)
+        with pytest.raises(ValueError, match="statistics"):
+            target.load_state_dict(state)
+        torch.testing.assert_close(target.model.state_dict(), before)
+        assert not target.optimizer.state
+
+
+def test_legacy_observation_statistics_checked_against_resolved_pipeline(tmp_path: Path) -> None:
+    run = resolve_run(ppo_spec(tmp_path))
+    try:
+        run.learner.setup(run.learner_context())
+        state = deepcopy(run.learner.state_dict())
+        state["processed_transitions"] = 1
+        normalizer = state["observation_normalizer"]
+        normalizer.pop("shapes")
+        normalizer["moments"]["[]"] = {
+            "mean": torch.zeros(1),
+            "variance": torch.ones(1),
+            "count": 1.0,
+        }
+        with pytest.raises(ValueError, match="statistics mismatch"):
+            run.learner.load_state_dict(state)
+    finally:
+        run.logger.close()
+
+
+class _ColumnValue(nn.Module):
+    def __init__(self, value: nn.Module) -> None:
+        super().__init__()
+        self.value = value
+
+    def forward(self, observations: torch.Tensor) -> torch.Tensor:
+        return self.value(observations).unsqueeze(-1)
+
+
+def test_single_column_values_do_not_broadcast_across_actions_or_time() -> None:
+    learner = _learner()
+    flat = learner.update(_rollout(learner, [1.0, 2.0, 3.0, 2.0, 0.0, -1.0]))
+    learner = _learner()
+    learner.model.value = _ColumnValue(learner.model.value)
+    columns = learner.update(_rollout(learner, [1.0, 2.0, 3.0, 2.0, 0.0, -1.0]))
+    assert columns == pytest.approx(flat)
+
+
+def test_single_step_actor_gradient_tracks_reward_sign() -> None:
+    changes = []
+    for reward in (-5.0, 5.0):
+        learner = _learner(normalize_rewards=False, entropy_coefficient=0.0, value_coefficient=0.0)
+        bias = learner.model.actor.mean.bias
+        initial = bias.detach().clone()
+        learner.update(_rollout(learner, [reward]))
+        changes.append(bias.detach() - initial)
+    assert torch.all(changes[0] * changes[1] < 0)
+
+
+def test_gae_time_axis_stops_at_truncation_and_keeps_independent_rows() -> None:
+    rewards = torch.tensor([[1.0, 2.0, 50.0], [3.0, 5.0, 8.0]])
+    ends = torch.tensor([[False, True, True], [True, False, True]])
+    discounts = torch.tensor([[0.9, 0.9, 0.0], [0.0, 0.9, 0.9]])
+    values = torch.tensor([[1.0, 0.0, 1.0], [2.0, -3.0, -4.0]])
+    successors = torch.tensor([[0.0, 3.0, 100.0], [100.0, -4.0, -5.0]])
+    data = AdvantageInputs(rewards, values, successors, discounts, ends, 0.7)
+    advantage, _ = generalized_advantage_estimate(data)
+    expected = torch.tensor([[0.9 * 0.7 * 4.7, 4.7, 49.0], [1.0, 4.4 + 0.9 * 0.7 * 7.5, 7.5]])
+    torch.testing.assert_close(advantage, expected)
+    flat = AdvantageInputs(rewards[0], values[0], successors[0], discounts[0], ends[0], 0.7)
+    torch.testing.assert_close(
+        generalized_advantage_estimate(flat)[0], torch.tensor([0.0, 4.7, 49.0])
+    )
+    with pytest.raises(ValueError, match="GAE inputs"):
+        generalized_advantage_estimate(replace(data, values=values.unsqueeze(-1)))
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.tick = 0
+        self.releases = 0
+
+    def reset(self, *, seed: int | None = None) -> tuple[torch.Tensor, dict[str, Any]]:
+        self.tick = 0
+        return torch.zeros(4), {}
+
+    def step(self, action: Any) -> tuple[torch.Tensor, float, bool, bool, dict[str, Any]]:
+        self.tick += 1
+        return torch.full((4,), float(self.tick)), 1.0, False, False, {}
+
+    def release_controls(self) -> None:
+        self.releases += 1
+
+
+def test_live_ppo_truncates_releases_and_resets_before_next_decision() -> None:
+    for source in (
+        _trackmania_ppo_config(),
+        _trackmania_ppo_config(vision=True),
+        _trackmania_sensor_config("ppo"),
+        _trackmania_sensor_config("ppo", fusion=True),
+    ):
+        spec = RunSpec.model_validate(yaml.safe_load(source))
+        assert spec.training.reset_after_on_policy_rollout
+    learner, store = _learner(), InMemoryReplayStore(4)
+    env, pipeline = _Clock(), TensorFeaturePipeline()
+    config = RolloutCollectionConfig(
+        learner.policy(),
+        env,
+        100,
+        reset_at_rollout_end=spec.training.reset_after_on_policy_rollout,
+    )
+    collector = FixedStepRolloutCollector(store, pipeline, config)
+    collector.collect(2, "first")
+    assert env.releases == 1
+    batch = OnPolicySequenceSampler(pipeline).sample(store, BatchRequest(1, sequence_length=2))
+    assert batch.truncated[0, -1]
+    assert not batch.terminated[0, -1]
+    assert batch.bootstrap_discounts[0, -1].item() == pytest.approx(0.99)
+    learner.update(batch)
+    env.tick += 40
+    collector.set_policy(learner.policy())
+    collector.collect(2, "second")
+    after = store.get(store.available_ids())[2]
+    assert (after.observation[0].item(), after.next_observation[0].item()) == (0, 1)

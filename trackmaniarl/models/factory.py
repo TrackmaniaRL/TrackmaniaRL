@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
-import importlib
 from collections.abc import Mapping
 from typing import Any, TypedDict, Unpack
 
 from torch import nn
 
 from trackmaniarl.core.contracts import ModelContract
+from trackmaniarl.core.runtime import import_symbol
 from trackmaniarl.core.spec import ComponentSpec
 from trackmaniarl.models.composite import CompositeModules, CompositeValueModel
 
 
 def _component(value: ComponentSpec | Mapping[str, Any]) -> nn.Module:
     spec = value if isinstance(value, ComponentSpec) else ComponentSpec.model_validate(value)
-    module_name, _, symbol_name = spec.class_path.partition(":")
-    component = getattr(importlib.import_module(module_name), symbol_name)(**spec.kwargs)
+    component = import_symbol(spec.class_path)(**spec.kwargs)
     if not isinstance(component, nn.Module):
         raise TypeError(f"{spec.class_path} must construct a torch module")
     return component
@@ -37,6 +36,11 @@ class CompositeValueModelFactory:
         self.temporal = ComponentSpec.model_validate(kwargs["temporal"])
         self.head = ComponentSpec.model_validate(kwargs["head"])
         self.strategy = ComponentSpec.model_validate(kwargs["strategy"])
+
+    @property
+    def minimum_sequence_length(self) -> int:
+        temporal = import_symbol(self.temporal.class_path)
+        return int(getattr(temporal, "minimum_sequence_length", 1))
 
     def build(self) -> CompositeValueModel:
         return CompositeValueModel(

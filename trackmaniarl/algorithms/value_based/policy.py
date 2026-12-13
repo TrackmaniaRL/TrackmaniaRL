@@ -26,6 +26,8 @@ class DiscreteValuePolicyConfig:
 
 
 class DiscreteValuePolicy:
+    last_exploration_kind: str | None
+
     def __init__(
         self, model: CompositeValueModel, device: torch.device, config: DiscreteValuePolicyConfig
     ) -> None:
@@ -35,8 +37,11 @@ class DiscreteValuePolicy:
         self.policy_action_ids = config.policy_action_ids
         self.online_risk = config.online_risk
         self.evaluation_risk = config.evaluation_risk
-        self.action_selector = config.action_selector
-        self._state: PyTree = self.model.initial_policy_state(1, device)
+        # A selector may hold an exploratory choice across steps. Each snapshot
+        # owns its episode state, even if the user passed a live selector.
+        self.action_selector = deepcopy(config.action_selector)
+        self._state: PyTree
+        self.reset_episode()
         self.last_q_margin: float | None = None
         self.last_q_max: float | None = None
 
@@ -67,7 +72,7 @@ class DiscreteValuePolicy:
         action = q_values.argmax(dim=-1)
         self._record_gap(q_values)
         if self.action_selector is not None:
-            return cast(
+            selected = cast(
                 torch.Tensor,
                 self.action_selector.select(
                     q_values,
@@ -75,8 +80,14 @@ class DiscreteValuePolicy:
                     ActionSelectionRequest(mode, self.exploration_epsilon),
                 ),
             )
+            self.last_exploration_kind = getattr(
+                self.action_selector, "last_exploration_kind", None
+            )
+            return selected
         if mode is PolicyMode.ONLINE and self._explores():
+            self.last_exploration_kind = "global"
             return self._random_action()
+        self.last_exploration_kind = "greedy"
         return action
 
     def _explores(self) -> bool:
@@ -97,6 +108,7 @@ class DiscreteValuePolicy:
         self.exploration_epsilon = epsilon
 
     def reset_episode(self) -> None:
+        self.last_exploration_kind = None
         self._state = self.model.initial_policy_state(1, self.device)
         reset_selector = getattr(self.action_selector, "reset_episode", None)
         if callable(reset_selector):

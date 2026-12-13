@@ -39,6 +39,8 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
 
     accepted_model_contracts = frozenset({ModelContract.ENSEMBLE_ACTOR_CRITIC})
     supports_sequence_training = False
+    supports_n_step = False
+    priority_rule = "mean-absolute-td-v1"
 
     def __init__(
         self,
@@ -150,10 +152,9 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
                 for index, critic in enumerate(self.model.critics)
             ]
         )
-        td_errors = (predictions.mean(dim=0) - targets).detach().abs()
-        loss = weighted_mean(
-            (predictions - targets.unsqueeze(0)).square().mean(dim=0), batch.weights
-        )
+        errors = predictions - targets.unsqueeze(0)
+        td_errors = errors.detach().abs().mean(dim=0)
+        loss = weighted_mean(errors.square().mean(dim=0), batch.weights)
         return _REDQCriticStep(loss, td_errors)
 
     def _actor_step(self, batch: SACBatch) -> torch.Tensor | None:

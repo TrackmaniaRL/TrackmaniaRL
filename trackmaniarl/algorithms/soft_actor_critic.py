@@ -52,6 +52,8 @@ class SoftActorCritic(TorchLearnerBase):
 
     accepted_model_contracts = frozenset({ModelContract.CONTINUOUS_ACTOR_CRITIC})
     supports_sequence_training = False
+    supports_n_step = False
+    priority_rule = "mean-absolute-td-v1"
 
     def __init__(
         self,
@@ -124,8 +126,9 @@ class SoftActorCritic(TorchLearnerBase):
         q2 = scalar_batch_output(
             self.model.q2(batch.observations, batch.actions), "q2 output", batch_size
         )
-        td_error = (0.5 * (q1 + q2) - targets).detach().abs()
-        losses = (q1 - targets).square() + (q2 - targets).square()
+        errors = torch.stack((q1, q2)) - targets
+        td_error = errors.detach().abs().mean(dim=0)
+        losses = errors.square().sum(dim=0)
         return _CriticStep(weighted_mean(losses, batch.weights), td_error)
 
     def _critic_targets(self, batch: SACBatch, alpha: torch.Tensor) -> torch.Tensor:

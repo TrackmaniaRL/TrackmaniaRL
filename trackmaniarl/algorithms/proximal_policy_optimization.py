@@ -163,6 +163,17 @@ class ProximalPolicyOptimization(TorchLearnerBase):
     def setup(self, context: Mapping[str, Any]) -> None:
         total_transitions = context.get("total_transitions")
         self.total_transitions = int(total_transitions) if total_transitions is not None else None
+        pipeline = context.get("feature_pipeline")
+        self._observation_example = None
+        if (
+            pipeline is not None
+            and self.observation_normalizer.enabled
+            and callable(getattr(pipeline, "synthetic_observation", None))
+        ):
+            # Keep synthetic history out of the live pipeline. This also checks
+            # legacy statistics against the current feature schema on restore.
+            probe = deepcopy(pipeline)
+            self._observation_example = probe.transform_observation(probe.synthetic_observation())
         super().setup(context)
 
     def _setup_model(self) -> None:
@@ -211,13 +222,18 @@ class ProximalPolicyOptimization(TorchLearnerBase):
         # Check both normalizers before replacing any live training state.
         observation = deepcopy(self.observation_normalizer)
         reward = deepcopy(self.reward_normalizer)
-        observation.load_state_dict(state["observation_normalizer"])
+        processed = int(state["processed_transitions"])
+        if processed < 0:
+            raise ValueError("PPO processed_transitions must be non-negative")
+        observation.load_state_dict(state["observation_normalizer"], trained=processed > 0)
+        if self._observation_example is not None:
+            observation.normalize(self._observation_example, sample_dimensions=0)
         reward.load_state_dict(state["reward_normalizer"])
         self.model.load_state_dict(state["model"])
         self.optimizer.load_state_dict(deepcopy(state["optimizer"]))
         self.observation_normalizer = observation
         self.reward_normalizer = reward
-        self.processed_transitions = int(state["processed_transitions"])
+        self.processed_transitions = processed
         self._restore_scaler(state["scaler"])
         self._restore_rng(state["rng"])
 

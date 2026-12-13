@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Unpack
@@ -14,6 +14,7 @@ import trackmaniarl.algorithms.value_based.state_helpers as value_state
 import trackmaniarl.algorithms.value_based.update_helpers as value_updates
 from trackmaniarl.algorithms._torch import TorchLearnerBase
 from trackmaniarl.algorithms.optimization import AdaptiveGradientClipper
+from trackmaniarl.algorithms.value_based.batches import validate_actions
 from trackmaniarl.algorithms.value_based.config import DiscreteValueConfig, DiscreteValueOptions
 from trackmaniarl.algorithms.value_based.policy import DiscreteValuePolicy
 from trackmaniarl.algorithms.value_based.updater import ValueUpdater
@@ -24,6 +25,7 @@ from trackmaniarl.models.contracts import RiskDistortion, RiskSpec
 
 
 class DiscreteValueLearner(TorchLearnerBase):
+    runtime_parameters = TorchLearnerBase.runtime_parameters | {"base_dir"}
     accepted_model_contracts = frozenset({ModelContract.DISCRETE_VALUE})
 
     def __init__(
@@ -68,14 +70,14 @@ class DiscreteValueLearner(TorchLearnerBase):
         self.neutral_risk = RiskSpec()
 
     def _configure_components(self, config: DiscreteValueConfig) -> None:
-        configured_clipper = self._configured(config.adaptive_gradient_clipper)
+        configured_clipper = value_state.configured(config.adaptive_gradient_clipper)
         if configured_clipper is not None and not isinstance(
             configured_clipper, AdaptiveGradientClipper
         ):
             raise TypeError("adaptive_gradient_clipper must be an AdaptiveGradientClipper")
         self.adaptive_gradient_clipper = configured_clipper
-        self.objectives = tuple(self._configured(value) for value in config.objectives)
-        self.action_selector = self._configured(config.action_selector)
+        self.objectives = tuple(value_state.configured(value) for value in config.objectives)
+        self.action_selector = value_state.configured(config.action_selector)
 
     def _configure_warm_start(self, config: DiscreteValueConfig) -> None:
         initialization = (
@@ -115,7 +117,7 @@ class DiscreteValueLearner(TorchLearnerBase):
             resolver(self.device)
         if self.adaptive_gradient_clipper is not None:
             self.adaptive_gradient_clipper.to(self.device)
-        self._load_warm_start()
+        value_state.load_warm_start(self)
 
     def _setup_optimizers(self) -> None:
         assert isinstance(self.model, CompositeValueModel)
@@ -131,6 +133,11 @@ class DiscreteValueLearner(TorchLearnerBase):
             torch.optim.Adam(auxiliary, lr=self.fraction_learning_rate) if auxiliary else None
         )
 
+    def prepare_batch(self, batch: TrainingBatch) -> TrainingBatch:
+        if self._transfer_stream is not None:
+            validate_actions(batch.actions, self.model.action_count)
+        return super().prepare_batch(batch)
+
     def update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
         return ValueUpdater(self).update(batch)
 
@@ -140,9 +147,6 @@ class DiscreteValueLearner(TorchLearnerBase):
     def _masked(self, values: torch.Tensor) -> torch.Tensor:
         return value_runtime.masked(self, values)
 
-    def _sync_target(self) -> bool:
-        return value_runtime.sync_target(self)
-
     def policy(self) -> DiscreteValuePolicy:
         return value_runtime.policy(self)
 
@@ -151,9 +155,6 @@ class DiscreteValueLearner(TorchLearnerBase):
 
     def end_offline_pretraining(self) -> None:
         value_runtime.end_offline_pretraining(self)
-
-    def _warm_start_parameters(self) -> tuple[torch.nn.Parameter, ...]:
-        return value_runtime.warm_start_parameters(self)
 
     def execution_manifest(self) -> Mapping[str, object]:
         manifest = dict(super().execution_manifest())
@@ -172,28 +173,3 @@ class DiscreteValueLearner(TorchLearnerBase):
 
     def load_policy_state_dict(self, state: Mapping[str, Any]) -> None:
         value_state.load_policy_state_dict(self, state)
-
-    @staticmethod
-    def _module_state(model: CompositeValueModel) -> dict[str, Mapping[str, Any]]:
-        return value_state.module_state(model)
-
-    @staticmethod
-    def _load_modules(model: CompositeValueModel, state: Mapping[str, Any]) -> None:
-        value_state.load_modules(model, state)
-
-    @staticmethod
-    def _module_state_from_flat(state: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-        return value_state.module_state_from_flat(state)
-
-    def _objective_state(self) -> list[Mapping[str, Any] | None]:
-        return value_state.objective_state(self)
-
-    def _load_objective_state(self, states: Sequence[Any]) -> None:
-        value_state.load_objective_state(self, states)
-
-    @staticmethod
-    def _configured(value: Any) -> Any:
-        return value_state.configured(value)
-
-    def _load_warm_start(self) -> None:
-        value_state.load_warm_start(self)

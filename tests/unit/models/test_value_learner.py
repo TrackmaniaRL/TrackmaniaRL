@@ -192,14 +192,11 @@ def _evaluated_checkpoint_case() -> _EvaluatedCheckpointCase:
 
 
 def _assert_checkpoint_models(case: _EvaluatedCheckpointCase) -> None:
-    expected_modules = case.learner._module_state_from_flat(case.evaluated)
-    for module_name, module_state in expected_modules.items():
-        for name, expected in module_state.items():
+    for key, expected in case.evaluated.items():
+        module_name, name = key.split(".", 1)
+        for network in ("online", "target"):
             torch.testing.assert_close(
-                case.checkpoint["online"][module_name][name], expected, rtol=0.0, atol=0.0
-            )
-            torch.testing.assert_close(
-                case.checkpoint["target"][module_name][name], expected, rtol=0.0, atol=0.0
+                case.checkpoint[network][module_name][name], expected, rtol=0.0, atol=0.0
             )
 
 

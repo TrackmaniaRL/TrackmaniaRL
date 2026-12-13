@@ -27,6 +27,7 @@ class _FractionLoss:
 
 class LearnedFractionStrategy(nn.Module):
     required_representation = ValueRepresentation.IMPLICIT_QUANTILE
+    regression_rule = "uniform-pairs-v1"
 
     def __init__(
         self,

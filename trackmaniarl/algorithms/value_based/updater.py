@@ -10,7 +10,8 @@ import torch
 import trackmaniarl.algorithms.value_based.update_helpers as value_updates
 from trackmaniarl.algorithms._torch import weighted_mean
 from trackmaniarl.algorithms.optimization import GradientClipStats
-from trackmaniarl.algorithms.value_based.batches import ValueBatchView
+from trackmaniarl.algorithms.value_based.batches import ValueBatchView, validate_actions
+from trackmaniarl.algorithms.value_based.runtime_helpers import sync_target
 from trackmaniarl.algorithms.value_based.targets import BootstrapInputs, bootstrap_target
 from trackmaniarl.core.data import PriorityUpdate, TrainingBatch
 from trackmaniarl.models.composite import CompositeValueModel
@@ -78,7 +79,7 @@ class ValueUpdater:
         diagnostics = self._diagnostics(forward, losses.priority)
         gradients = self._optimize(losses)
         self.learner.update_count += 1
-        synced = self.learner._sync_target()
+        synced = sync_target(self.learner)
         metric_step = _MetricStep(forward, losses, gradients, (synced, perf_counter() - started))
         metrics = self._metrics(metric_step)
         metrics.update(self._replay_metrics(prepared.batch))
@@ -91,8 +92,14 @@ class ValueUpdater:
         return forward, self._loss_step(forward)
 
     def _batch_step(self, batch: TrainingBatch) -> _BatchStep:
+        model = self.learner.model
+        assert isinstance(model, CompositeValueModel)
+        if batch.metadata.get("_trackmaniarl_transfer_event") is None:
+            validate_actions(batch.actions, model.action_count)
         batch = self.learner._batch(batch)
         view = ValueBatchView.from_batch(batch)
+        if view.time_steps < getattr(model.temporal, "minimum_sequence_length", 1):
+            raise ValueError("Recurrent training requires sequence_length >= 2")
         positions = view.training_positions(self.learner.burn_in)
         return _BatchStep(
             batch,

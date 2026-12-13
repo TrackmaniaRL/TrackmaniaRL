@@ -25,6 +25,9 @@ class ZeroGatedResidualGruTemporalCore(nn.Module):
     per feature to keep the adaptation deliberately conservative.
     """
 
+    minimum_sequence_length = 2
+    fingerprint_parameters = ("residual_scale",)
+
     def __init__(
         self,
         input_dim: int,

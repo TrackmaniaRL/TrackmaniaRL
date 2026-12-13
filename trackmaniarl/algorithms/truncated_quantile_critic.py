@@ -61,8 +61,7 @@ def _truncate_quantile_mixture(
 @dataclass(frozen=True, slots=True)
 class _TQCCriticStep:
     loss: torch.Tensor
-    predictions: list[torch.Tensor]
-    targets: torch.Tensor
+    priorities: torch.Tensor
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +77,8 @@ class TruncatedQuantileCritic(TorchLearnerBase):
 
     accepted_model_contracts = frozenset({ModelContract.CONTINUOUS_QUANTILE_ACTOR_CRITIC})
     supports_sequence_training = False
+    supports_n_step = False
+    priority_rule = "mean-quantile-huber-v1"
 
     def __init__(
         self,
@@ -207,7 +208,8 @@ class TruncatedQuantileCritic(TorchLearnerBase):
         losses = torch.stack(
             [quantile_huber_loss(prediction, targets) for prediction in predictions]
         ).sum(dim=0)
-        return _TQCCriticStep(weighted_mean(losses, batch.weights), predictions, targets)
+        priorities = losses.detach() / len(predictions)
+        return _TQCCriticStep(weighted_mean(losses, batch.weights), priorities)
 
     def _actor_step(
         self, batch: SACBatch, alpha: torch.Tensor
@@ -256,9 +258,8 @@ class TruncatedQuantileCritic(TorchLearnerBase):
             "loss/alpha": float(update.alpha_loss.item()),
             "state/alpha": float(update.alpha.item()),
         }
-        predictions = torch.stack([item.mean(1) for item in update.critic.predictions]).mean(0)
-        td_errors = (predictions - update.critic.targets.mean(1)).detach().abs()
-        return metrics, PriorityUpdate(batch.source.transition_ids, td_errors.cpu().tolist())
+        priorities = update.critic.priorities.cpu().tolist()
+        return metrics, PriorityUpdate(batch.source.transition_ids, priorities)
 
     def policy(self) -> TorchPolicy:
         assert self.model is not None

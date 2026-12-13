@@ -229,7 +229,10 @@ class CompositeValueModel(nn.Module):
 
     def execution_manifest(self) -> dict[str, object]:
         manifest = getattr(self.temporal, "execution_manifest", None)
-        return dict(manifest()) if callable(manifest) else {}
+        result = dict(manifest()) if callable(manifest) else {}
+        if rule := getattr(self.strategy, "regression_rule", None):
+            result["regression_rule"] = rule
+        return result
 
     def architecture_fingerprint(self) -> str:
         return self._fingerprint(include_configuration=True)

@@ -96,14 +96,14 @@ class _Losses:
 @dataclass(frozen=True, slots=True)
 class _EpochResult:
     totals: torch.Tensor
-    updates: int
+    samples: int
     mean_kl: float
 
 
 @dataclass(frozen=True, slots=True)
 class _TrainingOutcome:
     totals: torch.Tensor
-    updates: int
+    samples: int
     stopped_early: bool
 
 
@@ -124,27 +124,49 @@ class PPOUpdater:
         observations = _float_tensor_tree(batch.observations, "observations")
         next_observations = _float_tensor_tree(batch.next_observations, "next_observations")
         rewards = _tensor(batch.rewards, "rewards").float()
-        discounts = _tensor(batch.bootstrap_discounts, "bootstrap_discounts").float()
+        if rewards.ndim not in (1, 2) or not rewards.numel():
+            raise ValueError("PPO rewards must have shape (batch,) or (batch, time)")
+        discounts = _scalar_field(batch.bootstrap_discounts, "bootstrap_discounts", rewards).float()
         ends = (
-            _tensor(batch.terminated, "terminated").bool()
-            | _tensor(batch.truncated, "truncated").bool()
+            _scalar_field(batch.terminated, "terminated", rewards).bool()
+            | _scalar_field(batch.truncated, "truncated", rewards).bool()
         )
         sample_dimensions = rewards.ndim
         normalized = self.owner.observation_normalizer.normalize(observations, sample_dimensions)
         normalized_next = self.owner.observation_normalizer.normalize(
             next_observations, sample_dimensions
         )
-        rewards = self.owner.reward_normalizer.normalize(rewards, ends, discounts)
+        if self.owner.reward_normalizer.enabled:
+            if "gamma" not in batch.metadata:
+                raise ValueError("PPO reward normalization requires gamma in batch metadata")
+            gamma = float(batch.metadata["gamma"])
+            rewards = self._normalize_rewards(rewards, ends, gamma)
         core = _PreparedCore(observations, normalized, normalized_next, rewards, discounts, ends)
         return self._prepared_values(batch, core)
 
+    def _normalize_rewards(
+        self, rewards: torch.Tensor, ends: torch.Tensor, gamma: float
+    ) -> torch.Tensor:
+        normalizer = self.owner.reward_normalizer
+        if rewards.ndim == 2:
+            return normalizer.normalize(rewards, ends, gamma)
+        # Flat transitions have no history and cannot supply carry for the next update.
+        normalizer.discounted_returns = None
+        normalized = normalizer.normalize(rewards[:, None], ends[:, None], gamma)
+        normalizer.discounted_returns = None
+        return normalized[:, 0]
+
     def _prepared_values(self, batch: TrainingBatch, core: _PreparedCore) -> _PreparedBatch:
+        def behavior(name: str) -> torch.Tensor:
+            values = _behavior_tensor(batch, name, self.owner.device)
+            return _scalar_field(values, name, core.rewards)
+
         return _PreparedBatch(
             core.observations,
             core.normalized,
             _behavior_tensor(batch, "behavior_latent_actions", self.owner.device),
-            _behavior_tensor(batch, "behavior_log_probabilities", self.owner.device),
-            _behavior_tensor(batch, "behavior_values", self.owner.device),
+            behavior("behavior_log_probabilities"),
+            behavior("behavior_values"),
             core.rewards,
             core.discounts,
             core.episode_ends,
@@ -165,7 +187,9 @@ class PPOUpdater:
 
     def _advantages(self, prepared: _PreparedBatch) -> tuple[torch.Tensor, torch.Tensor]:
         with torch.no_grad():
-            next_values = self.owner.model.value(prepared.next_observations)
+            next_values = _scalar_field(
+                self.owner.model.value(prepared.next_observations), "next values", prepared.rewards
+            )
             advantages, returns = generalized_advantage_estimate(
                 AdvantageInputs(
                     prepared.rewards,
@@ -183,26 +207,25 @@ class PPOUpdater:
 
     def _optimize_epochs(self, batch: _FlatBatch) -> _TrainingOutcome:
         totals = torch.zeros(5, device=self.owner.device)
-        updates = 0
+        samples = 0
         stopped_early = False
         for _ in range(self.owner.update_epochs):
             epoch = self._optimize_epoch(batch)
             totals += epoch.totals
-            updates += epoch.updates
+            samples += epoch.samples
             if self.owner.target_kl is not None and epoch.mean_kl > self.owner.target_kl:
                 stopped_early = True
                 break
-        return _TrainingOutcome(totals, updates, stopped_early)
+        return _TrainingOutcome(totals, samples, stopped_early)
 
     def _optimize_epoch(self, batch: _FlatBatch) -> _EpochResult:
         permutation = torch.randperm(batch.returns.numel(), device=self.owner.device)
         totals = torch.zeros(5, device=self.owner.device)
-        updates = 0
+        samples = batch.returns.numel()
         for start in range(0, batch.returns.numel(), self.owner.minibatch_size):
             indices = permutation[start : start + self.owner.minibatch_size]
-            totals += self._minibatch_step(self._minibatch(batch, indices))
-            updates += 1
-        return _EpochResult(totals, updates, float(totals[3].item()) / updates)
+            totals += self._minibatch_step(self._minibatch(batch, indices)) * indices.numel()
+        return _EpochResult(totals, samples, float(totals[3].item()) / samples)
 
     @staticmethod
     def _minibatch(batch: _FlatBatch, indices: torch.Tensor) -> _Minibatch:
@@ -225,7 +248,10 @@ class PPOUpdater:
             log_probabilities, entropy = self.owner.model.actor.evaluate_latent_actions(
                 batch.observations, batch.latent_actions
             )
-            values = self.owner.model.value(batch.observations)
+            log_probabilities = _scalar_field(log_probabilities, "log probabilities", batch.returns)
+            values = _scalar_field(
+                self.owner.model.value(batch.observations), "values", batch.returns
+            )
             log_ratio = log_probabilities - batch.old_log_probabilities
             ratio = log_ratio.exp()
             policy = self._policy_loss(ratio, batch.advantages)
@@ -265,7 +291,7 @@ class PPOUpdater:
 
     @staticmethod
     def _metrics(outcome: _TrainingOutcome) -> Mapping[str, float]:
-        means = outcome.totals / outcome.updates
+        means = outcome.totals / outcome.samples
         return {
             "loss/policy": float(means[0].item()),
             "loss/value": float(means[1].item()),
@@ -274,6 +300,15 @@ class PPOUpdater:
             "state/clip_fraction": float(means[4].item()),
             "state/early_stop": float(outcome.stopped_early),
         }
+
+
+def _scalar_field(value: Any, name: str, reference: torch.Tensor) -> torch.Tensor:
+    tensor = _tensor(value, name)
+    if tensor.shape == (*reference.shape, 1):
+        return tensor.squeeze(-1)
+    if tensor.shape != reference.shape:
+        raise ValueError(f"PPO {name} must have one scalar per reward")
+    return tensor
 
 
 def _tensor(value: Any, name: str) -> torch.Tensor:

@@ -143,7 +143,8 @@ def _automatic_device(available: dict[str, bool]) -> tuple[ResolvedBackend, torc
         names = ", ".join(sorted(visible))
         raise TorchExecutionError(
             f"Host accelerator hardware ({names}) is visible, but Torch {torch.__version__} "
-            "cannot use it. Install the matching accelerator-enabled Torch wheel."
+            "cannot use it. Install the matching accelerator-enabled Torch wheel "
+            "or set components.learner.kwargs.execution.device: cpu."
         )
     return "cpu", torch.device("cpu")
 

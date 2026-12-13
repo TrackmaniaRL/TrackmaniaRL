@@ -38,6 +38,8 @@ class EntropyRestoreTarget:
 
 
 def continuous_batch(batch: TrainingBatch) -> SACBatch:
+    if batch.metadata.get("n_step", 1) != 1:
+        raise ValueError("SAC targets require n_step=1 to include entropy at every decision")
     return SACBatch(
         batch,
         batch.observations,

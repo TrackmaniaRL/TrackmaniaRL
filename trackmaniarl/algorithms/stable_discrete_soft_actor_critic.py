@@ -1,4 +1,4 @@
-"""Experimental SD-SAC-inspired learner; excluded from the standard training campaign."""
+"""Stable discrete soft actor-critic with optional research objectives."""
 
 from __future__ import annotations
 
@@ -129,11 +129,15 @@ class _DiscreteUpdate:
 
 
 class StableDiscreteSoftActorCritic(TorchLearnerBase):
-    """Experimental double-average SAC with behavior or target-policy entropy anchoring."""
+    """Supported one-step SD-SAC with target-policy entropy anchoring by default.
+
+    Entropy-matched targets and forward-KL policy projection are experimental.
+    """
 
     accepted_model_contracts = frozenset({ModelContract.DISCRETE_ACTOR_CRITIC})
     supports_sequence_training = False
     supports_n_step = False
+    priority_rule = "mean-absolute-td-v1"
 
     def __init__(
         self,

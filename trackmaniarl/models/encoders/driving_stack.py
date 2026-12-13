@@ -9,7 +9,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from trackmaniarl.trackmania.driving_vision import VEHICLE_FEATURE_DIM
+from trackmaniarl.models.encoders.driving_vision import DEFAULT_VEHICLE_DIM
 
 
 def random_shift(images: torch.Tensor, padding: int) -> torch.Tensor:
@@ -28,10 +28,20 @@ def random_shift(images: torch.Tensor, padding: int) -> torch.Tensor:
 class DrivingStackEncoder(nn.Module):
     """This experimental encoder uses four stride-two convolutions. It differs from DrQ-v2."""
 
-    def __init__(self, channels: int = 3, frame_stack: int = 4, *, shift_padding: int = 4) -> None:
+    fingerprint_parameters = ("channels", "frame_stack", "shift_padding")
+
+    def __init__(  # noqa: PLR0913 - keep the existing image layout and augmentation options
+        self,
+        channels: int = 3,
+        frame_stack: int = 4,
+        *,
+        shift_padding: int = 4,
+        vehicle_dim: int = DEFAULT_VEHICLE_DIM,
+    ) -> None:
         super().__init__()
-        if channels not in (1, 3) or frame_stack < 1 or shift_padding < 0:
-            raise ValueError("invalid channels, frame_stack or shift_padding")
+        if channels not in (1, 3) or min(frame_stack, vehicle_dim) < 1 or shift_padding < 0:
+            raise ValueError("invalid channels, frame_stack, vehicle_dim or shift_padding")
+        self.vehicle_dim = vehicle_dim
         self.channels, self.frame_stack = channels, frame_stack
         self.shift_padding, self.output_dim = shift_padding, 256
         layers: list[nn.Module] = []
@@ -44,7 +54,7 @@ class DrivingStackEncoder(nn.Module):
             nn.Flatten(), nn.Linear(32 * 6 * 10, 256), nn.LayerNorm(256), nn.ReLU()
         )
         self.vehicle = nn.Sequential(
-            nn.Linear(VEHICLE_FEATURE_DIM, 64), nn.ReLU(), nn.Linear(64, 64), nn.ReLU()
+            nn.Linear(vehicle_dim, 64), nn.ReLU(), nn.Linear(64, 64), nn.ReLU()
         )
         self.fusion = nn.Sequential(nn.Linear(320, 256), nn.LayerNorm(256), nn.ReLU())
 
@@ -53,7 +63,7 @@ class DrivingStackEncoder(nn.Module):
         expected = (self.channels * self.frame_stack, 90, 160)
         if images.ndim != 4 or images.shape[1:] != expected or images.dtype != torch.uint8:
             raise ValueError(f"stack images must be uint8 (batch, {expected})")
-        if vehicle.shape != (len(images), VEHICLE_FEATURE_DIM):
+        if vehicle.shape != (len(images), self.vehicle_dim):
             raise ValueError("vehicle features do not match image batch")
         values = images.float() / 255.0 - 0.5
         if self.training:

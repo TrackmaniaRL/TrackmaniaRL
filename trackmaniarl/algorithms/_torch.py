@@ -94,6 +94,8 @@ def evaluated_actor_state(
 class TorchLearnerBase:
     """Base class for learners backed by a supplied torch model or model factory."""
 
+    runtime_parameters = frozenset({"seed", "model_factory"})
+
     def __init__(
         self,
         model: nn.Module | None = None,
@@ -135,6 +137,9 @@ class TorchLearnerBase:
 
     def _seed_runtime(self, context: Mapping[str, Any]) -> None:
         seed = int(context.get("seed", self.seed))
+        # REDQ's private target generator and global model initialization
+        # must agree. Loading a checkpoint later restores the saved streams.
+        self.seed = seed
         random.seed(seed)
         np.random.seed(seed)
         torch.manual_seed(seed)
@@ -189,7 +194,10 @@ class TorchLearnerBase:
                 "deterministic": self.execution.deterministic,
                 "resolved": False,
             }
-        return {"resolved": True, **self.resolved_execution.manifest()}
+        manifest = {"resolved": True, **self.resolved_execution.manifest()}
+        if rule := getattr(self, "priority_rule", None):
+            manifest["priority_rule"] = rule
+        return manifest
 
     def _setup_model(self) -> None:
         raise NotImplementedError
