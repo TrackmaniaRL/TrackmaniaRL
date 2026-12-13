@@ -175,6 +175,7 @@ def _trackmania_ppo_config(*, vision: bool = False) -> str:
     config["training"] = {
         "total_transitions": 2048000,
         "sequence_length": 2048,
+        "reset_after_on_policy_rollout": True,
         "batch_size": 1,
         "n_step": 1,
         "gamma": 0.995,
@@ -212,8 +213,7 @@ def _trackmania_actor_critic_config(algorithm: str) -> str:
     }
     config["training"]["batch_size"] = 256
     config["training"]["sequence_length"] = 1
-    if algorithm == "sd-sac":
-        config["training"]["n_step"] = 1
+    config["training"]["n_step"] = 1
     return yaml.safe_dump(config, sort_keys=False)
 
 
