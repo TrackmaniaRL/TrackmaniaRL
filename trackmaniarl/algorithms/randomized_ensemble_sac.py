@@ -43,6 +43,7 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
     supports_sequence_training = False
     supports_n_step = False
     priority_rule = "mean-absolute-td-v1"
+    _entropy_marker = "redq_entropy_v1"
 
     def __init__(
         self,
@@ -209,7 +210,11 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
     def state_dict(self) -> Mapping[str, Any]:
         assert self.model is not None
         return {
-            "redq_entropy_v1": self.entropy_coefficient,
+            self._entropy_marker: (
+                list(self.entropy_coefficient)
+                if isinstance(self.entropy_coefficient, (list, tuple))
+                else self.entropy_coefficient
+            ),
             "model": self.model.state_dict(),
             "target_model": self.target_model.state_dict(),
             "actor_optimizer": self.actor_optimizer.state_dict(),
@@ -233,8 +238,12 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
         # Legacy scalar snapshots predate the entropy marker. A vector experiment
         # must match its ordered temperatures and bounds before any state changes.
         alpha = self.entropy_coefficient
-        recorded = state.get("redq_entropy_v1", alpha if isinstance(alpha, float) else None)
-        if "pedal_entropy_v1" in state or recorded is None or redq_temperature(recorded) != alpha:
+        markers = {"redq_entropy_v1", "pedal_entropy_v1"}.intersection(state)
+        legacy_scalar = not markers and isinstance(alpha, float)
+        if not legacy_scalar and (
+            markers != {self._entropy_marker}
+            or redq_temperature(state[self._entropy_marker]) != alpha
+        ):
             raise ValueError("REDQ checkpoint entropy_coefficient does not match")
         if isinstance(alpha, (tuple, list)):
             for name in ("action_scale", "action_bias"):

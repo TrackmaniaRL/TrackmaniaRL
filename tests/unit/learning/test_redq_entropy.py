@@ -11,6 +11,7 @@ import torch
 
 from tests.unit.learning._algorithm_fixtures import BatchKind, _batch
 from trackmaniarl.algorithms import RandomizedEnsembleSAC
+from trackmaniarl.algorithms.pedal_entropy import PedalEntropyREDQ
 from trackmaniarl.algorithms.sac_support import continuous_batch
 from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.trackmania.actor_critic import TelemetryRedqModelFactory
@@ -130,7 +131,22 @@ def test_vector_entropy_requires_a_matching_experiment(subtests: pytest.Subtests
     scalar.load_state_dict(legacy)
     learner = _redq(_PEDALS)
     state = learner.state_dict_for_policy(learner.policy().export_state())
-    assert state["redq_entropy_v1"] == _PEDALS
+    assert state["redq_entropy_v1"] == list(_PEDALS)
+    variant = PedalEntropyREDQ(
+        model_factory=TelemetryRedqModelFactory(input_dim=4, hidden_dim=8, critic_count=3),
+        pedal_alpha=0.002,
+        entropy_coefficient=0.2,
+        execution={"device": "cpu"},
+    )
+    variant.setup({"seed": 17})
+    assert variant.entropy_coefficient == learner.entropy_coefficient
+    experimental = variant.state_dict()
+    assert experimental["pedal_entropy_v1"] == list(_PEDALS)
+    variant.load_state_dict(experimental)
+    with pytest.raises(ValueError, match="entropy_coefficient"):
+        learner.load_state_dict(experimental)
+    with pytest.raises(ValueError, match="entropy_coefficient"):
+        variant.load_state_dict(state)
     with pytest.raises(ValueError, match="entropy_coefficient"):
         scalar.load_state_dict(state)
     for wrong in (legacy, scalar.state_dict(), _redq([0.2, 0.002, 0.002]).state_dict()):

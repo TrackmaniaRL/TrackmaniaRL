@@ -23,6 +23,27 @@ same entropy term minus the ensemble mean Q. Both use a single draw for
 the action and its density. The historical actor-only experiment below
 isolated the second effect. A full training run changes both objectives.
 
+The experimental configuration also has a compatible Python class path.
+Keep the existing model factory, replay and budget settings. This form
+requires the Trackmania control bounds and a scalar steering temperature.
+
+```yaml
+components:
+  learner:
+    class_path: trackmaniarl.algorithms.pedal_entropy:PedalEntropyREDQ
+    kwargs:
+      pedal_alpha: 0.002
+      entropy_coefficient: 0.2
+```
+
+Both forms use the same optimizer code. The dedicated class retains the
+`pedal_entropy_v1` checkpoint marker and has its own training identity.
+Keep the original class and configuration when resuming. Loading weights
+does not bypass full source and checkpoint fingerprint checks. The
+[shutdown grace period](configuration.md) allows a strict learner to
+drain credit after the actor stops. Native trace storage must support
+hard links in its staging and archive directories.
+
 ## Which brake signal to inspect
 
 For continuous actions in this native graph profile, compare the issued

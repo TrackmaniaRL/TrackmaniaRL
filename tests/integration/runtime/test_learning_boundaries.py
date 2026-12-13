@@ -442,6 +442,18 @@ def test_redq_restores_seeded_targets_and_preserves_strict_vector_budget(tmp_pat
     restored = RunSpec.model_validate_json(spec.model_dump_json())
     assert restored.components.learner.class_path.endswith(":RandomizedEnsembleSAC")
     assert run_fingerprint(restored, tmp_path) != original
+    _check_strict_redq_budget(restored)
+    config = spec.model_dump(mode="json")
+    config["run_id"] = "pedal-profile"
+    learner_config = config["components"]["learner"]
+    learner_config["class_path"] = "trackmaniarl.algorithms.pedal_entropy:PedalEntropyREDQ"
+    learner_config["kwargs"].update(pedal_alpha=0.002, entropy_coefficient=0.2)
+    experimental = RunSpec.model_validate(config)
+    assert run_fingerprint(experimental, tmp_path) != run_fingerprint(restored, tmp_path)
+    _check_strict_redq_budget(experimental)
+
+
+def _check_strict_redq_budget(restored: RunSpec) -> None:
     assert restored.distributed.strict_update_budget
     coordinator = _coordinator(restored)
     try:
