@@ -17,6 +17,8 @@
 - Validate one-step soft actor-critic targets and action bounds. Use safe live
   PPO rollout resets in generated configurations. REDQ reports actor loss per
   actual actor step and separate update counts. Its map verification is pending.
+  A separate [REDQ pedal experiment](readme/redq-diagnostics.md) can weight
+  action entropies per axis in both objectives. The scalar default stays 0.2.
   Base SD-SAC is supported. See [algorithm details](readme/algorithms.md).
 - Bind benchmark evidence to the evaluated training run, keep exploratory
   results separate and require race-clock coverage for time-based gates.

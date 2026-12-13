@@ -414,7 +414,7 @@ REDQ-style SAC learner. Track verification is pending. The ongoing campaign
 has yet to report a map finish. Its final outcome is unknown.
 The learner trains every critic against the minimum of a randomly selected
 target subset and updates the actor on the ensemble mean at a configurable
-interval. It uses a fixed entropy coefficient. `TelemetryRedqModelFactory`
+interval. It uses a fixed scalar or one temperature per action. `TelemetryRedqModelFactory`
 provides the `ENSEMBLE_ACTOR_CRITIC` contract with ten independent critics by
 default. Use the generated `run-redq.yaml` for the complete configuration.
 
@@ -435,6 +435,20 @@ partial warm start. Key knobs are ensemble size in the custom factory,
 `target_subset_size`, `policy_update_interval`, `target_tau`, fixed
 `entropy_coefficient`, learning rate and runtime update ratio. Setup rejects
 a subset larger than the ensemble.
+
+For the optional [pedal experiment](redq-diagnostics.md), set
+`components.learner.kwargs.entropy_coefficient` to `[0.002, 0.002, 0.2]`
+in a new run. Order is gas, brake, steering. Keep the same learner class,
+critic count, strict budget and update interval. The scalar default is 0.2.
+Each entry must be finite and positive in float32. Vectors require a
+`GaussianActor` with one weight per output. The two objectives use the
+same weighted sum of per-axis log densities, including the tanh Jacobian
+and action scale. Equal entries follow the scalar reduction order.
+
+The checkpoint records the ordered temperatures. Scalar and vector runs
+have distinct identities even for equal entries. Direct learner loads of
+legacy states without an entropy marker are limited to scalar settings.
+Full resume still requires the original training fingerprint.
 
 Monitor `actor_updates` and `critic_updates` for completed optimizer steps.
 One joint ensemble step counts once. The distributed logger sums both counters

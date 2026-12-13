@@ -53,6 +53,7 @@ SDIST_REQUIRED_PATHS = frozenset(
         "openplanet/TrackmaniaRLConnect/OnDemandTelemetry.as",
         "scripts/on_demand_telemetry.py",
         "readme/reward-audit.md",
+        "readme/redq-diagnostics.md",
         "examples/reward_audit.py",
         "readme/graph-recipes.md",
         "uv.lock",
