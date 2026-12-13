@@ -2,16 +2,52 @@
 
 from __future__ import annotations
 
+import random
+from contextlib import closing
 from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
+
+import numpy as np
+import torch
 
 from trackmaniarl.core.contracts import OfflineSupervisedLearner, PolicyMode
 from trackmaniarl.core.data import BatchRequest, Transition
-from trackmaniarl.core.runtime import ResolvedRun, prepare_run, record_run_attempt
+from trackmaniarl.core.runtime import ResolvedRun, prepare_run, record_run_attempt, resolve_run
+from trackmaniarl.core.spec import ComponentSpec, RunSpec
 
 
 def validate_resolved_run(run: ResolvedRun) -> dict[str, float]:
-    """Execute a deterministic no-game smoke update for ``trackmaniarl validate``."""
+    """Validate the configuration without modifying the caller's training state."""
+    return validate_run(run.spec, base_dir=run.base_dir)
+
+
+def validate_run(spec: RunSpec, *, base_dir: str | Path = ".") -> dict[str, float]:
+    """Exercise one update and checkpoint round trip in a disposable local run."""
+    components = spec.components.model_copy(
+        deep=True,
+        update={
+            "logger": ComponentSpec(class_path="trackmaniarl.core.builtins:JsonlRunLogger"),
+            "additional_loggers": (),
+        },
+    )
+    python_rng, numpy_rng = random.getstate(), np.random.get_state()
+    devices: list[int] | None = None if torch.cuda.is_initialized() else []
+    try:
+        with TemporaryDirectory() as directory, torch.random.fork_rng(devices=devices):
+            probe = spec.model_copy(
+                update={"components": components, "artifacts_dir": Path(directory)}
+            )
+            run = resolve_run(probe, base_dir=base_dir)
+            with closing(run.logger):
+                return _validate_disposable_run(run)
+    finally:
+        random.setstate(python_rng)
+        np.random.set_state(numpy_rng)
+
+
+def _validate_disposable_run(run: ResolvedRun) -> dict[str, float]:
 
     prepare_run(run)
     _setup_validation_learner(run)

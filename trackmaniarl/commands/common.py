@@ -11,10 +11,8 @@ import re
 import sys
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from time import time_ns
 from typing import Any
 
-from trackmaniarl.core.runtime import resolve_run, validate_resolved_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.project.scaffold import create_project
 
@@ -49,20 +47,11 @@ def _init(args: argparse.Namespace) -> None:
 
 
 def _validate(args: argparse.Namespace) -> None:
+    from trackmaniarl.core.runtime_validation import validate_run
+
     spec = RunSpec.from_yaml(args.config)
-    # Validation writes a synthetic checkpoint and must never reserve the
-    # artifact directory intended for the real live-training run.
-    components = spec.components.model_copy(update={"additional_loggers": ()})
-    validation_spec = spec.model_copy(
-        update={"components": components, "run_id": f"{spec.run_id}-validate-{time_ns()}"}
-    )
-    run = resolve_run(validation_spec, base_dir=Path(args.config).parent)
-    try:
-        metrics = validate_resolved_run(run)
-    finally:
-        run.logger.close()
+    metrics = validate_run(spec, base_dir=Path(args.config).parent)
     print(f"Validated {spec.run_id}: {metrics}")
-    print(f"Manifest: {run.run_dir / 'manifest.json'}")
 
 
 def _iter_class_paths(value: Any, path: str = "") -> Iterator[tuple[str, str]]:
