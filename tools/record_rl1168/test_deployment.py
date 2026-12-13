@@ -80,18 +80,31 @@ def test_verified_deployment_precedes_competing_old_backend(tmp_path: Path) -> N
     assert str(good / "trackmaniarl" / "__init__.py") in result.stdout
 
 
-@pytest.mark.parametrize("mutation", ["modify", "add", "delete", "manifest"])
-def test_pinned_deployment_changes_fail_closed(tmp_path: Path, mutation: str) -> None:
+def test_pinned_deployment_changes_fail_closed(tmp_path: Path, subtests: pytest.Subtests) -> None:
     good, manifest, bad, digest = _fixture(tmp_path)
     target = good / "trackmaniarl" / "__init__.py"
-    if mutation == "modify":
-        target.write_text('IDENTITY = "tampered"\n', encoding="utf-8")
-    elif mutation == "add":
-        (good / "trackmaniarl" / "injected.py").write_text("pass\n", encoding="utf-8")
-    elif mutation == "delete":
-        target.unlink()
-    else:
-        manifest.write_text(manifest.read_text(encoding="utf-8") + " ", encoding="utf-8")
-    result = _run(good, manifest, bad, digest)
-    assert result.returncode != 0
-    assert "V8 deployment" in result.stderr or "V8 package initializer missing" in result.stderr
+    injected = target.with_name("injected.py")
+    for mutation, path, replacement in (
+        ("modify", target, b'IDENTITY = "tampered"\n'),
+        ("add", injected, b"pass\n"),
+        ("delete", target, None),
+        ("manifest", manifest, manifest.read_bytes() + b" "),
+    ):
+        with subtests.test(mutation=mutation):
+            original = path.read_bytes() if path.exists() else None
+            try:
+                if replacement is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(replacement)
+                result = _run(good, manifest, bad, digest)
+                assert result.returncode != 0
+                assert (
+                    "V8 deployment" in result.stderr
+                    or "V8 package initializer missing" in result.stderr
+                )
+            finally:
+                if original is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_bytes(original)
