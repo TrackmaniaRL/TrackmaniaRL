@@ -227,6 +227,9 @@ class TorchCheckpointCodec:
                 )
             if overwrite:
                 os.replace(temporary, path)
+            elif os.name == "nt":
+                # Windows rename is exclusive, including on volumes without hard links.
+                os.rename(temporary, path)
             else:
                 # A concurrent export may win while the temporary file is being written.
                 os.link(temporary, path)

@@ -96,6 +96,16 @@ def test_checkpoint_atomicity_under_interruption_and_overlapping_retries(
     assert completed >= 1
     assert codec.load(target) in ({"updates": 8}, {"updates": 9})
     assert list(tmp_path.iterdir()) == [target]
+    if isinstance(codec, TorchCheckpointCodec):
+        output = tmp_path / "policy.pt"
+        if os.name == "nt":
+            # Exclusive rename works even on Windows filesystems without hard links.
+            monkeypatch.setattr(os, "link", lambda *_: pytest.fail("unexpected hard link"))
+        codec.save({"version": 1}, output, overwrite=False)
+        with pytest.raises(FileExistsError):
+            codec.save({"version": 2}, output, overwrite=False)
+        assert codec.load(output) == {"version": 1}
+        assert set(tmp_path.iterdir()) == {target, output}
 
 
 def test_checkpoint_preserves_different_dtype_views_of_one_storage(tmp_path: Path) -> None:
