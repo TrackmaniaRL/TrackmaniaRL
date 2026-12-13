@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from math import isfinite
 from typing import Any, Self
 
 import numpy as np
@@ -109,7 +110,10 @@ class TrackmaniaActionSelector:
         if greedy.numel() != 1:
             raise ValueError("exploration action holding requires a single-policy batch")
         if self._exploration_steps_remaining:
-            return self._held_exploration_action(greedy)
+            previous = self._previous_action
+            if previous is not None and torch.isfinite(q_values.reshape(-1)[previous]):
+                return self._held_exploration_action(greedy)
+            self.reset_episode()
         explore = self._should_explore(request)
         if not explore:
             return self._stabilize(q_values, greedy)
@@ -166,7 +170,10 @@ class TrackmaniaActionSelector:
 
     def _switch_is_blocked(self, q_values: torch.Tensor, candidate: int, previous: int) -> bool:
         values = q_values.reshape(-1, q_values.shape[-1])[0]
-        advantage = float(values[candidate]) - float(values[previous])
+        previous_value = float(values[previous])
+        if not isfinite(previous_value):
+            return False
+        advantage = float(values[candidate]) - previous_value
         margin_blocks = self.switch_q_margin > 0.0 and advantage < self.switch_q_margin
         return self._hold_steps < self.minimum_action_hold_steps or margin_blocks
 

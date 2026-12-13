@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from math import isfinite
 
 import pytest
 import torch
@@ -283,6 +284,8 @@ def test_value_learner_reports_demonstration_switch_diagnostics() -> None:
     assert metrics["debug/demo_steering_switch_fraction"] == pytest.approx(0.5)
     _assert_demo_metric_bounds(metrics)
     _assert_demo_replay_metrics(metrics)
+    assert 0.0 <= metrics["debug/demo_q_gap_negative_fraction"] <= 1.0
+    assert isfinite(metrics["debug/demo_q_gap_mean"])
 
 
 def _add_switch_metadata(batch: TrainingBatch) -> None:

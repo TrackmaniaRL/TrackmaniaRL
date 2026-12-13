@@ -6,6 +6,7 @@ Run as ``uv run python -m experiments.sub37.runner --help`` from the repository.
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import shutil
 from dataclasses import asdict
@@ -34,6 +35,7 @@ from trackmaniarl.commands.evaluation import (
 from trackmaniarl.commands.helpers import _file_sha256
 from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
+from trackmaniarl.policies import ReferenceActionSupport
 
 
 def parser() -> argparse.ArgumentParser:
@@ -264,6 +266,8 @@ def main() -> None:
                 Path(__file__).with_name("neighbors.py"),
                 run.run_dir / "neighbor-source.py",
             )
+        support_source = Path(inspect.getfile(ReferenceActionSupport))
+        shutil.copyfile(support_source, run.run_dir / "reference-support-source.py")
         write_json(
             run.run_dir / "experiment.json",
             {
@@ -274,6 +278,7 @@ def main() -> None:
                 "config_sha256": _file_sha256(args.config),
                 "runner_code_sha256": _file_sha256(Path(__file__).resolve()),
                 "policy_code_sha256": _file_sha256(Path(__file__).with_name("policy.py")),
+                "reference_support_code_sha256": _file_sha256(support_source),
                 "reference_laps": len(reference_episodes(replay)),
                 "envelope": policy.envelope.cpu().tolist(),
             },

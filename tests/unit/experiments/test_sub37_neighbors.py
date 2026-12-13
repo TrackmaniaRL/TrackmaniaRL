@@ -11,6 +11,7 @@ from experiments.sub37.neighbors import (
     reference_features,
 )
 from experiments.sub37.policy import EXPERIMENTS
+from trackmaniarl.policies import ReferenceActionSupport, ReferenceSupportConfig
 
 pytestmark = pytest.mark.must_have
 
@@ -49,7 +50,11 @@ def _neighbor_policy(name: str = "neighbors") -> NeighborPolicy:
     )
     policy = NeighborPolicy(base, EXPERIMENTS[name], torch.ones(200, 78, dtype=torch.bool))
     policy.current = {"changed": 0, "envelope_changes": 0}
-    policy.bank = (torch.zeros(15, 10), torch.tensor([69] * 5 + [75] * 10))
+    policy.support = ReferenceActionSupport(
+        torch.zeros(15, 10),
+        torch.tensor([69] * 5 + [75] * 10),
+        config=ReferenceSupportConfig(action_count=78, majority_only=name == "neighbors-vote"),
+    )
     policy.query = torch.zeros(10)
     policy.speed = 0.6
     return policy
@@ -60,6 +65,7 @@ def test_neighbors_uses_q_not_majority_and_counts_interventions() -> None:
     assert policy._values(torch.zeros(1, 4), 0.60).argmax().item() == 69
     assert policy.current["neighbor_changes"] == 1
     assert policy.current["neighbor_trace"][0][-2:] == [59, 69]
+    assert policy.current["reference_support_trace"][0]["q_gap"] == 2
 
 
 def test_vote_variant_selects_most_frequent_reference_action() -> None:
