@@ -47,6 +47,13 @@ _TRIAL_FIELDS = (
     "finish_time_source",
     "termination_reason",
     "crashed",
+    "collision_signal_observed_steps",
+    "collision_signal_positive_steps",
+    "collision_signal_first_step",
+    "collision_signal_first_race_time_s",
+    "collision_signal_first_progress_pct",
+    "collision_signal_fields",
+    "crash_terminal_reason",
     "reward",
     "action_latency_ms",
     "action_latency_ms_p95",
@@ -93,6 +100,13 @@ class _EpisodeState:
     steps: int = 0
     finished: bool = False
     crashed: bool = False
+    collision_signal_observed_steps: int = 0
+    collision_signal_positive_steps: int = 0
+    collision_signal_first_step: int | None = None
+    collision_signal_first_race_time_s: float | None = None
+    collision_signal_first_progress_pct: float | None = None
+    collision_signal_fields: set[str] = field(default_factory=set)
+    crash_terminal_reason: str | None = None
     finish_time_s: float | None = None
     progress_pct: float = 0.0
     telemetry_error: str | None = None
@@ -405,18 +419,25 @@ class TrackmaniaEvaluator:
             state.termination_reason = termination_reason
         state.progress_pct = float(info.get("progress_pct", state.progress_pct))
         state.finished = termination_reason == "finished"
-        collision = bool(info.get("collision", False)) or bool(
-            info.get("collision_detected", False)
-        )
-        state.crashed = (
-            state.crashed
-            or collision
-            or termination_reason
-            in {
-                "crashed",
-                "off_track",
-            }
-        )
+        fields = {
+            key
+            for key in ("collision", "collision_detected")
+            if info.get("collision_signal_available", True) is True
+            and isinstance(info.get(key), bool)
+        }
+        collision = any(info[key] for key in fields)
+        if fields:
+            state.collision_signal_fields.update(fields)
+            state.collision_signal_observed_steps += 1
+        if collision:
+            state.collision_signal_positive_steps += 1
+            if state.collision_signal_first_step is None:
+                state.collision_signal_first_step = state.steps
+                state.collision_signal_first_race_time_s = _race_time_seconds(info)
+                state.collision_signal_first_progress_pct = state.progress_pct
+        if termination_reason in {"crashed", "off_track"}:
+            state.crash_terminal_reason = termination_reason
+        state.crashed = state.crashed or collision or state.crash_terminal_reason is not None
         if state.finished:
             state.finish_time_s = _race_time_seconds(info)
 
@@ -427,6 +448,13 @@ class TrackmaniaEvaluator:
             finished=state.finished,
             finish_time_s=(state.finish_time_s or elapsed_s) if state.finished else None,
             crashed=state.crashed,
+            collision_signal_observed_steps=state.collision_signal_observed_steps,
+            collision_signal_positive_steps=state.collision_signal_positive_steps,
+            collision_signal_first_step=state.collision_signal_first_step,
+            collision_signal_first_race_time_s=state.collision_signal_first_race_time_s,
+            collision_signal_first_progress_pct=state.collision_signal_first_progress_pct,
+            collision_signal_fields=tuple(sorted(state.collision_signal_fields)),
+            crash_terminal_reason=state.crash_terminal_reason,
             reward=state.reward_sum,
             action_latency_ms=state.observability.mean_action_latency_ms(state.steps),
             throughput_fps=state.steps / elapsed_s if elapsed_s > 0.0 else 0.0,

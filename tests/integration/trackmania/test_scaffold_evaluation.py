@@ -346,3 +346,7 @@ def test_trackmania_evaluator_counts_detected_collision_as_a_crash(
     )
     metrics = TrackmaniaEvaluator(request).evaluate(_EvaluationPolicy())
     assert metrics["eval/crash_rate"] == 1.0
+    assert metrics["eval/collision_signal_episode_fraction"] == 1.0
+    # Only the first of two steps has a signal.
+    assert metrics["eval/collision_signal_observed_fraction"] == 1.0
+    assert metrics["eval/collision_signal_coverage_complete"] == 0.0

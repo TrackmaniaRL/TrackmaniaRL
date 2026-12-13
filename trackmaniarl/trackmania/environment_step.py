@@ -219,6 +219,9 @@ def _control_info(control: np.ndarray, outcome: _RewardedStep) -> dict[str, Any]
 
 def _reward_info(environment: OpenPlanetEnvironment, outcome: _RewardedStep) -> dict[str, Any]:
     return {
+        "collision_signal_available": getattr(
+            environment.controller, "collision_signal_available", True
+        ),
         "progress_m": environment.reward.progress_m,
         "progress_pct": environment.reward.progress_pct,
         **reward_result_info(outcome.result),

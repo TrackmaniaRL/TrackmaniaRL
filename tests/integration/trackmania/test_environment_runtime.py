@@ -12,9 +12,10 @@ import pytest
 
 from trackmaniarl.trackmania import telemetry
 from trackmaniarl.trackmania.actions import build_brake_tap_action_table
-from trackmaniarl.trackmania.control import RecordingController
+from trackmaniarl.trackmania.control import KeyboardController, RecordingController
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironment
 from trackmaniarl.trackmania.environment_step import _score_step
+from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator, _EpisodeState
 from trackmaniarl.trackmania.reward import RewardResult
 from trackmaniarl.trackmania.reward_types import TransitionInput
 from trackmaniarl.trackmania.telemetry import (
@@ -107,7 +108,9 @@ def _telemetry_packet(value: float) -> bytes:
     return struct.pack("<33f", *([value] * 33))
 
 
-def _step_environment(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+def _step_environment(
+    monkeypatch: pytest.MonkeyPatch, controller: KeyboardController | None = None
+) -> dict[str, object]:
     environment = object.__new__(OpenPlanetEnvironment)
     environment.config = SimpleNamespace(
         action_repeat_frames=2,
@@ -116,7 +119,7 @@ def _step_environment(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
         velocity_indices=(7, 8, 9),
     )
     environment.client = _TimedClient()
-    environment.controller = RecordingController()
+    environment.controller = controller or RecordingController()
     environment.reward = _StaticReward()
     environment._episode_started_at = 0.0
     environment._last_race_time_ms = 100.0
@@ -127,6 +130,7 @@ def _step_environment(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
 
 
 def _assert_control_info(info: dict[str, object]) -> None:
+    assert info["control/issued_command"] == [1.0, 0.0, -1.0]
     assert info["control_gas"] == 1.0
     assert info["control_brake"] == 0.0
     assert info["control_steer"] == -1.0
@@ -147,6 +151,18 @@ def test_environment_step_reports_applied_control_and_race_time_delta(
     info = _step_environment(monkeypatch)
     _assert_control_info(info)
     _assert_timing_info(info)
+    assert info["collision_signal_available"] is False
+
+
+def test_keyboard_placeholder_does_not_count_as_collision_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    info = _step_environment(monkeypatch, KeyboardController(key_event=lambda event: None))
+    state = _EpisodeState(steps=1)
+    TrackmaniaEvaluator._record_outcome(state, info)
+    assert info["collision_detected"] is False
+    assert state.collision_signal_observed_steps == 0
+    assert not state.crashed
 
 
 def test_environment_preserves_regressing_clock_in_step_diagnostics() -> None:

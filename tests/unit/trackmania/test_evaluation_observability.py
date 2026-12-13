@@ -3,7 +3,21 @@ from __future__ import annotations
 import pytest
 
 from trackmaniarl.experiments.evaluation import EvaluationResult, aggregate_results
+from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator, _EpisodeState
 from trackmaniarl.trackmania.evaluation_observability import EvaluationObservability
+
+
+@pytest.mark.parametrize("value", ["false", 1, None, float("nan")])
+def test_invalid_collision_signals_are_neither_observations_nor_hits(value: object) -> None:
+    state = _EpisodeState(steps=1)
+    TrackmaniaEvaluator._record_outcome(state, {"collision": value})
+    assert state.collision_signal_observed_steps == state.collision_signal_positive_steps == 0
+    assert not state.crashed
+    state.steps += 1
+    TrackmaniaEvaluator._record_outcome(state, {"collision": value, "collision_detected": True})
+    assert state.collision_signal_observed_steps == state.collision_signal_positive_steps == 1
+    assert state.collision_signal_fields == {"collision_detected"}
+    assert state.crashed
 
 
 def _result() -> EvaluationResult:

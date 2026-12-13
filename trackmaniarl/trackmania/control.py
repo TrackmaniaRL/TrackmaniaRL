@@ -216,6 +216,8 @@ class GamepadController:
 class RecordingController:
     """Safe controller used by tests and dry diagnostics without game input."""
 
+    collision_signal_available = False
+
     def __init__(self) -> None:
         self.actions: list[np.ndarray] = []
 
