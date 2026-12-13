@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 import numpy as np
@@ -160,6 +160,10 @@ class DrivingVisionFeaturePipeline:
 
     def collate(self, transitions: list[Transition]) -> dict[str, Any]:
         return dict(self._collator.collate_transitions(transitions))
+
+    def collate_observations(self, observations: Sequence[Any]) -> Any:
+        """Batch bootstrap histories without materializing unused actions or rewards."""
+        return self._collator.collate_observations(observations)
 
 
 def _unit(value: np.ndarray, fallback: np.ndarray) -> np.ndarray:

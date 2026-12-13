@@ -32,6 +32,27 @@ Demonstration transitions are protected from ordinary online eviction. A store
 whose capacity cannot keep them safely raises instead of silently deleting
 them.
 
+### When learning can start
+
+After `warmup_transitions` accepted online transitions, the learner earns
+`updates_per_transition` for each additional one. Replay readiness controls
+when the learner can spend that credit. The built-in samplers check actual
+usable starts, histories and demonstration quotas without advancing the RNG.
+Overlapping windows count separately. For example, seven linked rows ending in
+a terminal step can supply four length-four windows. Six unfinished rows from
+three actors can supply zero three-step targets.
+
+Offline pretraining checks the same eligibility rules without online warmup.
+Strict actor backpressure waits for a drawable batch before pausing collection.
+If a complete run ends with at least one earned update still pending, training
+raises a replay starvation error with eligible counts, the longest resident
+episode fragment and outstanding credit. A budget entirely within warmup
+collects data only. An explicit stop may leave credit for the next resume.
+
+Both CLI validation and `validate_resolved_run` create disposable components
+with local logging. Synthetic rows, demonstration flags, learner updates and
+the test checkpoint stay separate from the training run.
+
 ## N-step targets and boundaries
 
 For a start transition `t`, the materialized return is
@@ -84,17 +105,28 @@ w_i_normalized = w_i / max_batch(w)
 | Parameter | Type/default | Meaning and failure mode |
 | --- | --- | --- |
 | `components.sampler.kwargs.alpha` | float, `0.6` | Priority exponent. `0` is uniform, a large value concentrates training on few samples. Must be non-negative. |
-| `components.sampler.kwargs.beta` | float, `0.4` | Default importance-sampling correction. `0` disables correction, `1` fully corrects the configured sampling distribution. |
+| `components.sampler.kwargs.beta` | float, `0.4` | Importance exponent in `[0, 1]`. Zero gives unit weights and one uses inverse draw probabilities before normalization. |
 | `components.sampler.kwargs.priority_epsilon` | float, `1e-6` | Positive floor added after absolute value, keeping every active item sampleable. |
 | `components.sampler.kwargs.uniform_mix` | float, `0.0` | Probability-mixture weight in `[0, 1]`, prevents complete priority concentration but weakens prioritization. |
 | `training.beta` | float or null, `null` | Per-run override. When set, it takes precedence over sampler `beta` in every batch. |
 | `training.per_beta_final` | float or null, `null` | Final beta in `[0, 1]`, requires `training.beta`. |
 | `training.per_beta_anneal_transitions` | positive int or null | Linear annealing duration. If omitted, `total_transitions` is used. |
 
-New eligible transitions receive the largest priority seen so far. Stale
-updates for an evicted transition ID are ignored. Sampler RNG, priority arrays,
-eligibility frontier and store contents are checkpointed at a consistent
-learner boundary. Exact resume restores them before further sampling.
+The value regression and critic losses divide the weighted sum by the sampled
+weight sum. This self-normalized estimate can be biased at finite batch size
+even at `beta=1`. A one-item batch always has weight one. SAC, TQC and REDQ actor
+losses, the value learner's demonstration loss and the fraction proposal loss
+do not use these weights. `batch.metadata["sampling_probabilities"]` contains
+the actual per-draw probabilities, including the mixture and stratum factors.
+An experiment targeting an unbiased uniform loss can average
+`loss_i / (N * P(i))` across draws when every eligible ID has positive support.
+
+New eligible transitions receive the largest accepted priority seen so far.
+Feedback for an evicted ID leaves that maximum unchanged. The sampler saves
+its RNG and priorities. The built-in replay index rebuilds from resident IDs
+using a fixed-order float64 sum tree, so tree mass is independent of the order
+of prior feedback. Version 1.5 also injects the run seed into both PER and
+DemoMix unless explicitly overridden. These changes can alter earlier traces.
 
 For a sequence, `DiscreteValueLearner` aggregates valid absolute TD errors as
 
@@ -109,46 +141,54 @@ positions from both statistics.
 
 ### Elite and expert controls
 
-These are sampling controls, not reward terms:
+These parameters affect sampling. Rewards stay unchanged.
 
 | Parameter | Default | Exact effect |
 | --- | --- | --- |
 | `elite_time_s` | `null` | A transition whose `sampling/projected_lap_time_s` is at most this threshold is elite. Positive seconds. |
 | `elite_priority_boost` | `1.0` | Multiplies elite proportional weight after `p ** alpha`, must be at least 1. |
 | `expert_demo_time_s` | `null` | A demo transition at or below this projected-lap threshold enters the expert stratum. Positive seconds. |
-| `expert_fraction` | `0.0` | Rounded fraction of each batch drawn from the expert stratum. Requires `expert_demo_time_s`, both expert and non-expert pools must satisfy the requested counts. |
+| `expert_fraction` | `0.0` | The expert count is `round(batch_size * expert_fraction)`. A positive quota requires an eligible expert before training. PER samples with replacement and allows an all-expert pool during pretraining. |
 | `expert_fraction_final` | `null` | Optional final forced expert fraction. Configure it together with `expert_fraction_anneal_transitions`. |
 | `expert_fraction_anneal_transitions` | `null` | Number of collected online transitions over which the forced fraction changes linearly from `expert_fraction` to `expert_fraction_final`. |
 
 Elite boosting composes with `uniform_mix`. When expert stratification is
-active, reported sampling probabilities include the selected stratum fraction,
-so importance weights correct the distribution that was actually used.
-After an annealed quota reaches zero, expert transitions remain protected in
-replay and may still be selected naturally by PER. They are no longer forced
-into every batch.
+active, reported sampling probabilities include the selected stratum fraction.
+As soon as the rounded quota reaches zero, ordinary PER resumes across all
+eligible rows, including protected demonstrations. A quota equal to the full
+batch excludes non-experts from the sampling support.
 
-`DemoMixSampler` is simpler: `min_demo_fraction` and `max_demo_fraction` bound
-the number of transitions marked by `info.is_demo` or `info.source == "demo"`.
-It raises when either the demo or online pool cannot fill the requested batch.
+`DemoMixSampler` uses only `info["is_demo"]` to identify demonstrations.
+It selects as many eligible demonstrations as possible up to
+`floor(max_demo_fraction * batch_size)` and requires at least
+`ceil(min_demo_fraction * batch_size)`. Missing required demonstrations fail
+startup. An incomplete online pool keeps collection active.
 Use PER's expert stratum when priority learning and a fixed expert proportion
 are both required.
 
 ## Recurrent sequence contract
 
-`training.sequence_length` is the replay time dimension. A sequence sampler
-accepts only full, unique, contiguous histories from one identified episode:
+`training.sequence_length` is the replay time dimension. Off-policy sequence
+samplers reconstruct contiguous histories within each episode.
 
-- transition IDs are consecutive.
+- Linked IDs can interleave across actors and arrive out of order.
 - `episode_id` is present and unchanged.
 - `step` increments when present.
 - the preceding transition is neither terminal nor truncated.
 - every learning position has its complete n-step horizon.
 
-Windows at the beginning of an episode that lack real history are ineligible.
-The recurrent samplers do not simulate context by repeating the first
-observation. Returned masks have shape `(batch, time)` and the current complete
-windows contain all `true` values. The learner still applies them to losses and
-priority aggregation.
+By default both samplers require a full history. The camera GRU example sets
+`PrioritizedSampler.allow_padded_history=true`. With this option the sampler
+can repeat the first observation on the left only when the earliest linked
+row is step zero. Eviction never creates a new episode start. The
+`(batch, time)` masks mark padded positions false. Bootstrap histories have
+their own `next_observation_masks` after shifting by the actual horizon.
+
+For capacity planning, 100,000 grayscale 160 × 90 frames plus 23 float32
+vehicle fields require about 1.35 GiB for observation columns alone. Leave room
+for indices, next-state overrides and checkpoint snapshots. Recurrent PER
+gathers the input histories and bootstrap suffixes in one owned read, then
+executes user collation outside the replay lock.
 
 `components.learner.kwargs.burn_in` reconstructs temporal context on the prefix
 without training through it. It must satisfy

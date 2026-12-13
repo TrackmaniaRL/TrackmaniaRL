@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from trackmaniarl.core.contracts import ReplayStore
 from trackmaniarl.core.data import BatchRequest, Transition, TransitionId
+from trackmaniarl.core.replay import prioritized_state
 from trackmaniarl.core.replay.batches import _eligible_n_step_ids
 from trackmaniarl.core.replay.store import _is_demo
 
@@ -18,7 +19,7 @@ type _FallbackResult = tuple[
     list[TransitionId],
     tuple[float, ...],
     float,
-    dict[str, float],
+    dict[str, object],
     tuple[bool, ...],
     tuple[bool, ...],
 ]
@@ -86,7 +87,7 @@ def _sample_locked(context: _FallbackContext) -> _FallbackResult:
     context.sampler._bind_store(context.store)
     transition_ids = _eligible_n_step_ids(context.store, context.request)
     _validate_replay_size(transition_ids, context.request.batch_size)
-    context.sampler._synchronize_fallback(transition_ids)
+    prioritized_state._synchronize_fallback(context.sampler, transition_ids)
     transitions = context.store.get(transition_ids)
     flags = _fallback_flags(context.sampler, transition_ids, transitions)
     probabilities = _fallback_probabilities(context.sampler, transition_ids, flags.elite)
@@ -166,9 +167,9 @@ def _mix_uniform(sampler: PrioritizedSampler, probabilities: list[float]) -> lis
 def _stratified_fallback_choices(
     selection: _FallbackSelection,
 ) -> tuple[list[TransitionId], list[float]]:
-    if selection.expert_fraction == 0.0 or all(selection.expert_by_id.values()):
-        return _unstratified_choices(selection)
     expert_count = round(selection.expert_fraction * selection.batch_size)
+    if expert_count == 0 or all(selection.expert_by_id.values()):
+        return _unstratified_choices(selection)
     counts = _GroupCounts(expert_count, selection.batch_size - expert_count)
     return _fallback_group_choices(selection, counts)
 
@@ -234,6 +235,8 @@ def _fallback_result(
     sampled = _sampled_flags(flags, draw.transition_ids)
     target = context.sampler._expert_fraction_at(context.request.transition_count)
     metadata = _fallback_metadata(flags, sampled, target)
+    metadata["sampling_probabilities"] = tuple(draw.probabilities)
+    metadata["replay/active_count"] = float(len(flags.elite))
     return draw.transition_ids, weights, beta, metadata, sampled.demo, sampled.expert
 
 
@@ -256,7 +259,7 @@ def _normalized_importance(
 
 def _fallback_metadata(
     flags: _FallbackFlags, sampled: _SampledFlags, target: float
-) -> dict[str, float]:
+) -> dict[str, object]:
     return {
         "replay/elite_active_fraction": sum(flags.elite.values()) / len(flags.elite),
         "replay/elite_sample_fraction": sum(sampled.elite) / len(sampled.transition_ids),

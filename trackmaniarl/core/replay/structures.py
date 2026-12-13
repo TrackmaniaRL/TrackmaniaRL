@@ -5,40 +5,40 @@ from __future__ import annotations
 import numpy as np
 
 
-class _FenwickTree:
-    """Fixed-capacity prefix-sum tree for O(log N) proportional replay draws."""
+class _SumTree:
+    """Fixed-order float64 reduction with O(log N) updates and draws.
+
+    Recompute parents from children instead of accumulating deltas. A large
+    priority can decay to epsilon without erasing the other leaves' mass,
+    and rebuilding from checkpoint yields exactly the same partial sums.
+    """
 
     def __init__(self, size: int) -> None:
         self.size = size
-        self.values = np.zeros(size + 1, dtype=np.float64)
-        self.leaves = np.zeros(size, dtype=np.float32)
+        self._start = 1 << (size - 1).bit_length()
+        self._values = np.zeros(2 * self._start, dtype=np.float64)
+        self.leaves = self._values[self._start : self._start + size]
 
     def set(self, index: int, value: float) -> None:
-        delta = value - self.leaves[index]
+        if self.leaves[index] == value:
+            return
         self.leaves[index] = value
-        index += 1
-        while index <= self.size:
-            self.values[index] += delta
-            index += index & -index
+        node = (self._start + index) // 2
+        while node:
+            self._values[node] = self._values[2 * node] + self._values[2 * node + 1]
+            node //= 2
 
     @property
     def total(self) -> float:
-        total = 0.0
-        index = self.size
-        while index:
-            total += float(self.values[index])
-            index -= index & -index
-        return total
+        return float(self._values[1])
 
     def find(self, target: float) -> int:
-        """Return the zero-based leaf containing a target in ``[0, total)``."""
-
-        index = 0
-        bit = 1 << (self.size.bit_length() - 1)
-        while bit:
-            candidate = index + bit
-            if candidate <= self.size and self.values[candidate] <= target:
-                index = candidate
-                target -= self.values[candidate]
-            bit >>= 1
-        return min(index, self.size - 1)
+        """Return the leaf containing a target, clamping roundoff at the upper edge."""
+        node = 1
+        while node < self._start:
+            node *= 2
+            left = float(self._values[node])
+            if target >= left and self._values[node + 1] > 0.0:
+                target -= left
+                node += 1
+        return node - self._start

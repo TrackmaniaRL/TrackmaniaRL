@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import nullcontext
 from math import isfinite
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
 from trackmaniarl.core.data import PriorityUpdate, TransitionId
+from trackmaniarl.core.replay import prioritized_index
+from trackmaniarl.core.replay.store import _is_incremental_store
 
 if TYPE_CHECKING:
     from trackmaniarl.core.replay.prioritized import PrioritizedSampler
@@ -28,20 +31,40 @@ _STATE_FIELDS = frozenset(
 
 
 def update_priorities(sampler: PrioritizedSampler, update: PriorityUpdate) -> None:
-    with sampler._lock:
+    store = sampler._replay_store
+    if store is None:
+        return
+    transaction = store.sampling_transaction() if _is_incremental_store(store) else nullcontext()
+    with transaction, sampler._lock:
         for transition_id, priority in zip(update.transition_ids, update.priorities, strict=True):
+            if store is not sampler._replay_store or not store.contains(transition_id):
+                continue
+            if sampler._tree is None:
+                if transition_id not in sampler._fallback_priorities:
+                    continue
+            else:
+                slot = transition_id % sampler._tree.size
+                if sampler._slot_ids[slot] != transition_id or sampler._tree.leaves[slot] <= 0.0:
+                    continue
             value = abs(float(priority)) + sampler.priority_epsilon
             if not isfinite(value):
                 raise ValueError("PER priorities must be finite")
+            _validate_mass(sampler, value, len(store))
             sampler._maximum_priority = max(sampler._maximum_priority, value)
             if sampler._tree is None:
-                if transition_id in sampler._fallback_priorities:
-                    sampler._fallback_priorities[transition_id] = value
+                sampler._fallback_priorities[transition_id] = value
                 continue
-            slot = transition_id % sampler._tree.size
-            if sampler._slot_ids[slot] == transition_id and sampler._tree.leaves[slot] > 0.0:
-                sampler._priorities[slot] = value
-                sampler._set_slot_weight(slot)
+            sampler._priorities[slot] = value
+            prioritized_index._set_slot_weight(sampler, slot)
+
+
+def _validate_mass(sampler: PrioritizedSampler, value: float, size: int) -> None:
+    try:
+        mass = value**sampler.alpha
+    except OverflowError as exc:
+        raise ValueError("PER priority produces an overflowing sampling weight") from exc
+    if not mass > 0 or not isfinite(mass * sampler.elite_priority_boost * max(1, size)):
+        raise ValueError("PER priority must yield a positive finite sampling weight")
 
 
 def _synchronize_fallback(sampler: PrioritizedSampler, transition_ids: list[TransitionId]) -> None:
@@ -85,11 +108,25 @@ def _validate_state(state: Mapping[str, Any]) -> None:
 
 
 def _load_array_state(sampler: PrioritizedSampler, state: Mapping[str, Any]) -> None:
-    sampler._priorities = np.array(state["priorities"], dtype=np.float32)
-    sampler._slot_ids = np.array(state["slot_ids"], dtype=np.int64)
+    priorities = np.array(state["priorities"], dtype=np.float64)
+    slots = np.array(state["slot_ids"], dtype=np.int64)
+    if priorities.ndim != 1 or slots.shape != priorities.shape:
+        raise ValueError("Invalid PER checkpoint array shape")
+    if not np.all(np.isfinite(priorities)) or np.any(priorities[slots >= 0] <= 0):
+        raise ValueError("Invalid PER checkpoint priorities")
     fallback = cast(Mapping[Any, Any], state["fallback_priorities"])
-    sampler._fallback_priorities = {int(key): float(value) for key, value in fallback.items()}
-    sampler._maximum_priority = float(state["maximum_priority"])
+    restored = {int(key): float(value) for key, value in fallback.items()}
+    maximum = float(state["maximum_priority"])
+    if (
+        not isfinite(maximum)
+        or maximum <= 0
+        or any(not isfinite(p) or p <= 0 for p in restored.values())
+    ):
+        raise ValueError("Invalid PER checkpoint priorities")
+    _validate_mass(sampler, maximum, slots.size)
+    sampler._priorities, sampler._slot_ids = priorities, slots
+    sampler._fallback_priorities = restored
+    sampler._maximum_priority = maximum
 
 
 def _reset_runtime_index(sampler: PrioritizedSampler) -> None:

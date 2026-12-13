@@ -102,15 +102,28 @@ class InMemoryReplayStore:
             return transition_id
 
     def _append_locked(self, transition: Transition) -> tuple[TransitionId, Transition | None]:
+        self._allocate_columns(transition)
+        assert self._observations is not None
+        assert self._actions is not None
+        observations = self._observations.prepare(transition.observation)
+        actions = self._actions.prepare(transition.action)
+        info = cast(dict[str, Any], tree_snapshot(dict(transition.info)))
+        pace = store_pace.transition_sampling_pace(self, transition.episode_id, info)
+        next_observation = tree_snapshot(transition.next_observation)
+        if transition.step is not None and not 0 <= transition.step <= np.iinfo(np.int64).max:
+            raise ValueError("Replay step must be a nonnegative int64")
         episode_code = self._episode_code(transition.episode_id)
         previous_id = self._previous_transition(transition, episode_code)
         transition_id = self._next_index
         slot = transition_id % self.capacity
         evicted = self._evict_slot(slot, episode_code)
         context = _AppendContext(transition_id, slot, episode_code, previous_id, evicted)
-        self._allocate_columns(transition)
+        self._observations.write(slot, observations)
+        self._actions.write(slot, actions)
+        self._sampling_pace[slot] = pace
+        self._next_overrides[transition_id] = next_observation
         self._write_transition(context, transition)
-        self._write_transition_metadata(context, transition)
+        self._write_transition_metadata(context, info)
         self._complete_append(context, transition)
         resurrected = None if evicted is None else evicted.resurrected
         return transition_id, resurrected
@@ -124,7 +137,14 @@ class InMemoryReplayStore:
         resurrected = self._protected_demo(evicted, slot)
         self._info.pop(evicted, None)
         self._next_overrides.pop(evicted, None)
-        self._release_episode_reference(int(self._episode_codes[slot]), retained_episode_code)
+        episode = int(self._episode_codes[slot])
+        steps = self._episode_steps.get(episode)
+        step = int(self._steps[slot])
+        if steps is not None and steps.get(step) == evicted:
+            del steps[step]
+            if self._episode_terminal_steps.get(episode) == step:
+                del self._episode_terminal_steps[episode]
+        self._release_episode_reference(episode, retained_episode_code)
         return _EvictedSlot(evicted, previous_id, next_id, resurrected)
 
     def _protected_demo(self, evicted: TransitionId, slot: int) -> Transition | None:
@@ -136,32 +156,26 @@ class InMemoryReplayStore:
         return self._resurrectable_transition(evicted, slot)
 
     def _write_transition(self, context: _AppendContext, transition: Transition) -> None:
-        assert self._observations is not None
-        assert self._actions is not None
         slot = context.slot
-        self._observations.write(slot, transition.observation)
-        self._actions.write(slot, transition.action)
         self._ids[slot] = context.transition_id
         self._rewards[slot] = transition.reward
         self._terminated[slot] = transition.terminated
         self._truncated[slot] = transition.truncated
         self._episode_codes[slot] = context.episode_code
         self._steps[slot] = transition.step if transition.step is not None else -1
-        self._previous_ids[slot] = context.previous_id
+        # _link_previous publishes both edges only after checking the boundary.
+        self._previous_ids[slot] = -1
         self._next_ids[slot] = -1
 
-    def _write_transition_metadata(self, context: _AppendContext, transition: Transition) -> None:
-        transition_info = cast(dict[str, Any], tree_snapshot(dict(transition.info)))
-        self._sampling_pace[context.slot] = store_pace.transition_sampling_pace(
-            self, transition.episode_id, transition_info
-        )
+    def _write_transition_metadata(
+        self, context: _AppendContext, transition_info: dict[str, Any]
+    ) -> None:
         is_demo = _is_demo(transition_info)
         self._demo_flags[context.slot] = is_demo
         self._demo_count += int(is_demo)
         if context.episode_code >= 0:
             count = self._episode_refcounts.get(context.episode_code, 0)
             self._episode_refcounts[context.episode_code] = count + 1
-        self._next_overrides[context.transition_id] = tree_snapshot(transition.next_observation)
         if transition_info:
             self._info[context.transition_id] = transition_info
 
@@ -218,8 +232,9 @@ class InMemoryReplayStore:
 
     def _allocate_columns(self, transition: Transition) -> None:
         if self._observations is None:
-            self._observations = _TreeColumns(self.capacity, transition.observation)
-            self._actions = _TreeColumns(self.capacity, transition.action)
+            observations = _TreeColumns(self.capacity, transition.observation)
+            actions = _TreeColumns(self.capacity, transition.action)
+            self._observations, self._actions = observations, actions
 
     def _episode_code(self, episode_id: str | None) -> int:
         return store_index._episode_code(self, episode_id)
@@ -291,6 +306,20 @@ class InMemoryReplayStore:
     def __len__(self) -> int:
         with self._lock:
             return self._size
+
+    def longest_episode(self) -> int:
+        """Length of the longest linked fragment currently resident in replay."""
+        with self._lock:
+            longest = 0
+            for item in self.available_id_range():
+                if self.contains(int(self._previous_ids[item % self.capacity])):
+                    continue
+                length = 0
+                while self.contains(item) and length < self._size:
+                    length += 1
+                    item = int(self._next_ids[item % self.capacity])
+                longest = max(longest, length)
+            return longest
 
     def state_dict(self) -> dict[str, Any]:
         return store_state.state_dict(self)

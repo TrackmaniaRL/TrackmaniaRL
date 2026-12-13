@@ -33,7 +33,7 @@ def validate_run(spec: RunSpec, *, base_dir: str | Path = ".") -> dict[str, floa
         },
     )
     python_rng, numpy_rng = random.getstate(), np.random.get_state()
-    devices: list[int] | None = None if torch.cuda.is_initialized() else []
+    devices: list[int] | None = None if torch.cuda.is_initialized() else []  # type: ignore[no-untyped-call]
     try:
         with TemporaryDirectory() as directory, torch.random.fork_rng(devices=devices):
             probe = spec.model_copy(
@@ -61,9 +61,7 @@ def _validate_disposable_run(run: ResolvedRun) -> dict[str, float]:
 
 
 def _setup_validation_learner(run: ResolvedRun) -> None:
-    run.learner.setup(
-        {"seed": run.spec.seed, "run_dir": run.run_dir, "model_factory": run.model_factory}
-    )
+    run.learner.setup(run.learner_context())
 
 
 def _validation_request(run: ResolvedRun) -> BatchRequest:

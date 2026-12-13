@@ -119,30 +119,37 @@ class _TreeColumns:
             f"got {type(value).__name__}"
         )
 
-    def write(self, slot: int, value: Any) -> None:
-        self._write_node(self.spec, slot, value)
+    def prepare(self, value: Any) -> list[np.ndarray[Any, Any]]:
+        """Check the entire row before any live column or index can be replaced."""
+        leaves: list[np.ndarray[Any, Any]] = []
+        self._prepare_node(self.spec, value, leaves)
+        return leaves
 
-    def _write_node(self, spec: Any, slot: int, value: Any) -> None:
+    def write(self, slot: int, leaves: list[np.ndarray[Any, Any]]) -> None:
+        for column, leaf in zip(self.arrays, leaves, strict=True):
+            column[slot] = leaf
+
+    def _prepare_node(self, spec: Any, value: Any, leaves: list[np.ndarray[Any, Any]]) -> None:
         kind = spec[0]
         if kind == "mapping":
             if not isinstance(value, Mapping) or tuple(value) != spec[1]:
                 raise TypeError("Replay PyTree mapping structure changed after allocation")
             for key, child in zip(spec[1], spec[2], strict=True):
-                self._write_node(child, slot, value[key])
+                self._prepare_node(child, value[key], leaves)
             return
         if kind in {"tuple", "list"}:
             expected = tuple if kind == "tuple" else list
             if not isinstance(value, expected) or len(value) != len(spec[1]):
                 raise TypeError(f"Replay PyTree {kind} structure changed after allocation")
             for child, item in zip(spec[1], value, strict=True):
-                self._write_node(child, slot, item)
+                self._prepare_node(child, item, leaves)
             return
         array, _ = self._leaf(value)
         if array.shape != spec[4] or array.dtype.str != spec[3]:
             raise TypeError("Replay PyTree leaf shape or dtype changed after allocation")
         # An object array's data buffer contains references, so assigning it
         # directly would retain ownership of mutable caller-supplied elements.
-        self.arrays[spec[1]][slot] = tree_snapshot(array) if array.dtype.hasobject else array
+        leaves.append(tree_snapshot(array) if array.dtype.hasobject else array)
 
     def read(self, slot: int) -> Any:
         return self._read_node(self.spec, slot)

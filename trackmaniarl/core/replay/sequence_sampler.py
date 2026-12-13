@@ -18,11 +18,13 @@ from trackmaniarl.core.replay.batches import (
     _BatchBuild,
     _has_complete_n_step,
     _materialize_batch,
+    _MaterializedBatch,
     _n_step_horizon,
     _sequence_target_observation_histories,
     _standard_collation,
     _training_batch,
 )
+from trackmaniarl.core.replay.n_step import _n_step_transition, _NStepInput
 from trackmaniarl.core.replay.ownership import owned_transition
 from trackmaniarl.core.replay.sequence_batches import (
     _reshape_training_batch,
@@ -127,15 +129,13 @@ class SequenceSampler:
         with transaction:
             windows = self._sample_windows(store, request, length)
             selection = _SelectedSequences(store, windows, request)
-            histories, horizons = _selected_sequence_transitions(selection)
             build = self._sequence_batch_build(selection, length)
-            materialized = _materialize_batch(build)
-            if owned_store:
-                targets = _snapshot_target_histories(hook, histories, horizons, length)
-                materialized = replace(
-                    materialized,
-                    transitions=[owned_transition(item) for item in materialized.transitions],
-                )
+            if type(store) is InMemoryReplayStore:
+                horizon_ids = [store.n_step_ids(window[-1], request.n_step) for window in windows]
+                materialized, targets = _gather_owned_sequences(selection, horizon_ids, hook)
+            else:
+                histories, horizons = _selected_sequence_transitions(selection)
+                materialized = _materialize_batch(build)
         # User collators can perform arbitrary work. Materialize the entire
         # replay snapshot first, then release the store lock before invoking them.
         next_observations = (
@@ -152,12 +152,15 @@ class SequenceSampler:
         return _reshape_training_batch(shape)
 
     def can_sample(self, store: ReplayStore, request: BatchRequest) -> bool:
+        return self.eligible_count(store, request) >= request.batch_size
+
+    def eligible_count(self, store: ReplayStore, request: BatchRequest) -> int:
         length = request.sequence_length if request.sequence_length > 1 else self.sequence_length
         if type(store) is InMemoryReplayStore:
             with store.sampling_transaction():
                 index = self._synchronized_index(store, length, request.n_step)
-                return index.tree.total >= request.batch_size
-        return len(self._window_starts(store, request, length)) >= request.batch_size
+                return int(index.tree.total)
+        return len(self._window_starts(store, request, length))
 
     def _synchronized_index(
         self, store: InMemoryReplayStore, length: int, n_step: int
@@ -366,6 +369,36 @@ def _extends_episode(edge: _SequenceEdge) -> bool:
         and not edge.previous.terminated
         and not edge.previous.truncated
     )
+
+
+def _gather_owned_sequences(
+    selection: _SelectedSequences, horizon_ids: list[list[int]], hook: Callable[..., Any] | None
+) -> tuple[_MaterializedBatch, _TargetSnapshot]:
+    """Gather each occurrence once, including duplicate anchors and padding.
+
+    The concrete store owns every returned row. Keep its one-step values for the
+    interior and aggregate only the anchors after taking the bootstrap snapshot.
+    """
+    length = len(selection.windows[0])
+    ids = _flatten_windows(selection.windows)
+    suffixes = [horizon[1:] for horizon in horizon_ids]
+    rows = selection.store.get(ids + _flatten_windows(suffixes))
+    histories = [rows[start : start + length] for start in range(0, len(ids), length)]
+    offset = len(ids)
+    horizons: list[list[Transition]] = []
+    for history, suffix in zip(histories, suffixes, strict=True):
+        horizons.append([history[-1], *rows[offset : offset + len(suffix)]])
+        offset += len(suffix)
+    targets = _snapshot_target_histories(hook, histories, horizons, length)
+    inputs = rows[: len(ids)]
+    discounts = [0.0 if item.terminated else selection.request.gamma for item in inputs]
+    for index, (keys, values) in enumerate(zip(horizon_ids, horizons, strict=True), start=1):
+        position = index * length - 1
+        available = dict(zip(keys, values, strict=True))
+        inputs[position], discounts[position] = _n_step_transition(
+            _NStepInput(keys[0], available, selection.request, keys)
+        )
+    return _MaterializedBatch(inputs, discounts), targets
 
 
 def _selected_sequence_transitions(

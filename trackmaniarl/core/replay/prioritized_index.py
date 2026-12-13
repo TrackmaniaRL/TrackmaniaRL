@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from trackmaniarl.core.data import TransitionId
+from trackmaniarl.core.data import BatchRequest, TransitionId
 from trackmaniarl.core.replay.store import _IncrementalReplayStore
 from trackmaniarl.core.replay.store_support import _ReplayChange
-from trackmaniarl.core.replay.structures import _FenwickTree
+from trackmaniarl.core.replay.structures import _SumTree
 
 if TYPE_CHECKING:
     from trackmaniarl.core.replay.prioritized import PrioritizedSampler
@@ -26,12 +26,8 @@ class _SynchronizationRequest:
 
 @dataclass(frozen=True, slots=True)
 class _SamplerTrees:
-    all: _FenwickTree
-    uniform: _FenwickTree
-    expert: _FenwickTree
-    expert_uniform: _FenwickTree
-    non_expert: _FenwickTree
-    non_expert_uniform: _FenwickTree
+    all: _SumTree
+    uniform: _SumTree
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +36,10 @@ class _SlotClassification:
     expert: bool
 
 
-def _synchronize_incremental_store(request: _SynchronizationRequest) -> None:
+def synchronize(
+    sampler: PrioritizedSampler, store: _IncrementalReplayStore, batch: BatchRequest
+) -> None:
+    request = _SynchronizationRequest(sampler, store, batch.n_step, batch.sequence_length)
     if _requires_index_reset(request):
         _initialize_index(request)
     revision, changes = request.store.changes_since(request.sampler._replay_revision)
@@ -63,7 +62,6 @@ def _requires_index_reset(request: _SynchronizationRequest) -> bool:
 
 def _initialize_index(request: _SynchronizationRequest) -> None:
     sampler = request.sampler
-    _reset_trees(sampler, request.store.capacity)
     _resize_slot_arrays(sampler, request.store.capacity)
     _reset_counts(sampler)
     sampler._replay_revision = None
@@ -72,18 +70,20 @@ def _initialize_index(request: _SynchronizationRequest) -> None:
 
 
 def _reset_trees(sampler: PrioritizedSampler, capacity: int) -> None:
-    sampler._tree = _FenwickTree(capacity)
-    sampler._uniform_tree = _FenwickTree(capacity)
-    sampler._expert_tree = _FenwickTree(capacity)
-    sampler._expert_uniform_tree = _FenwickTree(capacity)
-    sampler._non_expert_tree = _FenwickTree(capacity)
-    sampler._non_expert_uniform_tree = _FenwickTree(capacity)
+    sampler._tree = _SumTree(capacity)
+    sampler._uniform_tree = _SumTree(capacity)
+    if sampler.expert_demo_time_s is None:
+        return
+    sampler._expert_tree = _SumTree(capacity)
+    sampler._expert_uniform_tree = _SumTree(capacity)
+    sampler._non_expert_tree = _SumTree(capacity)
+    sampler._non_expert_uniform_tree = _SumTree(capacity)
 
 
 def _resize_slot_arrays(sampler: PrioritizedSampler, capacity: int) -> None:
     if sampler._slot_ids.shape != (capacity,):
         sampler._slot_ids = np.full(capacity, -1, dtype=np.int64)
-        sampler._priorities = np.zeros(capacity, dtype=np.float32)
+        sampler._priorities = np.zeros(capacity, dtype=np.float64)
     if sampler._elite_slots.shape != (capacity,):
         sampler._elite_slots = np.zeros(capacity, dtype=np.bool_)
     if sampler._expert_slots.shape != (capacity,):
@@ -194,14 +194,10 @@ def _trees(sampler: PrioritizedSampler) -> _SamplerTrees:
     return _SamplerTrees(
         _required_tree(sampler._tree),
         _required_tree(sampler._uniform_tree),
-        _required_tree(sampler._expert_tree),
-        _required_tree(sampler._expert_uniform_tree),
-        _required_tree(sampler._non_expert_tree),
-        _required_tree(sampler._non_expert_uniform_tree),
     )
 
 
-def _required_tree(tree: _FenwickTree | None) -> _FenwickTree:
+def _required_tree(tree: _SumTree | None) -> _SumTree:
     if tree is None:
         raise RuntimeError("prioritized replay index is not initialized")
     return tree
@@ -245,10 +241,12 @@ def _set_slot_weight(sampler: PrioritizedSampler, slot: int) -> None:
     expert = bool(sampler._expert_slots[slot])
     trees.all.set(slot, weight)
     trees.uniform.set(slot, 1.0)
-    trees.expert.set(slot, weight if expert else 0.0)
-    trees.expert_uniform.set(slot, 1.0 if expert else 0.0)
-    trees.non_expert.set(slot, 0.0 if expert else weight)
-    trees.non_expert_uniform.set(slot, 0.0 if expert else 1.0)
+    if sampler._expert_tree is None:
+        return
+    sampler._expert_tree.set(slot, weight if expert else 0.0)
+    _required_tree(sampler._expert_uniform_tree).set(slot, 1.0 if expert else 0.0)
+    _required_tree(sampler._non_expert_tree).set(slot, 0.0 if expert else weight)
+    _required_tree(sampler._non_expert_uniform_tree).set(slot, 0.0 if expert else 1.0)
 
 
 def _deactivate(sampler: PrioritizedSampler, transition_id: TransitionId) -> None:
@@ -260,9 +258,10 @@ def _deactivate(sampler: PrioritizedSampler, transition_id: TransitionId) -> Non
     for tree in (
         trees.all,
         trees.uniform,
-        trees.expert,
-        trees.expert_uniform,
-        trees.non_expert,
-        trees.non_expert_uniform,
+        sampler._expert_tree,
+        sampler._expert_uniform_tree,
+        sampler._non_expert_tree,
+        sampler._non_expert_uniform_tree,
     ):
-        tree.set(slot, 0.0)
+        if tree is not None:
+            tree.set(slot, 0.0)

@@ -25,14 +25,50 @@ class DemoMixSampler:
 
     supports_sequence_sampling = False
 
-    def __init__(self, pipeline: Any, **options: Unpack[_DemoMixOptions]) -> None:
+    def __init__(self, pipeline: Any, seed: int = 0, **options: Unpack[_DemoMixOptions]) -> None:
         config = _DemoMixConfig.from_options(options)
         if not 0.0 <= config.min_demo_fraction <= config.max_demo_fraction <= 1.0:
             raise ValueError("demo fractions must satisfy 0 <= min <= max <= 1")
         self.pipeline = pipeline
         self.min_demo_fraction = config.min_demo_fraction
         self.max_demo_fraction = config.max_demo_fraction
-        self._rng = random.Random(config.seed)
+        self._rng = random.Random(seed)
+
+    def validate_expert_pool(self, store: ReplayStore, request: BatchRequest) -> None:
+        minimum = ceil(self.min_demo_fraction * request.batch_size)
+        if minimum > floor(self.max_demo_fraction * request.batch_size):
+            raise ValueError("No integer demo count satisfies the configured fractions")
+        if minimum:
+            ids = _eligible_n_step_ids(store, request)
+            if len(self._demo_ids(store, ids)) < minimum:
+                raise ValueError(f"Need {minimum} eligible demonstrations before training")
+
+    def can_sample(self, store: ReplayStore, request: BatchRequest) -> bool:
+        if request.sequence_length != 1 or len(store) < request.batch_size:
+            return False
+        if type(store) is InMemoryReplayStore:
+            # Stop once the batch fits. Further demonstrations can only lower
+            # the number of online rows needed by the greedy allocation.
+            with store.sampling_transaction():
+                demos = online = 0
+                for item in store.available_id_range():
+                    if not store.is_n_step_eligible(item, request.n_step):
+                        continue
+                    if store.demo_flags([item])[0]:
+                        demos += 1
+                    else:
+                        online += 1
+                    if demos + online >= request.batch_size and self._fits(
+                        demos, online, request.batch_size
+                    ):
+                        return True
+                return False
+        partition = self._partition(store, _eligible_n_step_ids(store, request))
+        return self._fits(len(partition.demos), len(partition.online), request.batch_size)
+
+    def _fits(self, demos: int, online: int, batch_size: int) -> bool:
+        count = self._demo_count(demos, batch_size)
+        return count >= ceil(self.min_demo_fraction * batch_size) and online >= batch_size - count
 
     def sample(self, store: ReplayStore, request: BatchRequest) -> TrainingBatch:
         if request.sequence_length != 1:
@@ -62,6 +98,11 @@ class DemoMixSampler:
 
     def _choose(self, partition: _DemoPartition, batch_size: int) -> tuple[list[int], int]:
         demo_count = self._demo_count(len(partition.demos), batch_size)
+        minimum = ceil(self.min_demo_fraction * batch_size)
+        if demo_count < minimum:
+            raise RuntimeError(
+                f"Need {minimum} demo transitions for this batch, replay has {len(partition.demos)}"
+            )
         online_count = batch_size - demo_count
         if len(partition.online) < online_count:
             raise RuntimeError(
@@ -90,14 +131,7 @@ class DemoMixSampler:
         ]
 
     def _demo_count(self, available: int, batch_size: int) -> int:
-        minimum = ceil(self.min_demo_fraction * batch_size)
-        maximum = floor(self.max_demo_fraction * batch_size)
-        count = min(maximum, available)
-        if count < minimum:
-            raise RuntimeError(
-                f"Need {minimum} demo transitions for this batch, replay has {available}"
-            )
-        return count
+        return min(floor(self.max_demo_fraction * batch_size), available)
 
     def update_priorities(self, update: PriorityUpdate) -> None:
         del update
@@ -112,21 +146,18 @@ class DemoMixSampler:
 class _DemoMixOptions(TypedDict):
     min_demo_fraction: NotRequired[float]
     max_demo_fraction: NotRequired[float]
-    seed: NotRequired[int]
 
 
 @dataclass(frozen=True, slots=True)
 class _DemoMixConfig:
     min_demo_fraction: float
     max_demo_fraction: float
-    seed: int
 
     @classmethod
     def from_options(cls, options: _DemoMixOptions) -> _DemoMixConfig:
         return cls(
             min_demo_fraction=options.get("min_demo_fraction", 0.0),
             max_demo_fraction=options.get("max_demo_fraction", 1.0),
-            seed=options.get("seed", 0),
         )
 
 

@@ -161,6 +161,10 @@ def _collate_tensor_box(
     if any(tensor.dtype != expected_dtype for tensor in tensors):
         raise ValueError(f"{path} must have dtype {space.dtype}")
     stacked = torch.stack(tuple(tensors))
+    if stacked.dtype == torch.uint8 and np.all(space.low == 0) and np.all(space.high == 255):
+        # Every representable value is finite and in range. Avoid scanning
+        # millions of already-typed camera pixels for each sequence history.
+        return stacked
     if stacked.is_floating_point() and not torch.isfinite(stacked).all():
         raise ValueError(f"{path} contains non-finite values")
     low = torch.as_tensor(space.low, dtype=stacked.dtype, device=stacked.device)

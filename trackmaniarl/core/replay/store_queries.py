@@ -132,7 +132,14 @@ def history_ids(
                 break
             result.append(candidate)
             slot = candidate % store.capacity
-            candidate = int(store._previous_ids[slot])
+            previous = int(store._previous_ids[slot])
+            # Old checkpoints may contain a rejected edge in one direction.
+            if (
+                not store.contains(previous)
+                or int(store._next_ids[previous % store.capacity]) != candidate
+            ):
+                break
+            candidate = previous
         result.reverse()
         return [result[0]] * (sequence_length - len(result)) + result
 
@@ -151,8 +158,9 @@ def next_history_observations(request: _NextHistoryRequest) -> list[Any]:
         history = store.history_ids(final_id, max(1, request.sequence_length - 1))
         if request.sequence_length == 1:
             history = []
-        observations = [store._transition(item).observation for item in history]
-        observations.append(store._transition(final_id).next_observation)
+        assert store._observations is not None
+        observations = [store._observations.read_owned(item % store.capacity) for item in history]
+        observations.append(store.get([final_id])[0].next_observation)
         return observations
 
 
