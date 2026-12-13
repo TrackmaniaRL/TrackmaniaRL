@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.1
 
 - Train a camera policy from recorded laps using a GRU or four stacked
   frames. Use the demonstrations in replay or export the policy to start IQN.
@@ -22,9 +22,10 @@
 - SD-SAC uses mean absolute replay priorities. PPO checks normalizer formats
   before restoring weights. Full distributed checkpoints require both evaluation
   rankings.
-
-## 1.5.0
-
+- Keep protected demonstrations intact when replay wraps. Wait for eligible
+  sequences before updating and keep collecting while the learner needs data.
+- Preserve the reward signal in one-step PPO rollouts. Restoring a prioritized
+  sampler now gives it its own copy of the replay priorities.
 - Isolate replay snapshots from caller mutation and serialize journal updates.
   Check the full n-step horizon of each transition in linked replay windows.
 - Require a supported PyTorch version when loading checkpoints and update the
@@ -32,6 +33,15 @@
 - Limit source snapshots and W&B credential discovery to the intended scope.
 - Verify that release archives match the selected Git commit and reject ambiguous
   archive paths.
+
+### Upgrade notes
+
+- Record camera laps again if you used the development v1 camera format.
+  The v2 recorder keeps measured controls from the decision packet.
+- Drain pending rollouts with the previous actor before upgrading. Startup
+  stops if it finds pending files in the old spool directory.
+- Checkpoint loaders reject unsupported PPO normalizer paths and distributed
+  checkpoints that lack evaluation rankings.
 
 ## 1.4.0
 

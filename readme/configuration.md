@@ -18,7 +18,7 @@ requests an immediate emergency stop, and an unclean shutdown returns an error.
 An existing stop file is rejected before starting child processes; remove it
 before resuming. Check checkpoint completion before relying on it.
 
-A RunSpec YAML file is the public runtime configuration boundary in 1.5.0.
+A RunSpec YAML file is the public runtime configuration boundary in 1.4.1.
 The generated choices are `run.yaml`, `run-sac.yaml`, `run-redq.yaml`,
 `run-tqc.yaml`, `run-sd-sac.yaml`, `run-ppo.yaml` and `run-ppo-vision.yaml`.
 Each is parsed by
