@@ -1,5 +1,5 @@
 [meta]
-name = "TrackmaniaRL Input Copy Monitor"
+name = "TrackmaniaRL Vehicle State Copy Monitor"
 author = "AITrackmania"
 category = "Utilities"
 version = "0.0.5"

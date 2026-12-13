@@ -1,34 +1,25 @@
-> **Historical research record.** This describes the original experiment and its
-> evidence, not the current installed API or a ready-to-run setup. Paths in
-> angle brackets denote private, undistributed inputs or outputs; historical
-> launchers and runtimes may not be available. Do not bypass source, hash or
-> qualification checks. For current usage, see the [native headless guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/main/readme/headless-full-qr.md).
+# TrackmaniaRL Vehicle State Copy Monitor
 
-# TrackmaniaRL Input Copy Monitor
+This monitor compares the car's pose and velocity with the values in the
+player cache immediately before the game copies them. Loading it opens
+`127.0.0.1:19178`. Each plugin load allows one attempt to start a capture.
 
-This is source for an isolated, manually armed diagnostic. It was compiled and
-run in Openplanet1.29.14/git6fd4200f on the pinned client in the r4 diagnostic.
-The bounded run captured195 records, verified original64-byte restoration and
-closed its controller. This does not qualify a simulation clock or input ACK.
-Loading it only opens
-`127.0.0.1:19178`. One explicit arm attempt is allowed per plugin load.
+The callback reads game data without sending controls. Starting a capture
+temporarily replaces seven bytes of game code. The monitor stops at 256
+records, 4,096 calls or five seconds, whichever comes first. The next frame
+removes the hook, so a stalled game can delay cleanup. A change of player or
+playground, loss of focus, a closed connection, an explicit stop or unloading
+the plugin also triggers cleanup. The plugin attempts to restore the code
+before writing files or sending a report.
 
-The callback reads the local player's physical source and destination **before
-the copy writes its destinations**. It sends no controls and writes no game
-data. `Dev::Hook` temporarily replaces seven executable bytes; the arm request
-must acknowledge that operation explicitly. The callback retains at most 256
-records, at most 4,096 total invocations and at most five seconds of records.
-The frame coroutine then unhooks. Disable/destroy, owner/playground change,
-focus loss, socket EOF and explicit stop also attempt unhook. Socket and file
-failures are handled after the independent restoration attempt.
-The time limit stops recording inside the callback and removes the hook on the
-next `Main` turn; it is not an independent operating-system watchdog.
+These notes describe the original Windows experiment. The paths in angle
+brackets refer to private files. For training, see the [native headless guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/main/readme/headless-full-qr.md).
 
 ## Manual protocol
 
 Connect to loopback port 19178 and read the JSON-line `hello`. After the caller
 has acquired the existing comparison controller lease and reset the game,
-send one line:
+send this JSON line.
 
 ```json
 {"protocol":"tmrl.physical-probe/v5","op":"arm","nonce":"0123456789abcdef0123456789abcdef","acknowledge_temporary_code_hook":true}
@@ -39,7 +30,7 @@ An `armed` response is followed by `complete`, containing `output_path`, the
 actual report and `original_64_bytes_restored`. A preflight rejection returns
 `failed`. `status` and `stop` use the same protocol and matching nonce, without
 the acknowledgement field. A subsequent connection can retrieve the saved
-report through `status`. This is a diagnostic interface, not a controller.
+report through `status`.
 
 ## Bounded diagnostic client
 
@@ -64,8 +55,8 @@ Outputs are `physical005.json`, `original-connect.json` and `diagnostic.json`;
 partial original telemetry remains available after interruption. Issued controls,
 API observations, physical source bits and PRE-copy cache bits stay separate.
 
-Only after the foreign controller run has ended and the matching plugin has been
-compiled and explicitly loaded, the prepared invocation is:
+Wait for the other controller to exit. Compile and load the matching plugin
+before running the command below.
 
 ```powershell
 Set-Location <CHECKOUT>
@@ -74,13 +65,10 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
 & <CHECKOUT>/.venv/Scripts/python.exe -m scripts.headless_windows_physical_probe <OUTPUT> --live --game-dir <GAME_DIR> --no-artificial-lag
 ```
 
-These settings select this worktree's source and suppress bytecode writes in the
-read-only interpreter environment. Use a fresh output directory. `--no-artificial-lag`
-uses the separately guarded 004 lease and requires its matching loaded plugin.
-Without that flag the script leaves the existing input profile in place.
-No Windows controller, reset, live socket or code hook was exercised by the
-Linux socket/pure tests. The client and plugin remain unqualified for live use
-until the bounded measurement and restoration proof actually pass.
+Use a fresh output directory. With `--no-artificial-lag`, load
+[Input Lag Control](../InputLagControl/README.md) first. Omit the flag to
+keep the current settings. Before relying on the result, check the report
+from the same run for successful code restoration.
 
 ## Pinned static evidence
 
@@ -181,13 +169,16 @@ The sequential integer reads are not independently proved to form an atomic
 snapshot across threads. Their exact code phase and pointer identity are retained
 so that qualification can assess that limitation explicitly.
 
-## Actual r4 evidence
+## Results from the original r4 run
+
+The original run on Openplanet 1.29.14 (commit `6fd4200f`) captured 195
+records, verified restoration of all 64 bytes and closed the controller.
 
 `<RESEARCH_ROOT>/reports/headless-training-parity-20261021-r4/physical005-live001/`
 contains the actual hook report and separately acquired Connect packets.
 193/195 raw position/velocity records have exact byte matches with a unique
 API race time; two have no retained API match. No missing values were filled.
-PRE-copy destinations were still defaults in all195 calls, so they must not be
+PRE-copy destinations were still defaults in all 195 calls, so they must not be
 called a previous-frame API sample. The content join is not a same-call POST
 read or an independent timing proof. The collector was unloaded and its installed
-source archived after testing; port19178 was confirmed closed.
+source archived after testing; port 19178 was confirmed closed.

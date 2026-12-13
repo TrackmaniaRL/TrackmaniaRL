@@ -29,5 +29,9 @@ port conflict.
 
 `Main.as` handles the stream and session commands. `OnDemandTelemetry.as`
 handles timing requests. Both use the same packet writer in `Telemetry.as`.
-The [input diagnostics](../../benchmarks/headless_diagnostics/openplanet/README.md) are
+The development build closes all three listeners when you disable the plugin.
+If another process owns a port, Connect retries it every two seconds while
+the other ports keep working.
+
+The [vehicle and input diagnostics](../../benchmarks/headless_diagnostics/openplanet/README.md) are
 separate tools for benchmark developers.

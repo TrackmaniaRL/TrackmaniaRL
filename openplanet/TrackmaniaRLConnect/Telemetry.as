@@ -2,9 +2,6 @@
 const uint TELEMETRY_FIELDS = 33;
 const uint TELEMETRY_BYTES = TELEMETRY_FIELDS * 4;
 
-void AppendBool(MemoryBuffer@ buf, bool value) { buf.Write(value ? 1.0f : 0.0f); }
-void AppendFloat(MemoryBuffer@ buf, float value) { buf.Write(value); }
-void AppendInt(MemoryBuffer@ buf, int32 value) { buf.Write(float(value)); }
 void AppendVec3(MemoryBuffer@ buf, vec3 value) {
     buf.Write(value.x); buf.Write(value.y); buf.Write(value.z);
 }
@@ -48,20 +45,34 @@ bool CaptureTelemetry(MemoryBuffer@ buf, Json::Value@ header) {
 
     bool finished = terminal.UISequence_Current == CGamePlaygroundUIConfig::EUISequence::Finish;
     buf.Seek(0, 0);
-    AppendFloat(buf, driving ? float(raceData.dPlayerInfo.NumberOfCheckpointsPassed) : 0.0f);
-    AppendFloat(buf, driving ? float(raceData.dPlayerInfo.CurrentLapNumber) : 0.0f);
-    AppendBool(buf, finished);
-    AppendFloat(buf, raceTime);
-    AppendVec3(buf, api.Position); AppendVec3(buf, api.Velocity);
-    AppendVec3(buf, vis.Dir); AppendVec3(buf, vis.Up);
-    AppendFloat(buf, api.Speed); AppendFloat(buf, api.EngineRpm); AppendInt(buf, api.EngineCurGear);
-    AppendFloat(buf, vis.FLSlipCoef); AppendFloat(buf, vis.FRSlipCoef);
-    AppendFloat(buf, vis.RLSlipCoef); AppendFloat(buf, vis.RRSlipCoef);
-    AppendInt(buf, uint(vis.FLGroundContactMaterial)); AppendInt(buf, uint(vis.FRGroundContactMaterial));
-    AppendInt(buf, uint(vis.RLGroundContactMaterial)); AppendInt(buf, uint(vis.RRGroundContactMaterial));
-    AppendInt(buf, api.WheelsSkiddingCount); AppendInt(buf, api.FlyingDuration);
-    AppendFloat(buf, api.AdherenceCoef);
-    AppendFloat(buf, api.InputSteer); AppendFloat(buf, api.InputGasPedal); AppendBool(buf, api.InputIsBraking);
+    buf.Write(driving ? float(raceData.dPlayerInfo.NumberOfCheckpointsPassed) : 0.0f);
+    buf.Write(driving ? float(raceData.dPlayerInfo.CurrentLapNumber) : 0.0f);
+    buf.Write(finished ? 1.0f : 0.0f);
+    buf.Write(raceTime);
+
+    AppendVec3(buf, api.Position);
+    AppendVec3(buf, api.Velocity);
+    AppendVec3(buf, vis.Dir);
+    AppendVec3(buf, vis.Up);
+    buf.Write(api.Speed);
+    buf.Write(api.EngineRpm);
+    buf.Write(float(api.EngineCurGear));
+
+    buf.Write(vis.FLSlipCoef);
+    buf.Write(vis.FRSlipCoef);
+    buf.Write(vis.RLSlipCoef);
+    buf.Write(vis.RRSlipCoef);
+    buf.Write(float(uint(vis.FLGroundContactMaterial)));
+    buf.Write(float(uint(vis.FRGroundContactMaterial)));
+    buf.Write(float(uint(vis.RLGroundContactMaterial)));
+    buf.Write(float(uint(vis.RRGroundContactMaterial)));
+    buf.Write(float(api.WheelsSkiddingCount));
+    buf.Write(float(api.FlyingDuration));
+    buf.Write(api.AdherenceCoef);
+
+    buf.Write(api.InputSteer);
+    buf.Write(api.InputGasPedal);
+    buf.Write(api.InputIsBraking ? 1.0f : 0.0f);
     buf.Seek(0, 0);
     return buf.GetSize() == TELEMETRY_BYTES;
 }

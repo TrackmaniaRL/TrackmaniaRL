@@ -1,4 +1,4 @@
-# Compare input timing with the Windows game
+# Compare vehicle state and input timing on Windows
 
 For live training, install [TrackmaniaRL Connect](https://openplanet.dev/plugin/sac_getdata)
 through Plugin Manager and select [School Mode](https://openplanet.dev/docs/school-mode).
@@ -11,11 +11,13 @@ untouched.
 | Plugin | Purpose |
 | --- | --- |
 | [Input Lag Control](InputLagControl/README.md) | Temporarily sets artificial input lag to zero and restores the original values. |
-| [Input Copy Monitor](InputCopyMonitor/README.md) | Records when the game copies the local player's physical input. |
-| [Input Consumption Monitor](InputConsumptionMonitor/README.md) | Records when the game reads the copied input. |
+| [Vehicle State Copy Monitor](VehicleStateCopyMonitor/README.md) | Samples position, orientation and velocity just before the game copies them to the player cache. |
+| [Vehicle Input Monitor](VehicleInputMonitor/README.md) | Samples throttle, brake and steering values as the game updates filtered steering. |
 
 The two monitors modify code in a specific game build during a measurement.
-The collector IDs in their reports identify the original measurement protocols.
+Each accepts one measurement attempt per plugin load. Reload the monitor
+before the next run. Report IDs identify the measurement protocol.
+A sample cannot tell you which command from Python the game applied.
 
 ## Reading telemetry
 

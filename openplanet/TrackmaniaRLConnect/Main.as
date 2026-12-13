@@ -1,17 +1,90 @@
-// TrackmaniaRL Connect (Openplanet site ID 421).
-// The streaming and session endpoints run independently of optional diagnostics.
-const uint TELEMETRY_PORT = 9000;
-const uint SESSION_PORT = 9001;
 const string PROTOCOL_VERSION = "2";
 const uint MAX_COMMAND_BYTES = 16 * 1024;
 
-Net::Socket@ g_telemetryServer;
-Net::Socket@ g_sessionServer;
+class LocalEndpoint {
+    uint16 port;
+    Net::Socket@ listener;
+    Net::Socket@ client;
+    uint64 acceptedAt;
+    uint64 retryAt;
+    bool justAccepted;
 
-void OnDestroyed() {
-    StopOnDemand();
-    if (g_telemetryServer !is null) g_telemetryServer.Close();
-    if (g_sessionServer !is null) g_sessionServer.Close();
+    LocalEndpoint(uint16 port) {
+        this.port = port;
+    }
+
+    bool Poll() {
+        justAccepted = false;
+        if (listener is null) {
+            if (Time::Now < retryAt) return false;
+            @listener = Net::Socket();
+            if (!listener.Listen("127.0.0.1", port)) {
+                if (retryAt == 0) print("TrackmaniaRL Connect could not listen on port " + port);
+                Close();
+                retryAt = Time::Now + 2000;
+                return false;
+            }
+            retryAt = 0;
+        }
+        if (client !is null && client.IsHungUp()) Disconnect();
+        if (client is null) {
+            @client = listener.Accept();
+            if (client is null) return false;
+            acceptedAt = Time::Now;
+            justAccepted = true;
+        }
+        return true;
+    }
+
+    void Disconnect() {
+        if (client is null) return;
+        try { client.Close(); } catch { }
+        @client = null;
+    }
+
+    void Close() {
+        Disconnect();
+        retryAt = 0;
+        if (listener is null) return;
+        try { listener.Close(); } catch { }
+        @listener = null;
+    }
+}
+
+LocalEndpoint stream(9000);
+LocalEndpoint session(9001);
+MemoryBuffer@ packet;
+
+void Main() {
+    @packet = MemoryBuffer(0);
+}
+
+void OnDisabled() {
+    stream.Close();
+    session.Close();
+    sampler.Close();
+}
+
+void OnDestroyed() { OnDisabled(); }
+
+void Update(float dt) {
+    try { UpdateSession(); } catch { session.Disconnect(); }
+    try { UpdateStream(); } catch { stream.Disconnect(); }
+    if (EnableOnDemandTelemetry) {
+        try { UpdateSampler(); } catch { sampler.Disconnect(); }
+    }
+}
+
+void UpdateStream() {
+    if (!stream.Poll() || !stream.client.IsReady()) return;
+    if (packet is null) return;
+    try {
+        if (!CaptureTelemetry(packet, null)) return;
+    } catch {
+        // A map reset can invalidate player handles between reads.
+        return;
+    }
+    if (!stream.client.Write(packet, TELEMETRY_BYTES)) stream.Disconnect();
 }
 
 string ActiveMapUid() {
@@ -34,79 +107,56 @@ bool IsReadyToDrive() {
         && VehicleState::ViewingPlayerState() !is null;
 }
 
-string JsonError(const string &in code) {
-    return "{\"status\":\"error\",\"protocol_version\":\"" + PROTOCOL_VERSION
-        + "\",\"error\":\"" + code + "\"}\n";
+string SessionError(const string &in code) {
+    auto response = Json::Object();
+    response["status"] = "error";
+    response["protocol_version"] = PROTOCOL_VERSION;
+    response["error"] = code;
+    return Json::Write(response);
 }
 
-string JsonOk(const string &in uid, bool ready) {
-    return "{\"status\":\"ok\",\"protocol_version\":\"" + PROTOCOL_VERSION
-        + "\",\"map_uid\":\"" + uid + "\",\"ready\":\""
-        + (ready ? "true" : "false") + "\"}\n";
-}
+string SessionReply(const string &in line) {
+    auto request = Json::Parse(line);
+    if (request is null || request.GetType() != Json::Type::Object ||
+        !request.HasKey("protocol_version") || !request.HasKey("command") ||
+        request["protocol_version"].GetType() != Json::Type::String ||
+        request["command"].GetType() != Json::Type::String)
+        return SessionError("invalid_request");
 
-string ReadJsonLine(Net::Socket@ sock, uint timeoutMs = 2000) {
-    string request = "";
-    uint started = Time::Now;
-    while (Time::Now - started < timeoutMs) {
-        if (sock is null || sock.IsHungUp()) return "";
-        if (!sock.IsReady()) { yield(); continue; }
-        if (sock.Available() > int(MAX_COMMAND_BYTES)) return "";
-        if (sock.ReadLine(request)) return request;
-        yield();
-    }
-    return "";
-}
+    string version = string(request["protocol_version"]);
+    string command = string(request["command"]);
+    if (version != PROTOCOL_VERSION) return SessionError("unsupported_protocol");
+    bool checkReady = command == "confirm_ready";
+    if (!checkReady && command != "verify_loaded_map") return SessionError("unknown_command");
 
-void HandleSessionClient(Net::Socket@ sock) {
-    string request = ReadJsonLine(sock);
-    if (request.Length == 0) { sock.WriteRaw(JsonError("invalid_or_too_large_request")); return; }
-    if (request.IndexOf("\"protocol_version\":\"" + PROTOCOL_VERSION + "\"") < 0) {
-        sock.WriteRaw(JsonError("unsupported_protocol")); return;
-    }
     string uid = ActiveMapUid();
-    if (uid.Length == 0) { sock.WriteRaw(JsonError("no_local_map_loaded")); return; }
-    if (request.IndexOf("\"command\":\"verify_loaded_map\"") >= 0) {
-        sock.WriteRaw(JsonOk(uid, false)); return;
-    }
-    if (request.IndexOf("\"command\":\"confirm_ready\"") >= 0) {
-        if (!IsReadyToDrive()) { sock.WriteRaw(JsonError("player_not_ready")); return; }
-        sock.WriteRaw(JsonOk(uid, true)); return;
-    }
-    sock.WriteRaw(JsonError("unknown_command"));
+    if (uid.Length == 0) return SessionError("no_local_map_loaded");
+    if (checkReady && !IsReadyToDrive()) return SessionError("player_not_ready");
+
+    auto response = Json::Object();
+    response["status"] = "ok";
+    response["protocol_version"] = PROTOCOL_VERSION;
+    response["map_uid"] = uid;
+    // Protocol 2 uses strings for every response field.
+    response["ready"] = checkReady ? "true" : "false";
+    return Json::Write(response);
 }
 
-void SessionServer() {
-    while (true) {
-        @g_sessionServer = Net::Socket();
-        if (!g_sessionServer.Listen("127.0.0.1", SESSION_PORT)) { yield(120); continue; }
-        while (true) {
-            yield();
-            Net::Socket@ sock = g_sessionServer.Accept();
-            if (sock is null) continue;
-            HandleSessionClient(sock);
-            sock.Close();
-        }
+void UpdateSession() {
+    if (!session.Poll()) return;
+    string response;
+    if (Time::Now - session.acceptedAt >= 2000) {
+        response = SessionError("request_timeout");
+    } else if (session.client.Available() > int(MAX_COMMAND_BYTES)) {
+        response = SessionError("request_too_large");
+    } else {
+        string line;
+        if (!session.client.IsReady() || !session.client.ReadLine(line)) return;
+        try {
+            response = line.Length > MAX_COMMAND_BYTES
+                ? SessionError("request_too_large") : SessionReply(line);
+        } catch { response = SessionError("invalid_request"); }
     }
-}
-
-void Main() {
-    startnew(SessionServer);
-    while (true) {
-        @g_telemetryServer = Net::Socket();
-        if (!g_telemetryServer.Listen("127.0.0.1", TELEMETRY_PORT)) { yield(120); continue; }
-        Net::Socket@ sock = null;
-        while (sock is null) { yield(); @sock = g_telemetryServer.Accept(); }
-        MemoryBuffer@ buf = MemoryBuffer(0);
-        while (!sock.IsHungUp()) {
-            if (!sock.IsReady()) { yield(); continue; }
-            bool ready = false;
-            try { ready = CaptureTelemetry(buf, null); }
-            catch { ready = false; }
-            if (!ready) { yield(); continue; }
-            if (!sock.Write(buf)) break;
-            yield();
-        }
-        sock.Close(); g_telemetryServer.Close();
-    }
+    session.client.WriteRaw(response + "\n");
+    session.Disconnect();
 }

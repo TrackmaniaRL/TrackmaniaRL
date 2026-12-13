@@ -1,17 +1,14 @@
-> **Historical research record.** This describes the original experiment and its
-> evidence, not the current installed API or a ready-to-run setup. Paths in
-> angle brackets denote private, undistributed inputs or outputs; historical
-> launchers and runtimes may not be available. Do not bypass source, hash or
-> qualification checks. For current usage, see the [native headless guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/main/readme/headless-full-qr.md).
+# TrackmaniaRL Vehicle Input Monitor
 
-# TrackmaniaRL Input Consumption Monitor
+This monitor samples throttle, brake and steering values when the game writes
+the filtered steering value. Loading it opens `127.0.0.1:19180`. Starting a
+capture requires explicit acknowledgement that the monitor will temporarily
+modify game code. The monitor leaves controls, cached values, focus and
+settings untouched. Check the report for the exact build and restoration
+result before using a capture.
 
-This is an independently armed diagnostic source. Compilation, loading and a
-successful live measurement must be established by a separate runtime receipt.
-The source and Linux socket tests alone do not qualify its live operation.
-The plugin listens on `127.0.0.1:19180` and installs no hook until an explicit
-nonce-bound arm request acknowledges the temporary executable-code replacement.
-It changes no game data, input state, cache, focus or settings.
+These notes describe the original Windows experiment. The paths in angle
+brackets refer to private files. For training, see the [native headless guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/main/readme/headless-full-qr.md).
 
 ## What this probe measures
 
@@ -43,7 +40,7 @@ was consumed. No issued-command nonce is present in this game function.
 Sequential safe reads are not independently proved cross-thread atomic. This
 probe does not write floating-point controls or independently measure their
 preservation. The pinned Openplanet SSE save/restore bridge and ABI limits are
-documented in the sibling 005 README and retained disassembly below.
+documented in the [Vehicle State Copy Monitor guide](../VehicleStateCopyMonitor/README.md) and retained disassembly below.
 
 ## Static source proof
 
@@ -56,9 +53,7 @@ The caller checks both actual files. The plugin checks game version
 bounds, the 64-byte prefix digest and whether the first `FindPattern` match is
 the expected address. This does not establish uniqueness in live process memory.
 
-The complete 64-byte prefix is qualified by a digest:
-
-The SHA-256 of its lowercase hexadecimal representation is `0ec9a2f965180db96daeccb7fb22119d02c517fd73fbd3f20b939068adb81357`.
+The SHA-256 of the 64-byte prefix in lowercase hexadecimal is `0ec9a2f965180db96daeccb7fb22119d02c517fd73fbd3f20b939068adb81357`.
 
 Function `0x841500` saves original RDX into RBX at `0x841521`, and original
 R8D into R13D at `0x841511`. It consumes gas/brake at `0x84169e/0x8416a8`
@@ -107,34 +102,31 @@ checks the actual eight trampoline bytes and the E9-plus-three-NOP replacement.
 
 ## Protocol, cleanup and runner
 
-The separate wire is `tmrl.input-consumer-probe/v7`, incompatible with 005.
-Read JSON-line `hello`, then send `arm` with a fresh 32-character nonce and
-`acknowledge_temporary_code_hook=true`. Matching `stop` and `status` omit the
-acknowledgement field. One arm attempt is allowed per plugin load. The reply
-contains actual bounded capture evidence; 007 does not synthesize records.
+Use `tmrl.input-consumer-probe/v7`. After the JSON-line `hello`, send `arm`
+with a fresh 32-character nonce and `acknowledge_temporary_code_hook=true`.
+For `stop` and `status`, keep the nonce and omit the acknowledgement field.
+Reload the plugin for another attempt.
 
-The five-second limit stops recording in the callback and unhooks when `Main`
-next resumes. This is not an OS watchdog. EOF, owner/playground/focus change,
-disable/destroy and explicit stop also attempt restoration. Unhook, report
-persistence and socket closing are independent guarded phases. Every hook
-attempt retains the subsequently observed 64-byte prefix, even after an arm
-failure. Success requires an absent hook handle, no unhook error and exact
-original bytes before/after. Missing proof fails the Python client.
+The callback stops recording after five seconds. The hook stays installed
+until `Main` resumes. A change of player or playground, loss of focus, a
+closed connection, disabling or unloading the plugin and an explicit stop
+also trigger cleanup. The plugin attempts to remove the hook before saving
+the report or closing the socket. The client requires a cleared hook handle,
+no removal error and a byte-for-byte match of the 64 bytes before and after
+the attempt. A failed attempt still records the observed prefix.
 
-`scripts/input_consumer_probe.py` exposes `InputConsumerProbeClient`,
-`verify_restoration` and `verify_capture`. It reuses the bounded 005 lifetime
-and EOF/status recovery, overriding all wire/restoration methods for 007.
-`scripts/input_consumer_live.py` supplies an explicit `ProbeRunContract` to
-the existing guarded runner. Its default 005 contract remains unchanged.
-The 007 driver requests neutral500ms, gas750ms, mildleft750ms using observed
-Connect race deltas, preserving any actual overshoot. Inputs, control issue
-times and literal observations remain separate. Controls are released and the
-environment is closed on failure. Optional on-demand samples are retained at phase
-boundaries with exact payload hex and producer/host metadata; their additional
-request scheduling is part of the diagnostic, not an atomic cross-probe join.
+`scripts/input_consumer_probe.py` provides `InputConsumerProbeClient`,
+`verify_restoration` and `verify_capture`. It shares the connection timeout and
+status recovery logic with Vehicle State Copy Monitor. Each monitor checks
+its own protocol and restoration evidence.
 
-Only the root operator starts the prepared command after compiling/loading the
-matching plugins and acquiring the controller window:
+`scripts/input_consumer_live.py` selects this monitor with `ProbeRunContract`.
+It releases controls and closes the environment on failure. Optional
+on-demand samples at the phase boundaries include payload hex and timestamps.
+The requests affect timing and run separately from the monitor callback.
+
+After loading the matching plugins and acquiring the controller window, the
+operator runs the following command.
 
 ```powershell
 Set-Location <CHECKOUT>
@@ -148,13 +140,17 @@ For on-demand telemetry, enable the setting in the development build of Connect.
 `original-connect.json` (including separate `fresh006`) and `diagnostic.json`.
 Linux tests exercise mock sockets and pure validators, not a game or code hook.
 
-The optional `--phase-profile long-mild-left` uses nominal phase goals
-150/150/2000ms (2300ms total). The default500/750/750ms remains unchanged.
-Both preserve observed duration overshoot and the same256-record/5-second
-collector cap; neither guarantees that every issued phase is captured.
-Actual runs `input-consumer007-live002` and `live003` captured199 and228
-records respectively and restored the original64 bytes, input profile and
-controller. The first attempt `live001` refused competing test Python processes
-before touching the game. Installed source folders were then archived and all
-own probe ports stopped listening. These are observed diagnostics, not a
-production issued-command acknowledgement protocol.
+The default phases are 500 ms neutral, 750 ms throttle and 750 ms mild left.
+`--phase-profile long-mild-left` changes them to 150, 150 and 2,000 ms. The
+runner uses the observed Connect race time and records any overshoot. Both
+profiles share the 256-record and five-second limits, so the monitor can
+stop before the last phase.
+
+## Results from the original runs
+
+`input-consumer007-live002` and `live003` captured 199 and 228 records.
+Both runs restored the 64 original bytes, input settings and controller.
+`live001` stopped before touching the game because competing Python tests
+were running. The operator then archived the installed sources and confirmed
+that all probe ports had closed. These observations cannot confirm which
+issued command the game applied.
