@@ -263,11 +263,22 @@ def test_ppo_rejects_off_policy_sampler_and_insufficient_capacity(tmp_path: Path
         run.logger.close()
 
 
+@pytest.mark.parametrize("issued_history", [False, True])
+@pytest.mark.parametrize("capture_mode", ["fixed", "window"])
 def test_camera_config_preserves_reward_discount_validation_and_track_checks(
     tmp_path: Path,
+    *,
+    issued_history: bool,
+    capture_mode: str,
 ) -> None:
     config = yaml.safe_load(_trackmania_ppo_config(vision=True))
     config["artifacts_dir"] = str(tmp_path / "artifacts")
+    config["components"]["environment"]["kwargs"].update(
+        include_telemetry=issued_history, include_command_history=issued_history
+    )
+    if capture_mode == "window":
+        config["components"]["environment"]["kwargs"].pop("capture", None)
+        config["components"]["environment"]["kwargs"]["window_capture"] = {}
     config["components"]["environment"]["kwargs"]["config"]["reward_gamma"] = 0.5
     with pytest.raises(ValueError, match="reward_gamma"):
         resolve_run(RunSpec.model_validate(config), base_dir=tmp_path)

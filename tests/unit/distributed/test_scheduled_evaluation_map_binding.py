@@ -11,6 +11,7 @@ from trackmaniarl.distributed.actor import ActorRuntime
 from trackmaniarl.distributed.coordinator import Coordinator
 from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
 from trackmaniarl.distributed.evaluation_contract import validate_scheduled_evaluation
+from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironmentFactory
 from trackmaniarl.trackmania.features import LidarFeaturePipeline, TelemetryFeaturePipeline
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
@@ -206,6 +207,7 @@ def test_vision_factory_checks_map_and_lidar_branch_without_opening_capture(tmp_
     pipeline = LidarVisionFeaturePipeline({"geometry_path": geometry})
     validate_scheduled_evaluation(_spec((item,)), factory, pipeline, tmp_path)
     validate_scheduled_evaluation(_spec((item,)), factory, VisionFeaturePipeline(), tmp_path)
+    validate_scheduled_evaluation(_spec((item,)), factory, DrivingVisionFeaturePipeline(), tmp_path)
     wrong_dir = tmp_path / "wrong"
     wrong_dir.mkdir()
     wrong_geometry = _asset(wrong_dir, lookahead_points=3)

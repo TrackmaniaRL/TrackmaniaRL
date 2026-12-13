@@ -193,6 +193,35 @@ def test_run_fingerprint_covers_first_party_source_digest(
     assert run_fingerprint(spec, tmp_path) != baseline
 
 
+def test_reward_points_contents_are_part_of_run_identity(tmp_path: Path) -> None:
+    reward_points = tmp_path / "reward.npz"
+    reward_points.write_bytes(b"reward-route-v1")
+    config = {
+        "api_version": "2.0",
+        "run_id": "reward-identity",
+        "components": _fingerprint_components("trackmaniarl.core.builtins:SmokeLearner"),
+        "evaluation": {
+            "name": "map",
+            "version": "1",
+            "maps": [
+                {
+                    "id": "map",
+                    "map_path": None,
+                    "reward_points_path": reward_points.name,
+                    "expected_map_uid": "uid",
+                }
+            ],
+        },
+    }
+    spec = RunSpec.model_validate(config)
+    before = run_fingerprint(spec, tmp_path)
+    reward_points.write_bytes(b"reward-route-v2")
+    assert run_fingerprint(spec, tmp_path) != before
+    reward_points.unlink()
+    with pytest.raises(FileNotFoundError):
+        run_fingerprint(spec, tmp_path)
+
+
 def _geometry_config(geometry_name: str, pace_name: str) -> dict[str, Any]:
     components = _fingerprint_components("trackmaniarl.core.builtins:SmokeLearner")
     components["feature_pipeline"] = _lidar_config(geometry_name, pace_name)

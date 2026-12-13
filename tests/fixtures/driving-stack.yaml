@@ -1,0 +1,197 @@
+# Offline test fixture. Tests supply synthetic observations and assets.
+api_version: '2.0'
+run_id: synthetic-driving-stack-iqn
+seed: 0
+artifacts_dir: artifacts
+components:
+  learner:
+    class_path: trackmaniarl.algorithms.value_based:DiscreteValueLearner
+    kwargs:
+      learning_rate: 3.0e-05
+      gradient_clip_norm: 10.0
+      target_update_interval: 1
+      target_tau: 0.005
+      burn_in: 3
+      exploration_epsilon: 0.02
+      action_selector:
+        class_path: trackmaniarl.trackmania.actions:TrackmaniaActionSelector
+      execution:
+        device: auto
+        precision: float32
+      policy_action_ids:
+      - 0
+      - 1
+      - 3
+      - 4
+      - 6
+      - 7
+      - 9
+      - 10
+      - 12
+      - 13
+      - 15
+      - 16
+      - 18
+      - 19
+      - 21
+      - 22
+      - 24
+      - 25
+      - 27
+      - 28
+      - 30
+      - 31
+      - 33
+      - 34
+      - 36
+      - 37
+      - 39
+      - 40
+      - 42
+      - 43
+      - 45
+      - 46
+      - 48
+      - 49
+      - 51
+      - 52
+      - 54
+      - 55
+      - 57
+      - 58
+      - 60
+      - 61
+      - 63
+      - 64
+      - 66
+      - 67
+      - 69
+      - 70
+      - 72
+      - 73
+      - 75
+      - 76
+      objectives:
+      - class_path: trackmaniarl.algorithms.value_based.objectives:DemonstrationMarginObjective
+        kwargs:
+          margin: 0.1
+          weight: 1.0
+      diagnostics_interval_updates: 25
+  environment:
+    class_path: trackmaniarl.trackmania.vision_environment:VisionEnvironmentFactory
+    kwargs:
+      include_telemetry: true
+      capture:
+        left: 41
+        top: 82
+        width: 1536
+        height: 844
+      config:
+        reward_points_path: synthetic.reward.npz
+        expected_map_uid: synthetic
+        control_backend: gamepad
+        confirm_finish_before_reset: false
+        action_repeat_frames: 1
+        decision_interval_ms: 50.0
+        crash_distance: 35.0
+        nearest_forward_points: 30
+        nearest_backward_points: 5
+        minimum_finish_steps: 20
+        no_progress_steps: 300
+        slow_progress_window_steps: 160
+        minimum_progress_per_window_m: 1.0
+        maximum_race_time_s: 60.0
+        collision_penalty: 0.0
+        time_penalty_per_second: 0.1
+        progress_reward_full_lap: 10.0
+        finish_reward: 30.0
+        reward_gamma: 0.997
+        velocity_to_mps_scale: 1.0
+        max_projected_speed_mps: 200.0
+  feature_pipeline:
+    class_path: trackmaniarl.trackmania.driving_vision:DrivingVisionFeaturePipeline
+    kwargs:
+      config:
+        width: 160
+        height: 90
+        grayscale: false
+        velocity_to_mps_scale: 1.0
+  model_factory:
+    class_path: trackmaniarl.models.driving_stack:DrivingStackValueModelFactory
+    kwargs:
+      encoder:
+        class_path: trackmaniarl.models.encoders.driving_stack:DrivingStackEncoder
+        kwargs:
+          channels: 3
+          frame_stack: 4
+          shift_padding: 4
+      temporal:
+        class_path: trackmaniarl.models.temporal:IdentityTemporalCore
+        kwargs:
+          input_dim: 256
+      head:
+        class_path: trackmaniarl.models.heads:ImplicitQuantileHead
+        kwargs:
+          config:
+            feature_dim: 256
+            action_count: 78
+            cosine_count: 64
+            dueling: true
+      strategy:
+        class_path: trackmaniarl.models.strategies:RandomQuantileStrategy
+        kwargs:
+          train_quantile_count: 32
+          target_quantile_count: 32
+          evaluation_quantile_count: 16
+  replay_store:
+    class_path: trackmaniarl.core.replay:InMemoryReplayStore
+    kwargs:
+      capacity: 50000
+  sampler:
+    class_path: trackmaniarl.core.replay:PrioritizedSampler
+    kwargs:
+      expert_demo_time_s: 30.0
+      expert_fraction: 0.25
+      expert_fraction_final: 0.1
+      expert_fraction_anneal_transitions: 200000
+      uniform_mix: 0.1
+  evaluator:
+    class_path: trackmaniarl.trackmania.evaluation:TrackmaniaEvaluator
+evaluation:
+  name: campaign1
+  version: '1'
+  maps:
+  - id: campaign1
+    map_path: null
+    reward_points_path: synthetic.reward.npz
+    expected_map_uid: synthetic
+  trials_per_map: 10
+  min_finish_rate: 0.9
+distributed:
+  epsilon_profiles:
+  - 1.0
+  epsilon_start: 0.02
+  epsilon_final: 0.01
+  epsilon_decay_transitions: 100000
+  rollout_chunk_transitions: 64
+  rollout_flush_s: 1.0
+  policy_refresh_s: 5.0
+  actor_execution:
+    device: cpu
+    precision: float32
+    torch_threads: 2
+training:
+  total_transitions: 200000
+  max_episode_steps: 3600
+  batch_size: 32
+  sequence_length: 8
+  n_step: 3
+  gamma: 0.997
+  beta: 0.4
+  per_beta_final: 1.0
+  per_beta_anneal_transitions: 2000000
+  warmup_transitions: 1000
+  updates_per_transition: 0.25
+  checkpoint_interval_updates: 1000
+  checkpoint_keep_last: 3
+  metrics_interval_updates: 50

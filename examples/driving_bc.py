@@ -1,0 +1,61 @@
+"""Prepare, record, train or export a camera behavior cloning experiment."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import torch
+import yaml
+
+from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.trackmania.driving_bc import bc_configuration
+from trackmaniarl.trackmania.driving_bc_export import export_driving_bc
+from trackmaniarl.trackmania.driving_bc_training import train_driving_bc
+from trackmaniarl.trackmania.driving_recording import record_driving_demos, recording_contract
+
+
+def prepare(config: Path) -> Path:
+    """Keep the original RL file and its relative paths intact."""
+    recording_contract(config)
+    settings = bc_configuration(yaml.safe_load(config.read_text(encoding="utf-8")))
+    content = RunSpec.model_validate(settings).to_yaml()
+    destination = config.with_stem(config.stem + "-bc")
+    with destination.open("x", encoding="utf-8") as stream:
+        stream.write(content)
+    return destination
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    setup = commands.add_parser("prepare", help="derive a BC file beside the IQN config")
+    setup.add_argument("config", type=Path)
+    record = commands.add_parser("record", help="record human demonstrations in the running game")
+    record.add_argument("config", type=Path)
+    record.add_argument("directory", type=Path)
+    record.add_argument("--count", type=int, default=15)
+    train = commands.add_parser("train", help="train the BC config on recorded laps")
+    train.add_argument("config", type=Path)
+    train.add_argument("directory", type=Path)
+    train.add_argument("--steps", type=int)
+    export = commands.add_parser("export", help="initialize the IQN config from a BC policy")
+    export.add_argument("config", type=Path)
+    export.add_argument("checkpoint", type=Path)
+    export.add_argument("--preserve-exploration", action="store_true")
+    args = parser.parse_args()
+    torch.set_num_threads(2)
+    if args.command == "prepare":
+        print(prepare(args.config))
+    elif args.command == "record":
+        record_driving_demos(args.config, args.directory, args.count)
+    elif args.command == "train":
+        train_driving_bc(args.config, args.directory, steps=args.steps)
+    else:
+        export_driving_bc(
+            args.config, args.checkpoint, preserve_exploration=args.preserve_exploration
+        )
+
+
+if __name__ == "__main__":
+    main()
