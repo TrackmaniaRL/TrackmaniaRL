@@ -47,9 +47,9 @@ def render_gallery(root: Path) -> str:
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f"<title>TrackmaniaRL visual guide</title><style>{STYLE}</style></head><body><main>"
         '<div class="brand">TRACKMANIARL / VISUAL GUIDE</div>'
-        "<h1>The system, explained.</h1>"
-        '<p class="intro">Nine diagrams covering training, demonstrations, value learning '
-        "and game integration. Start with the runtime, then explore the part you need.</p>"
+        "<h1>TrackmaniaRL visual guide</h1>"
+        '<p class="intro">Follow a training run from the first observation to a checkpoint. '
+        "Each diagram opens at full size.</p>"
         f'<div class="grid">{"".join(cards)}</div>'
         "<footer>Open any diagram to read it at documentation size or download its editable "
         "Excalidraw source. All previews work locally.</footer></main></body></html>\n"

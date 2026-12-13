@@ -1,4 +1,4 @@
-"""Causal command inputs and episode padding retain their stated semantics."""
+"""Check which controls and frames the policy can see at each step."""
 
 from __future__ import annotations
 

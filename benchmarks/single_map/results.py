@@ -103,7 +103,7 @@ def _summarize(
 
 
 def _seed_groups(rows: list[dict[str, Any]], *, confirmatory: bool) -> list[dict[str, Any]]:
-    """Keep maps and splits separate; bootstrap independent training seeds, never trials."""
+    """Estimate uncertainty across training seeds within each map and split."""
     import numpy as np
 
     groups = defaultdict(list)
@@ -162,7 +162,7 @@ def _check_map_identities(runs: list[RegisteredRun]) -> None:
 
 
 def aggregate_registry(path: Path) -> dict[str, Any]:
-    """Read only registered, hash-verified artifacts; fail instead of dropping missing runs."""
+    """Check every registered artifact and raise an error if a run is missing."""
     registry = ResultRegistry.model_validate_json(path.read_text("utf-8"))
     _check_map_identities(registry.runs)
     rows: list[dict[str, Any]] = []

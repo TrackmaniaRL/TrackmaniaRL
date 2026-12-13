@@ -1,4 +1,4 @@
-"""Run a game-free on/off reference-support ablation with complete decision logs."""
+"""Compare one decision with the nearest-neighbor filter off and on."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Behavioral contracts of the optional, map-independent reference action filter."""
+"""Check how nearby examples and policy masks affect action selection."""
 
 from __future__ import annotations
 

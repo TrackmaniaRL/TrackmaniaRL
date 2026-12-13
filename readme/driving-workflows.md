@@ -1,50 +1,62 @@
 # Camera policies and policy evaluation
 
-These experimental components are opt-in. The tests use synthetic observations
-and local files. They establish no lap-time or live capture performance.
+Use recorded laps to train a camera policy, then export its weights to start
+a new IQN run. The examples below use synthetic data for testing. We haven't
+measured lap times or capture performance in the game.
 
 ## Compare a policy with and without a nearest-neighbor filter
 
-Run `python -m examples.nearest_neighbor_filter` in a checkout with the package
-installed. Both decisions use the same features and Q values. The first retains
-the proposed action. The second selects the best finite action supported by the
-nearest references. Both records include the proposal, selection, Q gap and
-reason.
+From the repository root, run `python -m examples.nearest_neighbor_filter`.
+The example scores the same three actions twice. Without the filter the policy
+chooses action 2. Its two nearest references contain only actions 0 and 1, so
+the filter picks action 1. The log shows both choices, the difference in Q
+values and the reason for the decision.
 
-`trackmaniarl.policies.NearestNeighborActionFilter` copies the feature and action
-tensors at construction. Set `neighbors` and `max_squared_distance` explicitly
-for your feature scaling. The distance threshold applies to the closest neighbor.
-If it passes, all k nearest neighbors vote. A distant query or an empty
-intersection with the policy mask keeps the original scores. The filter rejects
-training mode. Freeze the bank, scaling, map identity and activation rule before
-evaluation. The [Sub-37 benchmark](../benchmarks/sub37/neighbors.py) selects data
-from complete online laps for one map.
+`trackmaniarl.policies.NearestNeighborActionFilter` copies the reference
+features and actions when you create it. Set `neighbors` and
+`max_squared_distance` for the scale of your features. Only the closest
+neighbor has to pass the distance check. If it does, all k neighbors vote.
+The filter leaves scores unchanged if the closest neighbor is too far away
+or the policy mask rules out every action the neighbors support.
+
+Use the filter only during evaluation. It rejects training requests. Before
+you start, fix the reference data, feature scales, map and rules for when the
+filter applies. The [Sub-37 benchmark](../benchmarks/sub37/neighbors.py) uses
+complete laps from one map.
 
 ## Train a camera policy from recorded laps
 
-Use the [vision setup](vision.md) for a visible game window and install the
-`vision` extra for capture. Copy the [GRU](../examples/camera-gru-iqn.yaml)
-or [four-frame](../examples/camera-stack-iqn.yaml) example configuration to
-`run.yaml` in your project. Replace the synthetic UID and reward path in **both**
-the environment and the single evaluation map. Supply the map file when the
-reward points are bound to its checksum. Choose your own run ID, memory budget
-and fixed capture rectangle. The recorder saves that rectangle, so keep private
-content out of it.
+Install the `vision` extra and follow the [vision setup](vision.md) to make
+the game window visible. Copy one of the example configurations to `run.yaml`.
+Both models pair a 160 × 90 image with 23 vehicle features and reconstruct
+history when sampling.
 
-The driving pipeline combines one 160 × 90 image with 23 vehicle features.
-It reconstructs history during sampling. The GRU skips padded frames and the
-stack repeats the first frame until four observations are available. For v1
-human demonstrations use measured control history, telemetry, the full
-78-action table and a fixed crop. Issued command history is available for RL
-when both `include_command_history` and `include_telemetry` are true and the
-pipeline uses `control_history: issued`.
+- The [GRU](../examples/camera-gru-iqn.yaml) processes frames in order and
+  skips padding at the start of a lap.
+- The [four-frame model](../examples/camera-stack-iqn.yaml) repeats the first
+  frame until it has four observations.
 
-The [camera behavior cloning example](../examples/camera_behavior_cloning.py)
-uses the recording, training and export functions in
-`trackmaniarl.trackmania.imitation_learning.camera`. Run each step from the
-repository root. Only `record` needs the running
-game. Drive at least two distinct complete laps so validation can hold out
-whole episodes. Choose the validation checkpoint printed by `train`.
+<p align="center">
+  <img src="../docs/diagrams/camera-policy-preview.svg" alt="How the GRU and four-frame camera models learn from laps and initialize IQN" width="900">
+</p>
+
+[Editable diagram](../docs/diagrams/camera-policy.excalidraw) ·
+[local preview](../docs/diagrams/camera-policy-preview.html)
+
+Replace the synthetic map UID and reward path in both the environment and the
+evaluation map. If the reward points specify a map checksum, also supply the
+map file. Set a run ID and memory budget. Check the capture rectangle before
+recording. The recorder saves everything inside it.
+
+For v1 human demonstrations, use a fixed crop, telemetry, measured controls
+and the full set of 78 actions. During RL you can use the commands the agent
+issued by setting `control_history: issued` and enabling both
+`include_command_history` and `include_telemetry`.
+
+Run the [camera example](../examples/camera_behavior_cloning.py) from the
+repository root. Only `record` needs the game. Drive at least two distinct
+complete laps so that training and validation use separate laps. For
+`export`, use the checkpoint path that `train` prints.
 
 ```bash
 python -m examples.camera_behavior_cloning prepare run.yaml
@@ -53,13 +65,18 @@ python -m examples.camera_behavior_cloning train run-bc.yaml demos
 python -m examples.camera_behavior_cloning export run.yaml path/to/bc-best-validation.pt
 ```
 
-The export writes `run-warm.yaml` and an IQN initialization checkpoint.
-It initializes action preferences and starts a new training run. It sets
-warmup to 1,000 transitions and adjusts exploration unless you pass
-`--preserve-exploration`. Review the generated file before training. When v1
-demonstrations are loaded into replay, the last measured pair is truncated
-because the archive has no finish image.
+The example uses `trackmaniarl.trackmania.imitation_learning.camera`.
+The exporter writes `iqn-bc-initialized.pt` beside the selected checkpoint
+and `run-warm.yaml` beside your configuration. It copies the encoder and
+any recurrent weights. To preserve the preferred action, it initializes the
+IQN advantage head with 10% of the classifier weights and biases. The value
+head starts at zero.
 
+Review `run-warm.yaml` before starting the new run. The warmup lasts 1,000
+transitions. Pass `--preserve-exploration` to keep your exploration settings.
+
+If you also load v1 demonstrations into replay, the last measured transition
+is truncated because the recording has no image of the finish.
 
 ## Evaluate your own policy
 
@@ -68,12 +85,12 @@ For custom evaluators, import `EvaluationResult` and `aggregate_results` from
 `trackmaniarl.evaluation`. The previous `trackmaniarl.experiments.evaluation`
 import remains supported.
 
-To check one saved single-map benchmark, describe the expected run with
-[`BenchmarkRun`](../trackmaniarl/evaluation/artifacts.py). Record the map ID
-and UID, timeout, seed, trial budget, run ID and the path and SHA-256 digest
-of each artifact. Keep these expectations separate from the files under review.
-The [integration test](../tests/integration/trackmania/test_benchmark_artifacts.py)
-builds a complete example.
+To check a saved benchmark for one map, create `run.json` with the fields in
+[`BenchmarkRun`](../trackmaniarl/evaluation/artifacts.py). Record the expected
+run ID, map ID and UID, seed, timeout and trial count. For each file, supply
+its path and the SHA-256 digest you recorded when you collected it. The
+[integration test](../tests/integration/trackmania/test_benchmark_artifacts.py)
+shows how to build this record.
 
 ```python
 from pathlib import Path
@@ -88,10 +105,11 @@ if gaps:
 print(sum(trial.finished for trial in trials), "finishes out of", len(trials))
 ```
 
-The loader rejects inconsistent hashes, mixed maps, incomplete evaluations
-and missing trials. It reports gaps when older artifacts lack provenance.
-`run.json` is your own description of the expected run. The evaluator writes
-`evaluation.json` and the run manifest separately.
+The evaluator writes `evaluation.json` and a run manifest. The loader compares
+the saved files with your `run.json` and rejects mismatched hashes, mixed maps
+and incomplete evaluations, including missing trials. If older files lack
+information about their origin, the loader lists the missing fields in
+`gaps`. The example above stops if any are missing.
 
 For planning multiple runs and exporting tables, see the
 [repository benchmarks](../benchmarks/README.md).

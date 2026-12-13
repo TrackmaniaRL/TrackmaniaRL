@@ -1,4 +1,4 @@
-"""Bounded scenario plans and materialized per-map configurations."""
+"""Build a training configuration for each map, policy variant and seed."""
 
 from __future__ import annotations
 

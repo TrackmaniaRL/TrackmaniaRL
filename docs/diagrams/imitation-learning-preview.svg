@@ -4,13 +4,13 @@
 <text x="40" y="37" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#087d74"><tspan x="40" dy="0">TRACKMANIARL / SYSTEM GUIDE / 03</tspan></text>
 <path d="M40,52 H960" stroke="#dce3ea" stroke-width="1"/>
 <text font-weight="600" x="40" y="91" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="34" fill="#152b43"><tspan x="40" dy="0">From demonstrations to a driving policy</tspan></text>
-<text x="40" y="131" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="40" dy="0">Prepare trustworthy data, fit offline, then require closed-loop evidence before an RL warm-start.</tspan></text>
+<text x="40" y="131" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="40" dy="0">Test the standard BC policy in the game before transferring weights to an RL model.</tspan></text>
 <rect x="40" y="184" width="296" height="446" rx="10" fill="#f3f5f7" stroke="none"/>
 <text font-weight="600" x="64" y="222" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="64" dy="0">01 Prepare data</tspan></text>
 <rect x="352" y="184" width="296" height="446" rx="10" fill="#f3f5f7" stroke="none"/>
 <text font-weight="600" x="376" y="222" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="376" dy="0">02 Fit offline</tspan></text>
 <rect x="664" y="184" width="296" height="446" rx="10" fill="#f3f5f7" stroke="none"/>
-<text font-weight="600" x="688" y="222" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="688" dy="0">03 Prove in game</tspan></text>
+<text font-weight="600" x="688" y="222" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="688" dy="0">03 Test in game</tspan></text>
 <g data-edge="e-dataset-split">
 <polyline points="188.0,398 188.0,454" fill="none" stroke="#536579" stroke-width="1.75" marker-end="url(#arrow)"/>
 </g>
@@ -41,7 +41,7 @@
 <rect x="64" y="454" width="248" height="144" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
 <path d="M84,455 h32" stroke="#285cc4" stroke-width="3"/>
 <text font-weight="600" x="84.0" y="507.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="20" fill="#152b43"><tspan x="84.0" dy="0">Split by lap</tspan></text>
-<text x="84.0" y="538.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="84.0" dy="0">Train / validation</tspan><tspan x="84.0" dy="22.5">Then augment training</tspan></text>
+<text x="84.0" y="538.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="84.0" dy="0">Augment training laps</tspan><tspan x="84.0" dy="22.5">only.</tspan></text>
 </g>
 <g data-node="model">
 <rect x="376" y="254" width="248" height="144" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
@@ -53,7 +53,7 @@
 <rect x="376" y="454" width="248" height="144" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
 <path d="M396,455 h32" stroke="#087d74" stroke-width="3"/>
 <text font-weight="600" x="396.0" y="507.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="20" fill="#152b43"><tspan x="396.0" dy="0">BC checkpoint</tspan></text>
-<text x="396.0" y="538.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="396.0" dy="0">Held-out selection</tspan><tspan x="396.0" dy="22.5">Full trainer state</tspan></text>
+<text x="396.0" y="538.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="396.0" dy="0">Select the model on</tspan><tspan x="396.0" dy="22.5">held-out laps.</tspan></text>
 </g>
 <g data-node="benchmark">
 <rect x="688" y="254" width="248" height="144" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
@@ -64,7 +64,7 @@
 <g data-node="promote">
 <polygon points="812.0,474 936,526.0 812.0,578 688,526.0" fill="#fbf5e9" stroke="#9b681f" stroke-width="1.5"/>
 
-<text font-weight="600" x="812.0" y="533.5" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="20" fill="#152b43"><tspan x="812.0" dy="0">Promotion gate</tspan></text>
+<text font-weight="600" x="812.0" y="533.5" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="20" fill="#152b43"><tspan x="812.0" dy="0">Meets targets?</tspan></text>
 </g>
 <g data-node="warmstart">
 <rect x="688" y="710" width="248" height="152" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
@@ -74,14 +74,14 @@
 </g>
 <g data-note="recovery">
 <rect x="40" y="710" width="584" height="152" rx="8" fill="#fbf5e9" stroke="none" stroke-width="1.5"/>
-<text x="60" y="744" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#1f2937"><tspan font-weight="600" x="60" dy="0">IF THE POLICY FAILS</tspan><tspan x="60" dy="22.5">Collect DAgger recovery labels at student states, then repeat</tspan><tspan x="60" dy="22.5">preparation and offline training. Promotion criteria must be</tspan><tspan x="60" dy="22.5">explicit.</tspan></text>
+<text x="60" y="744" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#1f2937"><tspan font-weight="600" x="60" dy="0">IF THE POLICY FAILS</tspan><tspan x="60" dy="22.5">Ask the expert to label states the student reached. Add those</tspan><tspan x="60" dy="22.5">DAgger examples, train again and retest against the same</tspan><tspan x="60" dy="22.5">targets.</tspan></text>
 </g>
 <g data-note="resume">
 <rect x="40" y="910" width="448" height="122" rx="8" fill="#f3f5f7" stroke="none" stroke-width="1.5"/>
-<text x="60" y="944" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#1f2937"><tspan font-weight="600" x="60" dy="0">EXACT BC RESUME</tspan><tspan x="60" dy="22.5">Restore trainer state, RNG and the same</tspan><tspan x="60" dy="22.5">dataset split. Offline demonstrations bypass RL</tspan><tspan x="60" dy="22.5">replay and actor WAL.</tspan></text>
+<text x="60" y="944" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#1f2937"><tspan font-weight="600" x="60" dy="0">EXACT BC RESUME</tspan><tspan x="60" dy="22.5">Restore trainer state, RNG and the original lap</tspan><tspan x="60" dy="22.5">split. BC reads demonstrations directly, outside</tspan><tspan x="60" dy="22.5">replay and the actor log.</tspan></text>
 </g>
 <g data-note="transfer">
 <rect x="512" y="910" width="448" height="122" rx="8" fill="#eff4fc" stroke="none" stroke-width="1.5"/>
-<text x="532" y="944" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#1f2937"><tspan font-weight="600" x="532" dy="0">TRANSFER BOUNDARY</tspan><tspan x="532" dy="22.5">A warm-start does not transfer the categorical</tspan><tspan x="532" dy="22.5">action head, optimizer state or episodic hidden</tspan><tspan x="532" dy="22.5">state.</tspan></text>
+<text x="532" y="944" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#1f2937"><tspan font-weight="600" x="532" dy="0">STANDARD TRANSFER</tspan><tspan x="532" dy="22.5">Keep the encoder and temporal weights. Reset</tspan><tspan x="532" dy="22.5">the head, optimizer and hidden state. See guide</tspan><tspan x="532" dy="22.5">10 for camera IQN.</tspan></text>
 </g>
 </svg>

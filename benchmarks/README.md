@@ -1,9 +1,9 @@
 # Reproducing benchmarks
 
-Run these workflows from the repository root in an environment with TrackmaniaRL
-installed. The repository and source archive contain the benchmark code. The wheel
-contains the [general evaluation API](../readme/driving-workflows.md#evaluate-your-own-policy).
-There is no benchmark extra to install.
+Install TrackmaniaRL and run the commands below from the repository root.
+You can also use the source archive. The wheel includes the
+[general evaluation API](../readme/driving-workflows.md#evaluate-your-own-policy).
+Run the scripts directly from source. You don't need an extra for benchmarks.
 
 | Directory | Use |
 | --- | --- |
@@ -17,9 +17,8 @@ activation videos live in [tools/activation_film](../tools/activation_film/).
 
 ## Plan and audit a single-map study
 
-Use a fresh output directory for each command. The tools in
-`benchmarks.single_map` read local artifacts and never launch a
-training job or change maps.
+`benchmarks.single_map` reads local files. It leaves training and map changes
+to you. Use a fresh output directory for each plan and report.
 
 ```bash
 python -m benchmarks.single_map preflight maps.json
@@ -27,27 +26,38 @@ python -m benchmarks.single_map plan maps.json protocol.json --output plan
 python -m benchmarks.single_map aggregate registry.json --output report
 ```
 
-- In [the map manifest](single_map/manifest.py), give each UID
-  one ID and each family one split. Relative asset paths start at the manifest
-  directory. Preflight checks hashes and bindings without querying the game.
-- In [the protocol](single_map/planning.py), specify the template
-  for each variant, independent seeds, required splits, budget, timeout and
-  checkpoint rule. Plans cover each selected development or training map
-  separately. Multi-map, zero-shot and fine-tuning scenarios return a blocked
-  plan. Inspect generated commands and validate every config before use.
-- In [the registry](single_map/results.py), declare each run's
-  condition, seed, split, map, timeout and trial count. Register each artifact
-  by path and SHA-256. The [workflow tests](../tests/unit/benchmarks/test_single_map.py)
-  build small examples of all three inputs.
+1. List each map once in [the map manifest](single_map/manifest.py). Assign
+   one ID per UID and keep each family in one split. Paths are relative to the
+   manifest. Preflight checks hashes and map bindings without contacting the game.
+2. In [the protocol](single_map/planning.py), choose the configuration template
+   for each variant, independent seeds, required splits, budget, timeout and
+   checkpoint rule. The planner writes separate configurations for each
+   training or development map. It marks multi-map, zero-shot and fine-tuning
+   plans as blocked. Review the commands and validate each configuration
+   before training.
+3. Register each run in [the results registry](single_map/results.py) with
+   its condition, seed, split, map, timeout and trial count. Record each file's
+   path and SHA-256 digest. The [workflow tests](../tests/unit/benchmarks/test_single_map.py)
+   include examples of all three inputs.
 
-For confirmatory reports use a fresh local `benchmark` run. Its evaluation file
-records the SHA-256 hashes of the checkpoint, manifest and attempt log. Register
-the benchmark's `evaluation.json`, checkpoint,
-reward or geometry NPZ (`map_asset`), `manifest.json` (`config`), single-record
-`manifest-attempts.jsonl` (`attempts`) and source snapshot manifest
-(`source_snapshot`) with its archive. These checks establish consistency of
-the supplied records. They cannot reconstruct independent training history.
-Use exploratory reports for historical runs with missing evidence. Cancelled
-suites, missing trials and mixed-map artifacts are rejected. The report retains
-failed attempts and separates variation across seeds from the within-checkpoint
-finish rate. The optional `--plot` flag requires Matplotlib.
+## Choose the evidence for a report
+
+For a confirmatory report, use a fresh local `benchmark` run. The evaluator
+records hashes of the checkpoint, manifest and attempt log. Register
+`evaluation.json`, the checkpoint and the following files.
+
+| Registry field | File |
+| --- | --- |
+| `map_asset` | Reward points or geometry NPZ |
+| `config` | `manifest.json` |
+| `attempts` | `manifest-attempts.jsonl` with one record |
+| `source_snapshot` | Source snapshot manifest with its archive |
+
+These checks can detect mismatched files. They cannot establish that two
+training runs were independent. Use exploratory reports for older results
+with missing evidence.
+
+Both modes reject cancelled suites, missing trials and results that mix maps.
+Failed attempts count toward the finish rate. The report shows variation
+across training seeds separately from the finish rate for each checkpoint.
+Install Matplotlib to use `--plot`.

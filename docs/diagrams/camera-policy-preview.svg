@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1000" height="1150" viewBox="0 0 1000 1150">
+<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="context-stroke"/></marker><filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity=".14"/></filter></defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="40" y="37" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#087d74"><tspan x="40" dy="0">TRACKMANIARL / SYSTEM GUIDE / 10</tspan></text>
+<path d="M40,52 H960" stroke="#dce3ea" stroke-width="1"/>
+<text font-weight="600" x="40" y="91" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="34" fill="#152b43"><tspan x="40" dy="0">How a camera policy initializes IQN</tspan></text>
+<text x="40" y="131" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="40" dy="0">Two ways to use the same recorded laps. Choose one model and keep it through export.</tspan></text>
+<rect x="40" y="175" width="920" height="208" rx="10" fill="#f3f5f7" stroke="none"/>
+<text font-weight="600" x="64" y="213" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="64" dy="0">01 Record complete laps</tspan></text>
+<rect x="40" y="420" width="920" height="226" rx="10" fill="#f3f5f7" stroke="none"/>
+<text font-weight="600" x="64" y="458" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="64" dy="0">02 Pick a model</tspan></text>
+<rect x="40" y="692" width="920" height="226" rx="10" fill="#f3f5f7" stroke="none"/>
+<text font-weight="600" x="64" y="730" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="64" dy="0">03 Train</tspan></text>
+<g data-edge="record-to-label">
+<polyline points="312,298 376,298" fill="none" stroke="#285cc4" stroke-width="1.75" marker-end="url(#arrow)"/>
+</g>
+<g data-edge="label-to-split">
+<polyline points="624,298 688,298" fill="none" stroke="#285cc4" stroke-width="1.75" marker-end="url(#arrow)"/>
+</g>
+<g data-edge="split-to-gru">
+<polyline points="812,359 812,400 266,400 266,484" fill="none" stroke="#285cc4" stroke-width="1.75" marker-end="url(#arrow)"/>
+</g>
+<g data-edge="split-to-stack">
+<polyline points="812,359 812,400 734,400 734,484" fill="none" stroke="#285cc4" stroke-width="1.75" marker-end="url(#arrow)"/>
+</g>
+<g data-edge="gru-to-fit">
+<polyline points="266,622 266,662 205,662 205,756" fill="none" stroke="#087d74" stroke-width="1.75" marker-end="url(#arrow)"/>
+</g>
+<g data-edge="stack-to-fit">
+<polyline points="734,622 734,675 256,675 256,756" fill="none" stroke="#087d74" stroke-width="1.75" marker-end="url(#arrow)"/>
+</g>
+<g data-edge="fit-to-select">
+<polyline points="312,825 376,825" fill="none" stroke="#087d74" stroke-width="1.75" marker-end="url(#arrow)"/>
+</g>
+<g data-edge="select-to-export">
+<polyline points="624,825 688,825" fill="none" stroke="#087d74" stroke-width="1.75" marker-end="url(#arrow)"/>
+</g>
+<g data-node="record">
+<rect x="64" y="237" width="248" height="122" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
+<path d="M84,238 h32" stroke="#285cc4" stroke-width="3"/>
+<text font-weight="600" x="84.0" y="279.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="20" fill="#152b43"><tspan x="84.0" dy="0">Capture</tspan></text>
+<text x="84.0" y="310.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="84.0" dy="0">160 × 90 image</tspan><tspan x="84.0" dy="22.5">23 vehicle features</tspan></text>
+</g>
+<g data-node="label">
+<rect x="376" y="237" width="248" height="122" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
+<path d="M396,238 h32" stroke="#285cc4" stroke-width="3"/>
+<text font-weight="600" x="396.0" y="279.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="20" fill="#152b43"><tspan x="396.0" dy="0">Label the frame</tspan></text>
+<text x="396.0" y="310.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="396.0" dy="0">Match the next control</tspan><tspan x="396.0" dy="22.5">window to one action.</tspan></text>
+</g>
+<g data-node="split">
+<rect x="688" y="237" width="248" height="122" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
+<path d="M708,238 h32" stroke="#285cc4" stroke-width="3"/>
+<text font-weight="600" x="708.0" y="279.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="20" fill="#152b43"><tspan x="708.0" dy="0">Split by lap</tspan></text>
+<text x="708.0" y="310.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="708.0" dy="0">Hold out complete laps</tspan><tspan x="708.0" dy="22.5">for validation.</tspan></text>
+</g>
+<g data-node="gru">
+<rect x="64" y="484" width="404" height="138" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
+<path d="M84,485 h32" stroke="#087d74" stroke-width="3"/>
+<text font-weight="600" x="84.0" y="534.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="20" fill="#152b43"><tspan x="84.0" dy="0">Recurrent model (GRU)</tspan></text>
+<text x="84.0" y="565.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="84.0" dy="0">Process frames in order. Skip padding at</tspan><tspan x="84.0" dy="22.5">the start of a lap.</tspan></text>
+</g>
+<g data-node="stack">
+<rect x="532" y="484" width="404" height="138" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
+<path d="M552,485 h32" stroke="#087d74" stroke-width="3"/>
+<text font-weight="600" x="552.0" y="534.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="20" fill="#152b43"><tspan x="552.0" dy="0">Four-frame stack</tspan></text>
+<text x="552.0" y="565.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="552.0" dy="0">Repeat the first frame until four are</tspan><tspan x="552.0" dy="22.5">available. At frame B, use A A A B.</tspan></text>
+</g>
+<g data-node="fit">
+<rect x="64" y="756" width="248" height="138" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
+<path d="M84,757 h32" stroke="#087d74" stroke-width="3"/>
+<text font-weight="600" x="84.0" y="794.75" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="20" fill="#152b43"><tspan x="84.0" dy="0">Behavior cloning</tspan></text>
+<text x="84.0" y="825.75" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="84.0" dy="0">Predict one of 78</tspan><tspan x="84.0" dy="22.5">actions from the</tspan><tspan x="84.0" dy="22.5">recording.</tspan></text>
+</g>
+<g data-node="select">
+<rect x="376" y="756" width="248" height="138" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
+<path d="M396,757 h32" stroke="#9b681f" stroke-width="3"/>
+<text font-weight="600" x="396.0" y="806.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="20" fill="#152b43"><tspan x="396.0" dy="0">Pick a checkpoint</tspan></text>
+<text x="396.0" y="837.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="396.0" dy="0">Choose the lowest loss</tspan><tspan x="396.0" dy="22.5">on held-out laps.</tspan></text>
+</g>
+<g data-node="export">
+<rect x="688" y="756" width="248" height="138" rx="8" fill="#ffffff" stroke="#cdd7e2" stroke-width="1.5"/>
+<path d="M708,757 h32" stroke="#9b681f" stroke-width="3"/>
+<text font-weight="600" x="708.0" y="806.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="20" fill="#152b43"><tspan x="708.0" dy="0">Export to IQN</tspan></text>
+<text x="708.0" y="837.0" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#536579"><tspan x="708.0" dy="0">Copy the encoder and</tspan><tspan x="708.0" dy="22.5">initialize the IQN head.</tspan></text>
+</g>
+<g data-note="transfer">
+<rect x="40" y="950" width="448" height="168" rx="8" fill="#eff4fc" stroke="none" stroke-width="1.5"/>
+<text x="60" y="984" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#1f2937"><tspan font-weight="600" x="60" dy="0">WHAT THE MODEL KEEPS</tspan><tspan x="60" dy="22.5">The IQN advantage head starts with 0.1 times</tspan><tspan x="60" dy="22.5">the classifier weights and biases. The preferred</tspan><tspan x="60" dy="22.5">action stays the same.</tspan></text>
+</g>
+<g data-note="returns">
+<rect x="512" y="950" width="448" height="168" rx="8" fill="#fbf5e9" stroke="none" stroke-width="1.5"/>
+<text x="532" y="984" text-anchor="start" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#1f2937"><tspan font-weight="600" x="532" dy="0">WHAT RL LEARNS</tspan><tspan x="532" dy="22.5">The value head starts at zero. All quantiles</tspan><tspan x="532" dy="22.5">initially agree. The agent learns the return</tspan><tspan x="532" dy="22.5">distribution by driving.</tspan></text>
+</g>
+</svg>

@@ -1,4 +1,4 @@
-"""Passive human RGB/control recording at the configured decision cadence."""
+"""Record RGB frames and human controls at the configured decision interval."""
 
 from __future__ import annotations
 

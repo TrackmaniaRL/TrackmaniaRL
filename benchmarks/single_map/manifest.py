@@ -1,4 +1,4 @@
-"""Map identities and split boundaries; this module never contacts the game."""
+"""Check map identities and dataset splits offline."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ def sha256(path: Path) -> str:
 
 
 class MapAsset(BaseModel):
-    """An actual map and the environment-only data used to measure its progress."""
+    """Identify a map and the assets used to measure progress."""
 
     model_config = ConfigDict(extra="forbid")
     id: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
@@ -59,7 +59,7 @@ class MapManifest(BaseModel):
 
 
 def load_manifest(path: Path) -> MapManifest:
-    """Read a versioned manifest; relative asset paths are relative to its directory."""
+    """Read a versioned manifest. Asset paths resolve from its directory."""
     return MapManifest.model_validate_json(path.read_text(encoding="utf-8"))
 
 

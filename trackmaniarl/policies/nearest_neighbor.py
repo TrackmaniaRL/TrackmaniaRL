@@ -1,8 +1,7 @@
-"""Frozen nearest-reference action support for explicit evaluation ablations.
+"""Filter actions using nearby examples during policy evaluation.
 
-Feature selection, normalization and reference provenance belong to the caller.
-The filter has no recurrent state and never learns from evaluation observations.
-It restricts existing finite Q values; it cannot make an excluded action valid.
+The caller chooses and scales the reference features. Evaluation observations
+never update the examples. The filter preserves the policy's existing mask.
 """
 
 from __future__ import annotations
@@ -44,7 +43,7 @@ class NeighborFilterConfig:
 
 @dataclass(frozen=True, slots=True)
 class ActionFilterRequest:
-    """Per-decision mode and matched on/off ablation switch."""
+    """Choose whether to filter this evaluation step."""
 
     mode: PolicyMode = PolicyMode.EVALUATION
     enabled: bool = True
@@ -52,10 +51,10 @@ class ActionFilterRequest:
 
 @dataclass(frozen=True, slots=True)
 class ActionFilterDecision:
-    """One decision, preserving the proposal and post-filter command separately.
+    """Record what the policy proposed and what the filter selected.
 
-    ``q_gap`` is the source Q advantage lost by intervention, not a physical
-    steering distance or a confidence estimate. ``values`` retains input shape.
+    ``q_gap`` is the drop in Q value between these actions. It measures neither
+    steering distance nor confidence. ``values`` keeps the input shape.
     """
 
     values: torch.Tensor
@@ -84,9 +83,8 @@ class NearestNeighborActionFilter:
 
     Inputs are reference features ``[N, D]`` and integer action IDs ``[N]``.
     Queries are ``[D]`` and Q values are ``[A]`` or ``[1, A]`` on the same
-    device. No temporal state needs an episode reset. The caller must freeze and
-    identify the bank, scaling and activation rule before evaluation; none is
-    inferred from the map. This component deliberately rejects training mode.
+    device. Set the bank, scaling and activation rule before evaluation.
+    The filter needs no reset between episodes and rejects training requests.
     """
 
     def __init__(
@@ -143,7 +141,7 @@ class NearestNeighborActionFilter:
         *,
         request: ActionFilterRequest | None = None,
     ) -> ActionFilterDecision:
-        """Select the highest-Q supported action, with an explicit unchanged fallback.
+        """Choose the supported action with the highest Q value.
 
         ``enabled=False`` is the matched off condition. Distant states and an
         empty intersection with finite actions preserve the original values.

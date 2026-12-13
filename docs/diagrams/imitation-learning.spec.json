@@ -1,21 +1,21 @@
 {
   "title": "From demonstrations to a driving policy",
-  "subtitle": "Prepare trustworthy data, fit offline, then require closed-loop evidence before an RL warm-start.",
+  "subtitle": "Test the standard BC policy in the game before transferring weights to an RL model.",
   "eyebrow": "TRACKMANIARL   /   SYSTEM GUIDE   /   03",
   "width": 1000,
   "height": 1060,
   "zones": [
     {"id": "stage-40", "label": "01  Prepare data", "x": 40, "y": 184, "w": 296, "h": 446, "color": "slate"},
     {"id": "stage-352", "label": "02  Fit offline", "x": 352, "y": 184, "w": 296, "h": 446, "color": "slate"},
-    {"id": "stage-664", "label": "03  Prove in game", "x": 664, "y": 184, "w": 296, "h": 446, "color": "slate"}
+    {"id": "stage-664", "label": "03  Test in game", "x": 664, "y": 184, "w": 296, "h": 446, "color": "slate"}
   ],
   "nodes": [
     {"id": "dataset", "label": "Record + validate", "detail": "Complete laps + timing\nDataset provenance", "x": 64, "y": 254, "w": 248, "h": 144, "color": "blue", "shape": "rectangle"},
-    {"id": "split", "label": "Split by lap", "detail": "Train / validation\nThen augment training", "x": 64, "y": 454, "w": 248, "h": 144, "color": "blue", "shape": "rectangle"},
+    {"id": "split", "label": "Split by lap", "detail": "Augment training laps only.", "x": 64, "y": 454, "w": 248, "h": 144, "color": "blue", "shape": "rectangle"},
     {"id": "model", "label": "Behavior cloning", "detail": "Encoder + temporal\nCategorical action head", "x": 376, "y": 254, "w": 248, "h": 144, "color": "green", "shape": "rectangle"},
-    {"id": "checkpoint", "label": "BC checkpoint", "detail": "Held-out selection\nFull trainer state", "x": 376, "y": 454, "w": 248, "h": 144, "color": "green", "shape": "rectangle"},
+    {"id": "checkpoint", "label": "BC checkpoint", "detail": "Select the model on held-out laps.", "x": 376, "y": 454, "w": 248, "h": 144, "color": "green", "shape": "rectangle"},
     {"id": "benchmark", "label": "Closed-loop benchmark", "detail": "Measure finish rate, pace and interventions.", "x": 688, "y": 254, "w": 248, "h": 144, "color": "orange", "shape": "rectangle"},
-    {"id": "promote", "label": "Promotion gate", "detail": "", "x": 688, "y": 474, "w": 248, "h": 104, "color": "orange", "shape": "diamond"},
+    {"id": "promote", "label": "Meets targets?", "detail": "", "x": 688, "y": 474, "w": 248, "h": 104, "color": "orange", "shape": "diamond"},
     {"id": "warmstart", "label": "Warm-start RL", "detail": "Encoder + temporal\nNew value head", "x": 688, "y": 710, "w": 248, "h": 152, "color": "green", "shape": "rectangle"}
   ],
   "edges": [
@@ -27,8 +27,8 @@
     {"id": "e-promote-warmstart", "from": "promote", "to": "warmstart", "color": "green", "points": [[812, 578], [812, 710]], "label": "pass", "label_at": [862, 666]}
   ],
   "notes": [
-    {"id": "recovery", "text": "IF THE POLICY FAILS\nCollect DAgger recovery labels at student states, then repeat preparation and offline training. Promotion criteria must be explicit.", "x": 40, "y": 710, "w": 584, "h": 152, "color": "orange"},
-    {"id": "resume", "text": "EXACT BC RESUME\nRestore trainer state, RNG and the same dataset split. Offline demonstrations bypass RL replay and actor WAL.", "x": 40, "y": 910, "w": 448, "h": 122, "color": "slate"},
-    {"id": "transfer", "text": "TRANSFER BOUNDARY\nA warm-start does not transfer the categorical action head, optimizer state or episodic hidden state.", "x": 512, "y": 910, "w": 448, "h": 122, "color": "blue"}
+    {"id": "recovery", "text": "IF THE POLICY FAILS\nAsk the expert to label states the student reached. Add those DAgger examples, train again and retest against the same targets.", "x": 40, "y": 710, "w": 584, "h": 152, "color": "orange"},
+    {"id": "resume", "text": "EXACT BC RESUME\nRestore trainer state, RNG and the original lap split. BC reads demonstrations directly, outside replay and the actor log.", "x": 40, "y": 910, "w": 448, "h": 122, "color": "slate"},
+    {"id": "transfer", "text": "STANDARD TRANSFER\nKeep the encoder and temporal weights. Reset the head, optimizer and hidden state. See guide 10 for camera IQN.", "x": 512, "y": 910, "w": 448, "h": 122, "color": "blue"}
   ]
 }

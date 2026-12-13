@@ -2,20 +2,19 @@
 
 ## Unreleased
 
-- Retry WAL initialization within the existing deadline when Windows still
-  holds a mapped journal index after a writer exits.
-- Add experimental camera and vehicle-state inputs for GRU and four-frame IQN
-  models, with demonstration replay and behavior cloning initialization.
-- Add an evaluation-only nearest-neighbor action filter. Stop holding an action as
-  soon as the current policy mask excludes it.
-- Report collision signal coverage separately from terminal crashes in local
-  benchmarks. Keyboard and recording controllers have no rumble measurements.
-- Expose episode metrics and single-map artifact verification under
-  `trackmaniarl.evaluation`. Existing evaluation imports still work.
-- Move the checkout commands for Sub-37 and Full QR from `experiments.*` to
-  `benchmarks.*` and video rendering to `tools.activation_film`. Use
-  `python -m benchmarks.single_map` for run planning and report generation.
-  The root `experiments/` directory is now ignored.
+- Train a camera policy from recorded laps using a GRU or four stacked
+  frames. Use the demonstrations in replay or export the policy to start IQN.
+- Filter actions by their nearest neighbors during evaluation. If the policy
+  mask excludes a held action, the agent releases it immediately.
+- Check episode metrics and saved benchmark files with `trackmaniarl.evaluation`.
+  Existing evaluation imports still work.
+- Report how often the controller measured collisions and how many episodes
+  ended in a crash. Keyboard and recording controllers have no rumble sensor.
+- On Windows, retry SQLite WAL initialization within the existing deadline
+  when a writer exits before the system releases the journal index.
+- Run Sub-37 and Full QR from `benchmarks.*` and render videos with
+  `tools.activation_film`. Use `python -m benchmarks.single_map` to plan runs
+  and generate reports. Git now ignores the root `experiments/` directory.
 
 ## 1.5.0
 

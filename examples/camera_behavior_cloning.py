@@ -1,4 +1,4 @@
-"""Prepare, record, train or export a camera behavior cloning experiment."""
+"""Train a camera policy from recorded laps and export it to IQN."""
 
 from __future__ import annotations
 
@@ -32,17 +32,19 @@ def prepare(config: Path) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    setup = commands.add_parser("prepare", help="derive a BC file beside the IQN config")
+    setup = commands.add_parser(
+        "prepare", help="write a behavior cloning config beside the IQN file"
+    )
     setup.add_argument("config", type=Path)
     record = commands.add_parser("record", help="record human demonstrations in the running game")
     record.add_argument("config", type=Path)
     record.add_argument("directory", type=Path)
     record.add_argument("--count", type=int, default=15)
-    train = commands.add_parser("train", help="train the BC config on recorded laps")
+    train = commands.add_parser("train", help="train the policy on recorded laps")
     train.add_argument("config", type=Path)
     train.add_argument("directory", type=Path)
     train.add_argument("--steps", type=int)
-    export = commands.add_parser("export", help="initialize the IQN config from a BC policy")
+    export = commands.add_parser("export", help="initialize IQN from a trained policy")
     export.add_argument("config", type=Path)
     export.add_argument("checkpoint", type=Path)
     export.add_argument("--preserve-exploration", action="store_true")

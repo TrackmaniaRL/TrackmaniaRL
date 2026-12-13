@@ -124,12 +124,15 @@ workflows. Their geometry and state labels do not supply RGB images to camera BC
 
 ## Transfer to an RL image model
 
-The selected `bc-best-validation.pt` can initialize compatible image encoders in
-composite Q, QR, IQN or FQF models through `--model-initialization-checkpoint`.
-Match CNN channel and feature dimensions in both configurations. BC transfer
-selects encoder and temporal tensors only. The categorical BC head is never
-copied into an RL value head. Inspect the generated `warm-start.json` for matched
-and mismatched tensors. This is initialization of a new RL run, not BC resume.
+Pass `bc-best-validation.pt` to `--model-initialization-checkpoint` to start
+a new composite Q, QR, IQN or FQF run. Match the CNN channels and feature
+dimensions in both configurations. This path copies compatible encoder and
+temporal tensors and leaves the new value head untouched. Check
+`warm-start.json` for the tensors that matched and those that didn't.
+
+The [camera IQN example](driving-workflows.md#train-a-camera-policy-from-recorded-laps)
+uses a separate export command. It also initializes the advantage head from
+the classifier so the model starts with the same preferred action.
 
 ## Paired lidar + vision
 

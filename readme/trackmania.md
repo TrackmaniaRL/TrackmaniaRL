@@ -561,19 +561,30 @@ Training and resume also accept `--stop-file PATH`. Use a path that does not
 already exist, then create the file to request orderly shutdown. Blocking native
 calls must return before the request can be observed.
 
-Collision diagnostics preserve the historical `eval/crash_rate`: it counts episodes
-with a reported collision signal or a crash/off-track terminal reason. Completion
-and collision are independent. Per-trial `collision_signal_observed_steps` and
-`collision_signal_positive_steps` count steps with a boolean signal and positive
-signals; they do not count distinct physical impacts. First-positive step, race
-clock, progress and source field names are retained when available. A separate
-`crash_terminal_reason` records crash/off-track termination. Suite metrics include
-signal observation fraction, positive episode fraction, complete step coverage,
-and terminal crash rate. A zero positive fraction without full coverage is not
-proof of no impacts. Native callback thresholds and latch semantics are specific
-to the provider; these data do not measure impact force or verify a physical hit.
+## Reading collision metrics
 
-The keyboard and recording controllers have no rumble sensor. Their placeholder
-values do not count toward observation coverage. Custom environments can set
+A car can hit a wall and still finish. As before, `eval/crash_rate` includes
+any episode with a positive collision signal, even if the car finishes. It
+also includes episodes that ended in a crash or off track. To measure how
+often either event ended a run, use `eval/crash_terminal_rate`. Each trial
+records the cause in `crash_terminal_reason`.
+
+Check coverage before interpreting a zero collision rate.
+
+| Metric | What it measures |
+| --- | --- |
+| `eval/collision_signal_observed_fraction` | Fraction of episodes with at least one measurement |
+| `eval/collision_signal_episode_fraction` | Fraction of episodes with at least one positive signal |
+| `eval/collision_signal_coverage_complete` | 1 if every episode has steps and every step has a measurement, otherwise 0 |
+
+For each trial, `collision_signal_observed_steps` counts steps with a Boolean
+value in `collision` or `collision_detected`. `collision_signal_positive_steps`
+counts steps where the signal was true. A single impact can trigger several
+positive steps. The evaluator records the first positive step and, when
+available, the race clock, progress and signal sources.
+
+The keyboard and recording controllers have no rumble sensor. Their
+placeholder values do not count as measurements. Custom environments can set
 `collision_signal_available` to `false` on any step without a measurement.
-Only Boolean values of `collision` and `collision_detected` count as signals.
+Each native provider sets its own detection threshold and how long a signal
+stays active. The signal alone cannot confirm a physical impact or its force.

@@ -29,12 +29,12 @@ class DrivingVisionConfig(BaseModel):
 
 
 class DrivingVisionFeaturePipeline:
-    """Store one uint8 frame and causal vehicle state per replay observation.
+    """Store one uint8 frame and the vehicle state at each decision.
 
-    No position, elapsed race time, checkpoint progress, or geometry enters the
-    policy. Legacy measured controls and opt-in last issued commands have distinct
-    semantics; the latter must be supplied by the environment after execution.
-    Models reconstruct history from sequence replay without storing image stacks.
+    The policy sees no position, race time, checkpoint progress or track geometry.
+    By default it sees measured controls. In issued mode the environment must
+    supply the last commands it executed. Models reconstruct frame history from
+    replay sequences.
     """
 
     def __init__(self, config: DrivingVisionConfig | Mapping[str, Any] | None = None) -> None:
@@ -92,7 +92,7 @@ class DrivingVisionFeaturePipeline:
             raise ValueError("camera image must be HWC RGB uint8")
         frame = frame.permute(2, 0, 1).float()
         # Match the recorder's RGB resize/rounding before grayscale conversion.
-        # Converting full desktop frames to grayscale first costs ~40 ms on this host.
+        # Resize first to avoid converting every pixel in the desktop capture.
         if frame.shape[-2:] != (self.config.height, self.config.width):
             frame = (
                 F.interpolate(

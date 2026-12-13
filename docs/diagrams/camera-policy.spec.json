@@ -1,0 +1,36 @@
+{
+  "title": "How a camera policy initializes IQN",
+  "subtitle": "Two ways to use the same recorded laps. Choose one model and keep it through export.",
+  "eyebrow": "TRACKMANIARL   /   SYSTEM GUIDE   /   10",
+  "width": 1000,
+  "height": 1150,
+  "zones": [
+    {"id": "input", "label": "01  Record complete laps", "x": 40, "y": 175, "w": 920, "h": 208, "color": "slate"},
+    {"id": "history", "label": "02  Pick a model", "x": 40, "y": 420, "w": 920, "h": 226, "color": "slate"},
+    {"id": "training", "label": "03  Train", "x": 40, "y": 692, "w": 920, "h": 226, "color": "slate"}
+  ],
+  "nodes": [
+    {"id": "record", "label": "Capture", "detail": "160 × 90 image\n23 vehicle features", "x": 64, "y": 237, "w": 248, "h": 122, "color": "blue", "shape": "rectangle"},
+    {"id": "label", "label": "Label the frame", "detail": "Match the next control window to one action.", "x": 376, "y": 237, "w": 248, "h": 122, "color": "blue", "shape": "rectangle"},
+    {"id": "split", "label": "Split by lap", "detail": "Hold out complete laps for validation.", "x": 688, "y": 237, "w": 248, "h": 122, "color": "blue", "shape": "rectangle"},
+    {"id": "gru", "label": "Recurrent model (GRU)", "detail": "Process frames in order. Skip padding at the start of a lap.", "x": 64, "y": 484, "w": 404, "h": 138, "color": "green", "shape": "rectangle"},
+    {"id": "stack", "label": "Four-frame stack", "detail": "Repeat the first frame until four are available. At frame B, use A A A B.", "x": 532, "y": 484, "w": 404, "h": 138, "color": "green", "shape": "rectangle"},
+    {"id": "fit", "label": "Behavior cloning", "detail": "Predict one of 78 actions from the recording.", "x": 64, "y": 756, "w": 248, "h": 138, "color": "green", "shape": "rectangle"},
+    {"id": "select", "label": "Pick a checkpoint", "detail": "Choose the lowest loss on held-out laps.", "x": 376, "y": 756, "w": 248, "h": 138, "color": "orange", "shape": "rectangle"},
+    {"id": "export", "label": "Export to IQN", "detail": "Copy the encoder and initialize the IQN head.", "x": 688, "y": 756, "w": 248, "h": 138, "color": "orange", "shape": "rectangle"}
+  ],
+  "edges": [
+    {"id": "record-to-label", "from": "record", "to": "label", "color": "blue", "points": [[312, 298], [376, 298]]},
+    {"id": "label-to-split", "from": "label", "to": "split", "color": "blue", "points": [[624, 298], [688, 298]]},
+    {"id": "split-to-gru", "from": "split", "to": "gru", "color": "blue", "points": [[812, 359], [812, 400], [266, 400], [266, 484]]},
+    {"id": "split-to-stack", "from": "split", "to": "stack", "color": "blue", "points": [[812, 359], [812, 400], [734, 400], [734, 484]]},
+    {"id": "gru-to-fit", "from": "gru", "to": "fit", "color": "green", "points": [[266, 622], [266, 662], [205, 662], [205, 756]]},
+    {"id": "stack-to-fit", "from": "stack", "to": "fit", "color": "green", "points": [[734, 622], [734, 675], [256, 675], [256, 756]]},
+    {"id": "fit-to-select", "from": "fit", "to": "select", "color": "green", "points": [[312, 825], [376, 825]]},
+    {"id": "select-to-export", "from": "select", "to": "export", "color": "green", "points": [[624, 825], [688, 825]]}
+  ],
+  "notes": [
+    {"id": "transfer", "text": "WHAT THE MODEL KEEPS\nThe IQN advantage head starts with 0.1 times the classifier weights and biases. The preferred action stays the same.", "x": 40, "y": 950, "w": 448, "h": 168, "color": "blue"},
+    {"id": "returns", "text": "WHAT RL LEARNS\nThe value head starts at zero. All quantiles initially agree. The agent learns the return distribution by driving.", "x": 512, "y": 950, "w": 448, "h": 168, "color": "orange"}
+  ]
+}

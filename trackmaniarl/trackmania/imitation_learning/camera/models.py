@@ -1,4 +1,4 @@
-"""Camera behavior cloning with recurrent and feed-forward history baselines."""
+"""Learn actions from camera frames with a GRU or a four-frame stack."""
 
 from __future__ import annotations
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 DIAGRAM_STEMS = (
+    "camera-policy",
     "checkpoint-resume",
     "demonstration-timing",
     "distributed-security",

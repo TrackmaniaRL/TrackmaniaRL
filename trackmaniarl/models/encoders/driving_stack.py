@@ -26,7 +26,7 @@ def random_shift(images: torch.Tensor, padding: int) -> torch.Tensor:
 
 
 class DrivingStackEncoder(nn.Module):
-    """Four stride-two convolutions; an experimental baseline, not exact DrQ-v2."""
+    """This experimental encoder uses four stride-two convolutions. It differs from DrQ-v2."""
 
     def __init__(self, channels: int = 3, frame_stack: int = 4, *, shift_padding: int = 4) -> None:
         super().__init__()

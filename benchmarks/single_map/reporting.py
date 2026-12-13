@@ -1,4 +1,4 @@
-"""Generate archival tables and optional scientific plots from validated results."""
+"""Write tables and optional finish-rate plots from validated runs."""
 
 from __future__ import annotations
 

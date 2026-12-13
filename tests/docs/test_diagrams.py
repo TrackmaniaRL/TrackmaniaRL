@@ -17,6 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 DIAGRAMS = ROOT / "docs" / "diagrams"
 EXPECTED_STEMS = (
+    "camera-policy",
     "checkpoint-resume",
     "demonstration-timing",
     "distributed-security",
@@ -31,6 +32,7 @@ with patch.object(sys, "path", [str(ROOT), *sys.path]):
     RENDERER = runpy.run_module("docs.diagrams.render", run_name="diagram_renderer")
 BUILD_SCENE = cast(Callable[[dict[str, Any]], dict[str, Any]], RENDERER["build_scene"])
 RENDER_SVG = cast(Callable[[dict[str, Any]], str], RENDERER["render_svg"])
+RENDER_GALLERY = cast(Callable[[Path], str], RENDERER["render_gallery"])
 PREVIEW_DOCUMENT = cast(
     Callable[[dict[str, Any], str, dict[str, Any], str], object], RENDERER["PreviewDocument"]
 )
@@ -50,6 +52,10 @@ def test_diagram_set_is_deliberate() -> None:
     )
 
     assert stems == EXPECTED_STEMS
+
+
+def test_diagram_gallery_matches_committed_specs() -> None:
+    assert (DIAGRAMS / "index.html").read_text(encoding="utf-8") == RENDER_GALLERY(DIAGRAMS)
 
 
 def test_svg_previews_are_valid_standalone_images() -> None:

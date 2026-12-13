@@ -19,12 +19,13 @@ Start with the [Python quickstart](../readme/python-quickstart.md) and
 [public API](../readme/public-api.md). The [documentation index](../readme/README.md)
 links to the game setup and extension guides.
 
-Local `assets/`, `demonstrations/`, `artifacts/` and campaign configurations are
-local working data. Use `trackmaniarl.evaluation` for episode metrics and artifact
-checks and `trackmaniarl.policies` for reusable action filters. Keep map-specific
-thresholds and study protocols alongside the benchmark that selected them.
-The installed `trackmaniarl.experiments` package retains its public training
-profiles and study orchestration APIs.
+Keep `assets/`, `demonstrations/`, `artifacts/` and campaign configurations
+in your own project. Import episode metrics and artifact checks from
+`trackmaniarl.evaluation` and action filters from `trackmaniarl.policies`.
+
+Use `trackmaniarl.experiments` for the installed training profiles and study
+orchestration. Keep map-specific thresholds and study protocols alongside
+the benchmark that uses them.
 
 ## Keeping the library focused
 

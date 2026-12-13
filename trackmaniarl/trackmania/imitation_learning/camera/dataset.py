@@ -1,4 +1,4 @@
-"""Episode-separated recurrent BC data, with no materialized sliding-window copies."""
+"""Keep each lap separate and slice training windows on demand."""
 
 from __future__ import annotations
 

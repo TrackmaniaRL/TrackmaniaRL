@@ -19,22 +19,18 @@ from benchmarks.single_map import (
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m benchmarks.single_map", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    check = commands.add_parser("preflight", help="verify local map assets without contacting game")
+    check = commands.add_parser("preflight", help="check local map files without starting the game")
     check.add_argument("manifest", type=Path)
     check.add_argument("--map-id")
-    check.add_argument(
-        "--observed-uid", help="optional operator observation, not live verification"
-    )
-    plan = commands.add_parser("plan", help="materialize a bounded plan without executing it")
+    check.add_argument("--observed-uid", help="map UID you observed in the game")
+    plan = commands.add_parser("plan", help="write run configurations without starting training")
     plan.add_argument("manifest", type=Path)
     plan.add_argument("protocol", type=Path)
     plan.add_argument("--output", type=Path, required=True)
-    report = commands.add_parser(
-        "aggregate", help="validate real result artifacts and build tables"
-    )
+    report = commands.add_parser("aggregate", help="check recorded results and write tables")
     report.add_argument("registry", type=Path)
     report.add_argument("--output", type=Path, required=True)
-    report.add_argument("--plot", action="store_true", help="requires optional matplotlib")
+    report.add_argument("--plot", action="store_true", help="plot finish rates with Matplotlib")
     args = parser.parse_args(argv)
     try:
         if args.command == "preflight":

@@ -1,4 +1,4 @@
-"""Optional policy-side components independent of game and map integrations."""
+"""Action filters that work across maps and environments."""
 
 from trackmaniarl.policies.nearest_neighbor import (
     ActionFilterDecision,

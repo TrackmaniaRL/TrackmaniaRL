@@ -1,4 +1,4 @@
-"""Bounded recurrent behavior cloning using the library's checkpoint/learner contract."""
+"""Train a camera policy on complete laps and keep the lowest validation loss."""
 
 from __future__ import annotations
 

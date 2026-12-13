@@ -1,4 +1,4 @@
-"""The benchmark workflow rejects data leakage, missing evidence, and silent failures."""
+"""Check map splits, trial counts and evidence for single-map benchmarks."""
 
 from __future__ import annotations
 
