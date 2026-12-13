@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from trackmaniarl.core.replay.store import InMemoryReplayStore
@@ -58,9 +59,13 @@ def replay_ready(run: ResolvedRun, transitions: int, *, offline: bool = False) -
     return bool(can_sample(run.replay_store, training.batch_request(transition_count=transitions)))
 
 
-def check_update_credit(run: ResolvedRun, transitions: int, credit: float) -> None:
-    """Fail visibly if a completed run could not spend its earned updates."""
+def check_update_credit(  # noqa: PLR0913 - both runtimes provide three independent counters
+    run: ResolvedRun, transitions: int, credit: float, *, updates: int
+) -> None:
+    """Distinguish a collection-only budget from an unspendable earned update."""
     if credit < 1:
+        if updates == 0:
+            _warn_no_updates(run, transitions, credit)
         return
     store = run.replay_store
     request = run.spec.training.batch_request(transition_count=transitions)
@@ -77,4 +82,26 @@ def check_update_credit(run: ResolvedRun, transitions: int, credit: float) -> No
         f"Replay starvation after {transitions} transitions: eligible={eligible}, "
         f"longest_episode={longest}, pending_credit={credit:g}. "
         "Check episode length, n-step horizons, demonstrations and padding."
+    )
+
+
+def _warn_no_updates(run: ResolvedRun, transitions: int, credit: float) -> None:
+    training = run.spec.training
+    logging.getLogger(__name__).warning(
+        "Training finished with zero updates after %d transitions. "
+        "Check warmup_transitions=%d and updates_per_transition=%g (pending_credit=%g).",
+        transitions,
+        training.warmup_transitions,
+        training.updates_per_transition,
+        credit,
+    )
+    run.logger.log(
+        "train/no_updates",
+        {
+            "transitions": transitions,
+            "warmup_transitions": training.warmup_transitions,
+            "updates_per_transition": training.updates_per_transition,
+            "pending_credit": credit,
+        },
+        step=0,
     )

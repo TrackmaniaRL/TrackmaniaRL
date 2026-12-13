@@ -185,7 +185,10 @@ def _run_to_completion(trainer: Trainer, session: _TrainingSession) -> TrainingR
         _training_cycle(trainer, session)
     if not trainer.on_policy and not trainer.stop_requested():
         check_update_credit(
-            trainer.run, session.counters.transitions, session.counters.fractional_updates
+            trainer.run,
+            session.counters.transitions,
+            session.counters.fractional_updates,
+            updates=session.counters.updates,
         )
     _save_final_checkpoint(trainer, session)
     if not trainer.stop_requested():

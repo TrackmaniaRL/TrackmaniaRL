@@ -193,7 +193,7 @@ def test_local_cli_dispatches_to_python_fit(
 
     def fit(source: RunSpec, **options: Any) -> Any:
         calls.append((source, options["directory"], options["resume"]))
-        return SimpleNamespace(transitions=8, updates=8)
+        return SimpleNamespace(transitions=8, updates=8, run_dir=tmp_path / spec.run_id)
 
     monkeypatch.setattr("trackmaniarl.api.fit", fit)
     flags = ["--local"] if runtime is None else []
@@ -365,6 +365,34 @@ def test_credit_roundoff_warmup_and_non_strict_cap(tmp_path: Path) -> None:
     settings = spec.distributed.model_copy(update={"strict_update_budget": False})
     capped = spec.model_copy(update={"distributed": settings})
     assert update_credit(capped, 0.0, range(42)) == 2
+
+
+@pytest.mark.parametrize("runtime", ["local", "async"])
+def test_collection_only_budget_warns_and_logs_without_inventing_updates(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, runtime: str
+) -> None:
+    warmup = 4 if runtime == "local" else 2
+    spec = _settings(
+        tmp_path, total_transitions=4, warmup_transitions=warmup, updates_per_transition=0.25
+    )
+    if runtime == "local":
+        run = resolve_run(spec)
+        with closing(run.logger):
+            assert Trainer(run).train().updates == 0
+    else:
+        coordinator = _coordinator(spec)
+        run = coordinator.run
+        with closing(run.logger):
+            try:
+                coordinator._prepare_training()
+                assert _submit_steps(coordinator, range(4))["accepted"]
+                coordinator._learn()
+                assert coordinator.counters.updates == 0
+            finally:
+                coordinator._close_runtime()
+    assert "zero updates after 4 transitions" in caplog.text
+    assert f"pending_credit={(4 - warmup) * 0.25:g}" in caplog.text
+    assert "train/no_updates" in (run.run_dir / "events.jsonl").read_text(encoding="utf-8")
 
 
 def test_redq_target_rng_uses_effective_seed_and_restores_next_draw(tmp_path: Path) -> None:

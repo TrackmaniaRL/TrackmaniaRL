@@ -52,7 +52,10 @@ def learn(coordinator: Coordinator) -> None:
         and not coordinator._external_stop_requested()
     ):
         check_update_credit(
-            coordinator.run, coordinator.counters.transitions, coordinator.counters.update_credit
+            coordinator.run,
+            coordinator.counters.transitions,
+            coordinator.counters.update_credit,
+            updates=coordinator.counters.updates,
         )
 
 
