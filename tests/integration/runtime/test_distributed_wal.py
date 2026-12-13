@@ -116,6 +116,7 @@ def test_checkpoint_prunes_only_applied_frontier_and_recovers_tail(tmp_path: Pat
     _assert_restored_tail(tmp_path, checkpoint)
     assert_rewind_rejected(tmp_path / "rewind")
     assert_strict_recovery(tmp_path / "strict")
+    assert_strict_recovery(tmp_path / "expired", expired=True)
     assert_batch_history(tmp_path / "history")
     assert_metric_tail(tmp_path / "metrics")
 

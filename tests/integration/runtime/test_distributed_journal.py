@@ -121,3 +121,68 @@ def test_failed_checkpoint_never_advances_the_pruned_frontier(tmp_path: Path) ->
     finally:
         writer.close()
         journal.close()
+
+
+@pytest.mark.parametrize(("deleted", "prune"), [(2, 0), (3, 0), (1, 2)])
+def test_receipt_history_survives_pruning_and_detects_lost_pairs(
+    tmp_path: Path, deleted: int, prune: int
+) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from trackmaniarl.distributed.journal import JournalSchemaError
+
+    path = tmp_path / "rollouts.sqlite3"
+    with closing(RolloutJournal(path)) as journal:
+        for index in (7, 2, 10):
+            journal.append("session", index, bytes([index]))
+        journal.prune(prune)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("DELETE FROM chunks WHERE id=?", (deleted,))
+        db.execute("DELETE FROM receipts WHERE row_id=?", (deleted,))
+    with pytest.raises(JournalSchemaError, match="receipt history"):
+        RolloutJournal(path)
+
+
+def test_frontier_binds_out_of_order_sessions_and_quarantine(tmp_path: Path) -> None:
+    from contextlib import closing
+    from hashlib import sha256
+
+    from trackmaniarl.distributed.journal import position_digest
+
+    with closing(RolloutJournal(tmp_path / "rows.sqlite3")) as journal:
+        for index in (8, 12, 4):
+            journal.append("session", index, bytes([index]))
+        with journal._connection as db:
+            db.execute("DELETE FROM chunks WHERE id=2")
+            db.execute(
+                "INSERT INTO metadata VALUES ('quarantined:2',?)",
+                (sha256(bytes([12])).hexdigest(),),
+            )
+        counters = {
+            "journal_applied_frontier": 1,
+            "actor_sequences": {"session": 8},
+            "update_credit": 0.5,
+            "updates": 0,
+            "transitions": 1,
+        }
+        state = {"journal_id": journal.identity, "distributed": counters}
+        journal.validate_snapshot(state)
+        state["journal_position_sha256"] = position_digest(state)
+        counters["journal_applied_frontier"] = 3
+        with pytest.raises(ValueError, match="position digest"):
+            journal.validate_snapshot(state)
+        state["journal_position_sha256"] = position_digest(state)
+        journal.validate_snapshot(state)
+        counters["update_credit"] = 0.0
+        with pytest.raises(ValueError, match="position digest"):
+            journal.validate_snapshot(state)
+        for credit in (float("nan"), float("inf"), -0.5, True):
+            counters["update_credit"] = credit
+            with pytest.raises(ValueError, match="update_credit"):
+                journal.validate_snapshot(state)
+        counters["update_credit"] = 0.5
+        for invalid in (True, 1.0, "1", -1):
+            counters["journal_applied_frontier"] = invalid
+            with pytest.raises(ValueError, match="nonnegative integer"):
+                journal.validate_snapshot(state)

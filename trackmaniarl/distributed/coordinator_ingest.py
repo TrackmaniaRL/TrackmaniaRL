@@ -17,7 +17,7 @@ from trackmaniarl.distributed.coordinator_evaluation import (
     timed_race_finish,
 )
 from trackmaniarl.distributed.coordinator_history import RecoveryHistory, log_history
-from trackmaniarl.distributed.coordinator_learning import ready_to_update, settle_recovery_credit
+from trackmaniarl.distributed.coordinator_learning import has_ready_credit, settle_recovery_credit
 from trackmaniarl.distributed.coordinator_support import snapshot_value
 from trackmaniarl.distributed.coordinator_validation import (
     _evaluation_admission_error,
@@ -415,7 +415,9 @@ def _strict_learner_has_work(coordinator: Coordinator) -> bool:
         return False
     if coordinator._evaluation_stop_reason is not None:
         return False
-    return ready_to_update(coordinator)
+    # Even a row arriving just after this check must wait for the same
+    # updates that recovery would perform before ingesting it.
+    return has_ready_credit(coordinator)
 
 
 def _materialized_ingest(

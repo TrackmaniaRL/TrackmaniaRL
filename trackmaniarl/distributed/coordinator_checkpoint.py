@@ -11,7 +11,7 @@ from time import perf_counter
 from typing import TYPE_CHECKING, Any, cast
 
 from trackmaniarl.core.checkpoint_milestones import CheckpointProgress, preserve_milestones
-from trackmaniarl.core.checkpoints import checkpoint_paths, prune_checkpoint_family
+from trackmaniarl.core.checkpoints import latest_full_checkpoint, prune_checkpoint_family
 from trackmaniarl.core.fingerprint import fingerprint_details, fingerprint_mismatch_details
 from trackmaniarl.core.training_support import restored_training_run_id
 from trackmaniarl.distributed.coordinator_history import load_with_identity, log_resume
@@ -23,6 +23,7 @@ from trackmaniarl.distributed.coordinator_support import (
     state_dict,
 )
 from trackmaniarl.distributed.coordinator_types import ReplayRestoreMode
+from trackmaniarl.distributed.journal import position_digest
 
 if TYPE_CHECKING:
     from trackmaniarl.distributed.coordinator import Coordinator
@@ -238,6 +239,7 @@ def _checkpoint_state(plan: _CheckpointPlan) -> dict[str, Any]:
             plan.evaluated_policy.version if plan.evaluated_policy is not None else None
         ),
     }
+    state["journal_position_sha256"] = position_digest(state)
     if plan.evaluated_policy is not None:
         # Evaluated weights are historical; exact resume needs the separate
         # online learner, optimizer and target state from this snapshot.
@@ -331,12 +333,14 @@ def restore_checkpoint(
     state, digest = load_with_identity(coordinator.run.checkpoint_codec, path)
     _validate_checkpoint_state(request, state)
     # A reset of replay still uses the source optimizer and trained weights.
-    coordinator.training_run_id = restored_training_run_id(state, coordinator.run.spec)
+    identifier = restored_training_run_id(state, coordinator.run.spec)
     if request.mode is ReplayRestoreMode.LEARNER_ONLY:
         _restore_learner_only(request, state)
+        coordinator.training_run_id = identifier
         coordinator._initialize_metrics()
     else:
         distributed = _validated_distributed_state(request, state)
+        coordinator.training_run_id = identifier
         _restore_distributed(request, state, distributed)
     log_resume(coordinator, path, mode.value, state, digest)
 
@@ -371,6 +375,7 @@ def _validate_checkpoint_keys(state: Mapping[str, Any]) -> None:
         - _CHECKPOINT_KEYS
         - {
             "fingerprint_manifest",
+            "journal_position_sha256",
             "pending_evaluation_promotions",
             "training_learner",
             "training_run_id",
@@ -430,10 +435,10 @@ def _validated_distributed_state(
     _validate_evaluation_stop_state(
         distributed, getattr(request.coordinator.run.spec, "training", None)
     )
-    _validate_journal(request.coordinator, state, distributed)
+    _validate_journal(request.coordinator, state)
     directory = request.coordinator.run.run_dir / "checkpoints"
     if directory.is_dir():
-        latest = checkpoint_paths(directory)["distributed"]
+        latest = latest_full_checkpoint(directory, distributed=True)
         if latest and int(latest.stem.rsplit("-", 1)[1]) > distributed["updates"]:
             raise ValueError(
                 f"Cannot rewind training in place: a newer full checkpoint exists ({latest.name}). "
@@ -467,12 +472,9 @@ def _validate_distributed_keys(distributed: Mapping[str, Any]) -> None:
         )
 
 
-def _validate_journal(
-    coordinator: Coordinator, state: Mapping[str, Any], distributed: Mapping[str, Any]
-) -> None:
-    frontier = int(distributed["journal_applied_frontier"])
+def _validate_journal(coordinator: Coordinator, state: Mapping[str, Any]) -> None:
     try:
-        coordinator.journal.validate_checkpoint(state["journal_id"], frontier)
+        coordinator.journal.validate_snapshot(state)
     except Exception as exc:
         coordinator._log_wal_error("checkpoint_validation", exc)
         raise

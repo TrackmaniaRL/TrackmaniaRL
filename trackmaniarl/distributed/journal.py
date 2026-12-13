@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from threading import RLock
 from time import monotonic, sleep
+from typing import Any
 from uuid import uuid4
 
 from trackmaniarl.distributed.journal_errors import (
@@ -103,6 +105,20 @@ class _JournalCounts:
     pending_rows: int
     pending_payload_bytes: int
     receipt_rows: int
+
+
+def position_digest(state: Mapping[str, Any]) -> str:
+    """Bind the saved learner clocks and session high-water marks to one WAL position."""
+    counters = state["distributed"]
+    position = [
+        state["journal_id"],
+        counters["journal_applied_frontier"],
+        counters["actor_sequences"],
+        counters["update_credit"],
+        counters["updates"],
+        counters["transitions"],
+    ]
+    return sha256(json.dumps(position, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 class RolloutJournal(EvaluationJournalMixin):
@@ -216,6 +232,28 @@ class RolloutJournal(EvaluationJournalMixin):
         ).fetchone()
         if missing is not None:
             raise JournalSchemaError(f"rollout journal missing acknowledged row {missing[0]}")
+
+        self._validate_receipt_history()
+
+    def _validate_receipt_history(self) -> None:
+        # IDs are allocated only after the duplicate check, inside the receipt
+        # transaction. Neither pruning nor quarantine removes a receipt.
+        sequence = self._connection.execute(
+            "SELECT seq FROM sqlite_sequence WHERE name='chunks'"
+        ).fetchone()
+        high = sequence[0] if sequence else 0
+        count, distinct, first, last, invalid = self._connection.execute(
+            """SELECT COUNT(*), COUNT(DISTINCT row_id), MIN(row_id), MAX(row_id),
+                      MAX(typeof(row_id) != 'integer') FROM receipts"""
+        ).fetchone()
+        if (
+            type(high) is not int
+            or not 0 <= self.pruned_through <= high
+            or count != high
+            or distinct != count
+            or (count and (first != 1 or last != high or invalid))
+        ):
+            raise JournalSchemaError("rollout receipt history differs from durable chunk IDs")
 
     def _metadata_value(self, key: str) -> str:
         row = self._connection.execute(
@@ -387,11 +425,43 @@ class RolloutJournal(EvaluationJournalMixin):
     def validate_checkpoint(self, journal_id: object, applied_frontier: int) -> None:
         """Reject checkpoints that cannot resume without losing or duplicating rows."""
 
-        if applied_frontier < 0:
-            raise ValueError("journal applied frontier cannot be negative")
+        if type(applied_frontier) is not int or applied_frontier < 0:
+            raise ValueError("journal applied frontier must be a nonnegative integer")
         with self._lock:
             self._validate_journal_identity(journal_id)
             self._validate_frontier(applied_frontier)
+
+    def validate_snapshot(self, state: Mapping[str, Any]) -> None:
+        counters = state["distributed"]
+        frontier = counters["journal_applied_frontier"]
+        sequences = counters["actor_sequences"]
+        credit = counters["update_credit"]
+        if type(credit) not in (int, float) or not 0 <= credit < 2**63:
+            raise ValueError("checkpoint update_credit must be finite and nonnegative")
+        for key in ("updates", "transitions"):
+            if type(counters[key]) is not int or not 0 <= counters[key] < 2**63:
+                raise ValueError(f"checkpoint {key} must be a nonnegative integer")
+        with self._lock:
+            self.validate_checkpoint(state["journal_id"], frontier)
+            expected = dict(
+                self._connection.execute(
+                    """SELECT session_id, MAX(sequence) FROM receipts r
+                   WHERE row_id <= ? AND NOT EXISTS (
+                     SELECT 1 FROM metadata WHERE key = 'quarantined:' || r.row_id
+                         AND value = lower(hex(r.payload_sha256))
+                   ) GROUP BY session_id""",
+                    (frontier,),
+                )
+            )
+        if (
+            not isinstance(sequences, Mapping)
+            or any(type(value) is not int or value < 0 for value in sequences.values())
+            or sequences != expected
+        ):
+            raise ValueError("checkpoint actor sequences differ from receipts at journal frontier")
+        key = "journal_position_sha256"
+        if key in state and state[key] != position_digest(state):
+            raise ValueError("checkpoint journal position digest mismatch")
 
     def _validate_journal_identity(self, journal_id: object) -> None:
         if journal_id != self.identity:

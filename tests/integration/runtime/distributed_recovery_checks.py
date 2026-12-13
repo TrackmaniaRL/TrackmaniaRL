@@ -156,7 +156,7 @@ def assert_metric_tail(root: Path) -> None:
             assert ("loss/actor" in events[-1]) == (count != 51)
 
 
-def assert_strict_recovery(root: Path) -> None:
+def assert_strict_recovery(root: Path, *, expired: bool = False) -> None:
     with _coordinator(root) as c:
         baseline = _save(c)
         history = c.run.run_dir / "events.jsonl"
@@ -164,7 +164,7 @@ def assert_strict_recovery(root: Path) -> None:
         assert _submit(c, _rollout(1))["accepted"]
         # The first two updates must happen before the second chunk
         # completely replaces the first in the two-slot replay.
-        c._last_heartbeats["cpu"] = monotonic()
+        c._last_heartbeats["cpu"] = monotonic() - (9999 if expired else 0)
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(coordinator_learning, "_checkpoint_if_due", lambda _c: None)
             c._learn()

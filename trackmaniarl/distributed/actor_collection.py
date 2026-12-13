@@ -174,15 +174,17 @@ def _wait_for_update_budget(context: CollectionContext) -> bool:
     runtime = context.runtime
     if not runtime.spec.distributed.strict_update_budget:
         return not runtime.stop.is_set()
-    if not runtime.collect_allowed.is_set():
-        logger.info("Actor %s waiting between episodes for learner update budget", runtime.actor_id)
-        release = getattr(context.environment, "release_controls", None)
-        if callable(release):
-            release()
-        release_idle = getattr(context.environment, "release_idle_session", None)
-        if callable(release_idle):
-            release_idle()
+    released = False
     while not runtime.collect_allowed.is_set():
+        if not released:
+            logger.info(
+                "Actor %s waiting between episodes for learner update budget", runtime.actor_id
+            )
+            for name in ("release_controls", "release_idle_session"):
+                release = getattr(context.environment, name, None)
+                if callable(release):
+                    release()
+            released = True
         if runtime.stop.wait(0.2):
             return False
         actor_watchdog.touch(runtime)

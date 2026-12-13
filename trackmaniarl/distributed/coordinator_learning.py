@@ -82,9 +82,7 @@ def settle_recovery_credit(coordinator: Coordinator) -> None:
         return
     loop = _LearningLoop(coordinator, _BatchPrefetcher(coordinator.run))
     try:
-        while coordinator.counters.update_credit >= 1.0 and replay_ready(
-            coordinator.run, coordinator.counters.transitions
-        ):
+        while has_ready_credit(coordinator):
             if coordinator._external_stop_requested():
                 raise InterruptedError("Stopped during strict journal replay")
             _perform_update(loop)
@@ -134,12 +132,14 @@ def _learning_step(loop: _LearningLoop) -> bool:
     return True
 
 
-def ready_to_update(coordinator: Coordinator) -> bool:
-    return (
-        coordinator.counters.update_credit >= 1.0
-        and replay_ready(coordinator.run, coordinator.counters.transitions)
-        and can_update(coordinator)
+def has_ready_credit(coordinator: Coordinator) -> bool:
+    return coordinator.counters.update_credit >= 1.0 and replay_ready(
+        coordinator.run, coordinator.counters.transitions
     )
+
+
+def ready_to_update(coordinator: Coordinator) -> bool:
+    return has_ready_credit(coordinator) and can_update(coordinator)
 
 
 def _perform_update(loop: _LearningLoop) -> None:

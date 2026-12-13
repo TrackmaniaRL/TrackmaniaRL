@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from trackmaniarl.core.builtins import TorchCheckpointCodec
 from trackmaniarl.distributed.coordinator_history import load_with_identity
-from trackmaniarl.distributed.journal import RolloutJournal
+from trackmaniarl.distributed.journal import RolloutJournal, position_digest
 
 
 def recovery_copy(  # noqa: PLR0913 - the rejected row digests must be explicit
@@ -63,6 +63,7 @@ def recovery_copy(  # noqa: PLR0913 - the rejected row digests must be explicit
             "journal_id": manifest["journal_id"],
             "training_run_id": manifest["training_run_id"],
         }
+        branch["journal_position_sha256"] = position_digest(branch)
         name = f"distributed-update-{state['distributed']['updates']:08d}.pt"
         path = stage / "checkpoints" / name
         codec.save(branch, path, overwrite=False)
@@ -79,11 +80,11 @@ def recovery_copy(  # noqa: PLR0913 - the rejected row digests must be explicit
 def _quarantine_rows(
     path: Path, state: Mapping[str, Any], rejected: Mapping[int, str]
 ) -> dict[str, Any]:
-    frontier = int(state["distributed"]["journal_applied_frontier"])
-    if min(rejected) <= frontier:
-        raise ValueError("cannot quarantine an already applied row")
+    frontier = state["distributed"]["journal_applied_frontier"]
     with closing(RolloutJournal(path)) as journal:
-        journal.validate_checkpoint(state["journal_id"], frontier)
+        journal.validate_snapshot(state)
+        if min(rejected) <= frontier:
+            raise ValueError("cannot quarantine an already applied row")
         delivery = journal.evaluation_delivery()
         if journal.pending_evaluation_promotions() or (
             delivery and (delivery[1] or delivery[2] > frontier)

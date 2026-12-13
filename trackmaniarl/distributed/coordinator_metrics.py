@@ -135,15 +135,17 @@ def check_actor_timeouts(coordinator: Coordinator) -> None:
     for actor_id, heartbeat in heartbeats:
         if now - heartbeat <= timeout:
             continue
-        _record_actor_timeout(coordinator, actor_id, now - heartbeat)
+        _record_actor_timeout(coordinator, actor_id, heartbeat)
 
 
-def _record_actor_timeout(coordinator: Coordinator, actor_id: str, silence_s: float) -> None:
+def _record_actor_timeout(coordinator: Coordinator, actor_id: str, heartbeat: float) -> None:
     with coordinator._lock:
+        if coordinator._last_heartbeats.get(actor_id) != heartbeat:
+            return
         coordinator._last_heartbeats.pop(actor_id, None)
         coordinator._timed_out_actors.discard(actor_id)
     coordinator.run.logger.log(
         "actor/timeout",
-        {"actor_id": actor_id, "silence_s": silence_s},
+        {"actor_id": actor_id, "silence_s": monotonic() - heartbeat},
         step=coordinator.counters.updates,
     )

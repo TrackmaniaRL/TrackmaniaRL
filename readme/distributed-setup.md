@@ -115,12 +115,20 @@ when choosing an update rate for long episodes.
    checkpoints, including milestone copies, can become too old for the current
    journal. Use a matching backup in that case.
 
-With `training.save_final_checkpoint` enabled, a fresh learner writes a
+A fresh online learner and a `learner_only` restore write a recovery
 baseline after any offline pretraining and before accepting rollouts. Allow
 time and disk space for this snapshot at startup. An interruption during
 ingest or a partial optimizer step preserves the last completed checkpoint.
 An oversized checkpoint fails before replacing that file or pruning journal
-rows. Disabling final saves also disables the startup recovery point.
+rows. The baseline is written even when `training.save_final_checkpoint` is false.
+
+Full resume checks receipt continuity against SQLite's last assigned row,
+then compares the saved session sequences with the applied WAL prefix.
+Quarantined payloads retain their receipts. New checkpoints also bind the
+journal position to the training counters with a digest. If these checks
+fail, preserve the original files and restore a matching backup. A complete
+rollback of both files to an earlier consistent backup cannot be detected
+without an independent record of later acknowledgements.
 
 Use the `best-eval-*` family for the reliable evaluated policy and
 `fastest-eval-*` for the fastest evaluated policy. A leader's evaluated weights
