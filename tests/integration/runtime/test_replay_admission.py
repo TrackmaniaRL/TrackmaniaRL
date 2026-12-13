@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from time import monotonic
@@ -18,7 +19,7 @@ from trackmaniarl.core.replay import (
 )
 from trackmaniarl.core.replay.readiness import replay_ready, validate_replay
 from trackmaniarl.core.runtime import resolve_run, validate_resolved_run
-from trackmaniarl.core.spec import RunSpec, TrainingSpec
+from trackmaniarl.core.spec import ComponentSpec, RunSpec, TrainingSpec
 from trackmaniarl.core.training import Trainer
 from trackmaniarl.distributed.coordinator import Coordinator
 from trackmaniarl.distributed.coordinator_learning import ready_to_update
@@ -70,35 +71,37 @@ def _local_spec(path: Path, **options: object) -> RunSpec:
     return RunSpec.model_validate(config)
 
 
-@pytest.mark.parametrize("validate_first", [False, True])
 def test_synthetic_experts_never_authorize_training(
-    tmp_path: Path, *, validate_first: bool
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
-    run = resolve_run(_local_spec(tmp_path, expert_fraction=0.5, expert_demo_time_s=20))
-    try:
-        if validate_first:
-            assert validate_resolved_run(run)["train/updates"] == 1
-        assert run.learner.state_dict() == {"updates": 0}
-        assert len(run.replay_store) == 0
-        with pytest.raises(ValueError, match="eligible demonstrations"):
-            Trainer(run).train()
-    finally:
-        run.logger.close()
+    spec = _local_spec(tmp_path, expert_fraction=0.5, expert_demo_time_s=20)
+    for stage in ("fresh", "after validation"):
+        run = resolve_run(spec.model_copy(update={"run_id": stage.replace(" ", "-")}))
+        with subtests.test(stage), closing(run.logger):
+            if stage == "after validation":
+                assert validate_resolved_run(run)["train/updates"] == 1
+            assert run.learner.state_dict() == {"updates": 0}
+            assert len(run.replay_store) == 0
+            with pytest.raises(ValueError, match="eligible demonstrations"):
+                Trainer(run).train()
 
 
-@pytest.mark.parametrize("name", ["PrioritizedSampler", "DemoMixSampler"])
-def test_sampler_seed_injection_and_explicit_override(tmp_path: Path, name: str) -> None:
-    config = runtime_spec(tmp_path).model_dump(mode="json")
-    config["seed"] = 71
-    sampler = config["components"]["sampler"]
-    sampler["class_path"] = f"trackmaniarl.core.replay:{name}"
-    for seed in (71, 29):
-        run = resolve_run(RunSpec.model_validate(config))
-        try:
-            assert run.sampler.state_dict()["rng"] == random.Random(seed).getstate()
-        finally:
-            run.logger.close()
-        sampler["kwargs"] = {"seed": 29}
+def test_sampler_seed_injection_and_explicit_override(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    spec = runtime_spec(tmp_path).model_copy(update={"seed": 71})
+    for name in ("PrioritizedSampler", "DemoMixSampler"):
+        for override in (None, 29):
+            with subtests.test(sampler=name, override=override):
+                sampler = ComponentSpec(
+                    class_path=f"trackmaniarl.core.replay:{name}",
+                    kwargs={} if override is None else {"seed": override},
+                )
+                components = spec.components.model_copy(update={"sampler": sampler})
+                run = resolve_run(spec.model_copy(update={"components": components}))
+                with closing(run.logger):
+                    seed = spec.seed if override is None else override
+                    assert run.sampler.state_dict()["rng"] == random.Random(seed).getstate()
 
 
 def test_credit_starvation_is_visible_and_padding_enables_updates(tmp_path: Path) -> None:
@@ -152,10 +155,10 @@ def _fragment(coordinator: Coordinator, actor: str, offset: int) -> None:
     coordinator._drain_rollouts(64)
 
 
-@pytest.mark.parametrize("name", ["UniformSampler", "PrioritizedSampler", "DemoMixSampler"])
-def test_strict_budget_tracks_complete_multi_actor_horizons(tmp_path: Path, name: str) -> None:
+def test_strict_budget_tracks_complete_multi_actor_horizons(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     config = runtime_spec(tmp_path).model_dump(mode="json")
-    config["components"]["sampler"] = {"class_path": f"trackmaniarl.core.replay:{name}"}
     config["training"] = {
         "batch_size": 4,
         "n_step": 3,
@@ -167,7 +170,15 @@ def test_strict_budget_tracks_complete_multi_actor_horizons(tmp_path: Path, name
         "rollout_chunk_transitions": 2,
         "max_update_credit": 2,
     }
-    run = resolve_run(RunSpec.model_validate(config))
+    for name in ("UniformSampler", "PrioritizedSampler", "DemoMixSampler"):
+        with subtests.test(sampler=name):
+            config["run_id"] = name
+            config["components"]["sampler"] = {"class_path": f"trackmaniarl.core.replay:{name}"}
+            _check_horizon_admission(tmp_path, RunSpec.model_validate(config))
+
+
+def _check_horizon_admission(tmp_path: Path, spec: RunSpec) -> None:
+    run = resolve_run(spec)
     options = CoordinatorConfig(
         "127.0.0.1:0", _DISTRIBUTED_TOKEN, "test", demo_paths=(tmp_path / "demo",)
     )

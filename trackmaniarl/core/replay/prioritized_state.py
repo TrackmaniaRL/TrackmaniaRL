@@ -49,7 +49,9 @@ def update_priorities(sampler: PrioritizedSampler, update: PriorityUpdate) -> No
             value = abs(float(priority)) + sampler.priority_epsilon
             if not isfinite(value):
                 raise ValueError("PER priorities must be finite")
-            _validate_mass(sampler, value, len(store))
+            # Future rows inherit the maximum. Bound mass by the full ring,
+            # matching restore even while the replay is still filling.
+            _validate_mass(sampler, value, sampler._tree.size if sampler._tree else len(store))
             sampler._maximum_priority = max(sampler._maximum_priority, value)
             if sampler._tree is None:
                 sampler._fallback_priorities[transition_id] = value
@@ -120,10 +122,11 @@ def _load_array_state(sampler: PrioritizedSampler, state: Mapping[str, Any]) -> 
     if (
         not isfinite(maximum)
         or maximum <= 0
-        or any(not isfinite(p) or p <= 0 for p in restored.values())
+        or np.any(priorities > maximum)
+        or any(not isfinite(p) or not 0 < p <= maximum for p in restored.values())
     ):
         raise ValueError("Invalid PER checkpoint priorities")
-    _validate_mass(sampler, maximum, slots.size)
+    _validate_mass(sampler, maximum, max(slots.size, len(restored)))
     sampler._priorities, sampler._slot_ids = priorities, slots
     sampler._fallback_priorities = restored
     sampler._maximum_priority = maximum

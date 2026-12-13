@@ -6,6 +6,7 @@ import random
 from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
+from decimal import Decimal
 from math import ceil, floor
 from typing import Any, NotRequired, TypedDict, Unpack
 
@@ -34,9 +35,16 @@ class DemoMixSampler:
         self.max_demo_fraction = config.max_demo_fraction
         self._rng = random.Random(seed)
 
+    def _bounds(self, batch_size: int) -> tuple[int, int]:
+        # Preserve decimal configuration boundaries such as 0.14 * 100 = 14.
+        return (
+            ceil(Decimal(str(self.min_demo_fraction)) * batch_size),
+            floor(Decimal(str(self.max_demo_fraction)) * batch_size),
+        )
+
     def validate_expert_pool(self, store: ReplayStore, request: BatchRequest) -> None:
-        minimum = ceil(self.min_demo_fraction * request.batch_size)
-        if minimum > floor(self.max_demo_fraction * request.batch_size):
+        minimum, maximum = self._bounds(request.batch_size)
+        if minimum > maximum:
             raise ValueError("No integer demo count satisfies the configured fractions")
         if minimum:
             ids = _eligible_n_step_ids(store, request)
@@ -46,6 +54,13 @@ class DemoMixSampler:
     def can_sample(self, store: ReplayStore, request: BatchRequest) -> bool:
         if request.sequence_length != 1 or len(store) < request.batch_size:
             return False
+        minimum, maximum = self._bounds(request.batch_size)
+        if minimum > maximum:
+            return False
+
+        def fits(demos: int, online: int) -> bool:
+            return demos >= minimum and online >= request.batch_size - min(demos, maximum)
+
         if type(store) is InMemoryReplayStore:
             # Stop once the batch fits. Further demonstrations can only lower
             # the number of online rows needed by the greedy allocation.
@@ -58,17 +73,11 @@ class DemoMixSampler:
                         demos += 1
                     else:
                         online += 1
-                    if demos + online >= request.batch_size and self._fits(
-                        demos, online, request.batch_size
-                    ):
+                    if demos + online >= request.batch_size and fits(demos, online):
                         return True
                 return False
         partition = self._partition(store, _eligible_n_step_ids(store, request))
-        return self._fits(len(partition.demos), len(partition.online), request.batch_size)
-
-    def _fits(self, demos: int, online: int, batch_size: int) -> bool:
-        count = self._demo_count(demos, batch_size)
-        return count >= ceil(self.min_demo_fraction * batch_size) and online >= batch_size - count
+        return fits(len(partition.demos), len(partition.online))
 
     def sample(self, store: ReplayStore, request: BatchRequest) -> TrainingBatch:
         if request.sequence_length != 1:
@@ -97,8 +106,10 @@ class DemoMixSampler:
         return _DemoPartition(demos, online)
 
     def _choose(self, partition: _DemoPartition, batch_size: int) -> tuple[list[int], int]:
-        demo_count = self._demo_count(len(partition.demos), batch_size)
-        minimum = ceil(self.min_demo_fraction * batch_size)
+        minimum, maximum = self._bounds(batch_size)
+        if minimum > maximum:
+            raise RuntimeError("No integer demo count satisfies the configured fractions")
+        demo_count = min(maximum, len(partition.demos))
         if demo_count < minimum:
             raise RuntimeError(
                 f"Need {minimum} demo transitions for this batch, replay has {len(partition.demos)}"
@@ -129,9 +140,6 @@ class DemoMixSampler:
             for transition_id, value in zip(transition_ids, items, strict=True)
             if _is_demo(value.info)
         ]
-
-    def _demo_count(self, available: int, batch_size: int) -> int:
-        return min(floor(self.max_demo_fraction * batch_size), available)
 
     def update_priorities(self, update: PriorityUpdate) -> None:
         del update

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import pickle
 import sys
 import threading
@@ -38,58 +39,51 @@ def test_torch_checkpoint_rejects_executable_pickle_and_cleans_up(tmp_path: Path
     assert list(tmp_path.iterdir()) == [target]
 
 
-@pytest.mark.parametrize(
-    "version",
-    ["2.12.1+cpu", "2.14.1+cu128"],
-)
 def test_torch_checkpoint_rejects_unsupported_versions_before_deserializing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
 ) -> None:
-    called = False
-
     def unexpected_load(*args: Any, **kwargs: Any) -> None:
-        nonlocal called
-        called = True
+        pytest.fail("Unsafe version reached deserialization")
 
-    monkeypatch.setattr(torch, "__version__", version)
     monkeypatch.setattr(torch, "load", unexpected_load)
-    with pytest.raises(RuntimeError, match="Cannot load a checkpoint with this PyTorch version"):
-        builtins._load_torch_checkpoint(tmp_path / "checkpoint")
-    assert not called
+    for version in ("2.12.1+cpu", "2.14.1+cu128"):
+        with subtests.test(version=version):
+            monkeypatch.setattr(torch, "__version__", version)
+            with pytest.raises(
+                RuntimeError, match="Cannot load a checkpoint with this PyTorch version"
+            ):
+                builtins._load_torch_checkpoint(tmp_path / "checkpoint")
 
 
-@pytest.mark.parametrize("codec", [JsonCheckpointCodec(), TorchCheckpointCodec()])
-def test_interrupt_before_replace_preserves_previous_checkpoint(
+@pytest.mark.parametrize(
+    "codec", [JsonCheckpointCodec(), TorchCheckpointCodec()], ids=["json", "torch"]
+)
+def test_checkpoint_atomicity_under_interruption_and_overlapping_retries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codec: Any
 ) -> None:
     target = tmp_path / "state.checkpoint"
     codec.save({"updates": 7}, target)
+    replace = os.replace
 
     def interrupt(source: Path, destination: Path) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(builtins.os, "replace", interrupt)
+    monkeypatch.setattr(os, "replace", interrupt)
     with pytest.raises(KeyboardInterrupt):
         codec.save({"updates": 8}, target)
     assert codec.load(target) == {"updates": 7}
     assert list(tmp_path.iterdir()) == [target]
 
-
-@pytest.mark.parametrize("codec", [JsonCheckpointCodec(), TorchCheckpointCodec()])
-def test_overlapping_checkpoint_saves_publish_one_complete_state(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codec: Any
-) -> None:
-    target = tmp_path / "state.checkpoint"
+    # Both retries must see a clean staging area and the original saved checkpoint.
     barrier = threading.Barrier(2, timeout=10)
-    replace = builtins.os.replace
 
     def overlap(source: Path, destination: Path) -> None:
         barrier.wait()
         replace(source, destination)
 
-    monkeypatch.setattr(builtins.os, "replace", overlap)
+    monkeypatch.setattr(os, "replace", overlap)
     with ThreadPoolExecutor(max_workers=2) as executor:
-        futures = [executor.submit(codec.save, {"updates": value}, target) for value in (1, 2)]
+        futures = [executor.submit(codec.save, {"updates": value}, target) for value in (8, 9)]
         completed = 0
         for future in futures:
             try:
@@ -100,7 +94,7 @@ def test_overlapping_checkpoint_saves_publish_one_complete_state(
                 # This must remain an explicit failure, never a corrupt successful save.
                 assert sys.platform == "win32"
     assert completed >= 1
-    assert codec.load(target) in ({"updates": 1}, {"updates": 2})
+    assert codec.load(target) in ({"updates": 8}, {"updates": 9})
     assert list(tmp_path.iterdir()) == [target]
 
 

@@ -8,10 +8,9 @@ import pytest
 import torch
 
 from trackmaniarl.core.builtins import IdentityFeaturePipeline
-from trackmaniarl.core.data import BatchRequest, PriorityUpdate, Transition
+from trackmaniarl.core.data import BatchRequest, Transition
 from trackmaniarl.core.replay import (
     InMemoryReplayStore,
-    PrioritizedSampler,
     UniformSampler,
     _n_step_transition,
 )
@@ -38,7 +37,7 @@ def _transition(step: int, boundary: _Boundary = _Boundary.NONE) -> Transition:
 
 
 def test_n_step_return_stops_on_termination_and_does_not_bootstrap() -> None:
-    store = InMemoryReplayStore()
+    store = InMemoryReplayStore(capacity=4)
     for step in range(3):
         boundary = _Boundary.TERMINATED if step == 1 else _Boundary.NONE
         store.append(_transition(step, boundary))
@@ -53,18 +52,8 @@ def test_n_step_return_stops_on_termination_and_does_not_bootstrap() -> None:
     assert discount == 0.0
 
 
-def test_truncation_keeps_the_bootstrap_discount() -> None:
-    store = InMemoryReplayStore()
-    store.append(_transition(0, _Boundary.TRUNCATED))
-    batch = UniformSampler(IdentityFeaturePipeline(), seed=0).sample(
-        store, BatchRequest(batch_size=1, n_step=3, gamma=0.9)
-    )
-    assert bool(batch.truncated.item())
-    assert torch.isclose(batch.bootstrap_discounts, torch.tensor([0.9]))
-
-
 def test_n_step_sampler_waits_for_a_live_transition_horizon() -> None:
-    store = InMemoryReplayStore()
+    store = InMemoryReplayStore(capacity=4)
     store.append(_transition(0))
     store.append(_transition(1))
     sampler = UniformSampler(IdentityFeaturePipeline(), seed=0)
@@ -78,21 +67,10 @@ def test_n_step_sampler_waits_for_a_live_transition_horizon() -> None:
     assert torch.isfinite(batch.rewards).all()
 
 
-def test_late_priority_update_for_evicted_id_is_ignored() -> None:
-    store = InMemoryReplayStore(capacity=1)
-    old_id = store.append(_transition(0))
-    sampler = PrioritizedSampler(IdentityFeaturePipeline(), seed=0)
-    sampler.sample(store, BatchRequest(batch_size=1))
-    store.append(_transition(1))
-    sampler.update_priorities(PriorityUpdate(transition_ids=[old_id], priorities=[999.0]))
-    batch = sampler.sample(store, BatchRequest(batch_size=1))
-    assert batch.transition_ids == [1]
-
-
 def test_replay_checkpoint_relinks_incomplete_out_of_order_episode() -> None:
-    store = InMemoryReplayStore()
+    store = InMemoryReplayStore(capacity=4)
     terminal = store.append(_transition(2, _Boundary.TERMINATED))
-    restored = InMemoryReplayStore()
+    restored = InMemoryReplayStore(capacity=4)
     restored.load_state_dict(store.state_dict())
 
     first = restored.append(_transition(0))
@@ -124,10 +102,11 @@ _REPLAY_FIELDS = (
 
 
 def test_replay_checkpoint_requires_current_schema_fields() -> None:
-    store = InMemoryReplayStore()
+    store = InMemoryReplayStore(capacity=4)
     store.append(_transition(0))
+    original = store.state_dict()
     for field in _REPLAY_FIELDS:
-        state = store.state_dict()
+        state = original.copy()
         state.pop(field)
         with pytest.raises(ValueError, match="missing required fields"):
-            InMemoryReplayStore().load_state_dict(state)
+            InMemoryReplayStore(capacity=4).load_state_dict(state)

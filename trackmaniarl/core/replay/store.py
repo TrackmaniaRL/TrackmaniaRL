@@ -102,6 +102,8 @@ class InMemoryReplayStore:
             return transition_id
 
     def _append_locked(self, transition: Transition) -> tuple[TransitionId, Transition | None]:
+        if transition.next_observation is None and not transition.terminated:
+            raise ValueError("Nonterminal replay transitions require a next observation")
         self._allocate_columns(transition)
         assert self._observations is not None
         assert self._actions is not None

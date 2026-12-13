@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from random import Random
 
-import pytest
-
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.replay.sequence_index import SequenceIndex
 from trackmaniarl.core.replay.store import InMemoryReplayStore
@@ -20,13 +18,10 @@ def _eligible(store: InMemoryReplayStore, length: int, n_step: int) -> set[int]:
     }
 
 
-@pytest.mark.parametrize(("length", "n_step"), [(2, 1), (3, 3)])
-def test_incremental_index_matches_full_scan_with_interleaved_eviction(
-    length: int, n_step: int
-) -> None:
-    rng = Random(18)
+def test_incremental_indexes_match_full_scan_with_interleaved_eviction() -> None:
+    rng, draws = Random(18), Random(19)
     store = InMemoryReplayStore(capacity=31)
-    index = SequenceIndex(store, length, n_step)
+    indexes = (SequenceIndex(store, 2, 1), SequenceIndex(store, 3, 3))
     steps = [0, 0, 0]
     episodes = [0, 0, 0]
     for iteration in range(400):
@@ -49,9 +44,11 @@ def test_incremental_index_matches_full_scan_with_interleaved_eviction(
         episodes[actor] += int(ended)
         # Multiple mutations between samples and skipped history are both common.
         if iteration % 4 == 0:
-            index.synchronize()
-            expected = _eligible(store, length, n_step)
-            assert {item for item in index.ids if item is not None} == expected
-            assert int(index.tree.total) == len(expected)
-            if expected:
-                assert set(index.draw(rng, len(expected))) == expected
+            for index in indexes:
+                case = (iteration, index.length, index.n_step)
+                index.synchronize()
+                expected = _eligible(store, index.length, index.n_step)
+                assert {item for item in index.ids if item is not None} == expected, case
+                assert int(index.tree.total) == len(expected), case
+                if expected:
+                    assert set(index.draw(draws, len(expected))) == expected, case
