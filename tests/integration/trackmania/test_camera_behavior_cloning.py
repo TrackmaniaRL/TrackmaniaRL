@@ -33,7 +33,7 @@ from trackmaniarl.trackmania.vision_environment import VisionEnvironmentFactory
 CONFIG_FIXTURE = Path(__file__).resolve().parents[3] / "examples" / "camera-gru-iqn.yaml"
 
 
-def _prepare(tmp_path: Path) -> tuple[Path, Path]:
+def _prepare_config(tmp_path: Path) -> Path:
     config = yaml.safe_load(CONFIG_FIXTURE.read_text(encoding="utf-8"))
     map_path = tmp_path / "map.Map.Gbx"
     map_path.write_bytes(b"synthetic map")
@@ -60,6 +60,11 @@ def _prepare(tmp_path: Path) -> tuple[Path, Path]:
     }
     config_path = tmp_path / "bc.yaml"
     config_path.write_text(yaml.safe_dump(config))
+    return config_path
+
+
+def _prepare(tmp_path: Path) -> tuple[Path, Path]:
+    config_path = _prepare_config(tmp_path)
     demos = tmp_path / "demos"
     demos.mkdir()
     contract = recording_contract(config_path)
@@ -81,7 +86,6 @@ def _prepare(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> None:
-    torch.set_num_threads(2)
     config_path, demos = _prepare(tmp_path)
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     options = config["components"]["learner"]["kwargs"]
@@ -157,7 +161,9 @@ def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> No
         target.logger.close()
 
 
-def test_bc_sequences_do_not_cross_laps_and_duplicates_are_rejected(tmp_path: Path) -> None:
+def test_bc_sequences_do_not_cross_laps_and_duplicates_are_rejected(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     config, demos = _prepare(tmp_path)
     pipeline = DrivingVisionFeaturePipeline()
     contract = recording_contract(config)
@@ -168,14 +174,17 @@ def test_bc_sequences_do_not_cross_laps_and_duplicates_are_rejected(tmp_path: Pa
     assert labels.tolist() == [40, 40]
     with np.load(demos / "lap-0.npz") as archive:
         data = dict(archive)
-    data["frames"][:, -3:] = 255
-    np.savez(demos / "copy.npz", **data)
-    with pytest.raises(ValueError, match="duplicate"):
-        load_episodes(demos, pipeline, contract)
+    cropped = data["frames"].copy()
+    cropped[:, -3:] = 255
+    for field, altered in (("frames", cropped), ("actions", np.full_like(data["actions"], 41))):
+        with subtests.test(changed=field):
+            np.savez(demos / "copy.npz", **{**data, field: altered})
+            with pytest.raises(ValueError, match="duplicate"):
+                load_episodes(demos, pipeline, contract)
 
 
 def test_recording_configuration_rejects_issued_or_window_capture(tmp_path: Path) -> None:
-    path, _ = _prepare(tmp_path)
+    path = _prepare_config(tmp_path)
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
     kwargs = config["components"]["environment"]["kwargs"]
     kwargs["include_command_history"] = True
@@ -211,7 +220,6 @@ def test_gru_bc_ignores_synthetic_prefix_and_matches_live_steps(tmp_path: Path) 
 
 
 def test_camera_demos_replay_real_pairs_with_bootstrap_and_imitation(tmp_path: Path) -> None:
-    torch.set_num_threads(2)
     config_path, demos = _prepare(tmp_path)
     config = yaml.safe_load(config_path.read_text())
     factory = VisionEnvironmentFactory(**config["components"]["environment"]["kwargs"])

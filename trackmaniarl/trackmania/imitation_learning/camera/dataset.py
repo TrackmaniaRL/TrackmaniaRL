@@ -29,7 +29,8 @@ def load_episodes(
     directory: Path, pipeline: DrivingVisionFeaturePipeline, contract: dict[str, Any]
 ) -> list[DrivingEpisode]:
     episodes: list[DrivingEpisode] = []
-    seen: set[str] = set()
+    seen_sources: set[str] = set()
+    seen_inputs: set[str] = set()
     if pipeline.config.control_history != "measured":
         raise ValueError("human demonstrations require measured control history")
     for path in sorted(directory.glob("*.npz")):
@@ -47,16 +48,19 @@ def load_episodes(
         vehicle = torch.stack([item["vehicle"] for item in observations])
         labels = torch.from_numpy(actions.astype(np.int64))
         digest = hashlib.sha256()
-        for tensor in (images, vehicle, labels):
+        # Relabeling the same lap must not let model inputs cross the split.
+        # Archive digests in the dataset manifest still cover the labels.
+        for tensor in (images, vehicle):
             digest.update(tensor.contiguous().numpy())
         effective = digest.hexdigest()
         source = str(data.get("source_lap_id", effective))
         estimator = str(data.get("label_estimator", "legacy-packet-mean-v1"))
-        if source in seen or effective in seen:
+        if source in seen_sources or effective in seen_inputs:
             raise ValueError(
                 f"{path}: duplicate source lap or effective episode after preprocessing"
             )
-        seen.update((source, effective))
+        seen_sources.add(source)
+        seen_inputs.add(effective)
         if episodes and estimator != episodes[0].estimator:
             raise ValueError("separate recordings with different camera label estimators")
         episodes.append(DrivingEpisode(path, images, vehicle, labels, source, estimator))
