@@ -6,9 +6,12 @@ include NOTICE
 include SECURITY.md
 recursive-include readme *.md
 recursive-include docs/assets *.png *.jpg
+recursive-exclude docs/assets *.gif
+include docs/assets/trackmaniarl-neural-flow.gif
 include docs/diagrams/arial-widths.json
 include .github/workflows/ci.yml .github/workflows/release.yml
 recursive-include tools/record_rl1168 *.py
+include tools/vision_qr1167/returns.py
 recursive-include tools/tmrl_native1164 *.py
 recursive-include trackmaniarl/recipes *.yaml
 recursive-include docs/diagrams *.md *.spec.json *.py *.excalidraw *.svg *.png *.html

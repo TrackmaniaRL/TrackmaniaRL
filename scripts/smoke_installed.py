@@ -108,12 +108,32 @@ def main() -> None:
         with (starter / "pyproject.toml").open("rb") as source:
             project = tomllib.load(source)
         assert project["tool"]["uv"]["sources"]["torch"]["index"] == "pytorch-cpu"
+        from trackmaniarl.recipes.cpu import CueEnvironment
+
+        default = trackmaniarl.cpu_dqn()
+        score = trackmaniarl.evaluate(trackmaniarl.initial_policy(default), CueEnvironment())
+        assert score["score"] < 24
+        reference = trackmaniarl.fit(default, directory=work)
+        assert reference.evaluation == {"score": 24.0, "trials": 4.0}
+        # The generated YAML replaces the bundled encoder with an installed extension.
         result = trackmaniarl.fit(starter / "run.yaml")
         assert result.last_checkpoint
         assert result.policy_path
         assert result.updates == 180
         actor = trackmaniarl.load_policy(result.policy_path)
         assert actor.predict([0.0, 1.0, 0.0]) == 1
+        assert trackmaniarl.evaluate(actor, CueEnvironment()) == reference.evaluation
+        _run([*cli, "export-policy", "run.yaml", str(result.last_checkpoint), "actor.pt"], starter)
+        output = _run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                "import trackmaniarl as tm; print(tm.load_policy('actor.pt').predict([0, 0, 1]))",
+            ],
+            starter,
+        )
+        assert output.strip() == "2"
         resumed = trackmaniarl.fit(starter / "run.yaml", resume=result.checkpoints[0])
         assert resumed.evaluation == result.evaluation == {"score": 24.0, "trials": 4.0}
         _validate_game_configurations(work / "game")
