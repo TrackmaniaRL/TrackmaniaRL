@@ -98,20 +98,23 @@ def test_ghost_demonstration_loads_as_finishing_transitions(tmp_path: Path) -> N
     assert transitions[-1].terminated
 
 
-@pytest.mark.parametrize("uid", ["../escaped", r"..\escaped"])
-def test_ghost_import_rejects_unsafe_uid_before_writing(tmp_path: Path, uid: str) -> None:
+def test_ghost_import_rejects_unsafe_uid_before_writing(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     ghost = _left_turn_ghost(tmp_path / "ghost.json")
     document = json.loads(ghost.read_text(encoding="utf-8"))
-    document["map_uid"] = uid
-    ghost.write_text(json.dumps(document), encoding="utf-8")
-    for override in (None, uid):
-        with pytest.raises(ValueError, match=r"map UID|asset path"):
-            build_ghost_assets(
-                GhostAssetRequest(
-                    ghost, tmp_path / "map.Map.Gbx", tmp_path / "assets", map_uid=override
-                )
-            )
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["ghost.json"]
+    for uid in ("../escaped", r"..\escaped"):
+        document["map_uid"] = uid
+        ghost.write_text(json.dumps(document), encoding="utf-8")
+        for override in (None, uid):
+            with subtests.test(uid=uid, override=override):
+                with pytest.raises(ValueError, match=r"map UID|asset path"):
+                    build_ghost_assets(
+                        GhostAssetRequest(
+                            ghost, tmp_path / "map.Map.Gbx", tmp_path / "assets", map_uid=override
+                        )
+                    )
+                assert sorted(path.name for path in tmp_path.iterdir()) == ["ghost.json"]
 
 
 def test_ghost_import_rejects_output_symlink_before_any_write(tmp_path: Path) -> None:

@@ -110,21 +110,25 @@ def test_evaluation_stop_requires_consecutive_successful_batches() -> None:
     assert "evaluation target passed 2 consecutive times" in coordinator._evaluation_stop_reason
 
 
-@pytest.mark.parametrize("source", ["elapsed_fallback", None])
 def test_missing_clock_preserves_finish_rate_without_promoting_policy(
-    tmp_path: Path, source: str | None
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
     events: list[tuple[str, dict[str, Any]]] = []
     checkpoints: list[EvaluationCheckpointKind] = []
     ingestor = _EvaluationIngestor(_evaluation_coordinator(tmp_path, events, checkpoints))
-    result = {**_finished_evaluation(0.001), "finish_time_source": source}
-    ingestor.ingest([result, result])
-    summary = next(payload for event, payload in events if event == "eval/summary")
-    assert summary["finish_rate"] == 1
-    assert summary["race_clock_finishes"] == 0
-    assert summary["finish_time_mean_s"] is None
-    assert summary["sub_40_rate"] == 0
-    assert checkpoints == []
+    for source in ("elapsed_fallback", None):
+        with subtests.test(clock_source=source):
+            result = {**_finished_evaluation(0.001), "finish_time_source": source}
+            before = len(events)
+            ingestor.ingest([result, result])
+            summary = next(payload for event, payload in events[before:] if event == "eval/summary")
+            assert summary["finish_rate"] == 1
+            assert summary["race_clock_finishes"] == 0
+            assert summary["finish_time_mean_s"] is None
+            assert summary["sub_40_rate"] == 0
+            assert checkpoints == []
+    ingestor.ingest([_finished_evaluation(35.0), _finished_evaluation(36.0)])
+    assert checkpoints == [EvaluationCheckpointKind.RELIABLE, EvaluationCheckpointKind.FASTEST]
 
 
 def test_no_finish_profiles_report_peak_progress_separately_from_final(tmp_path: Path) -> None:

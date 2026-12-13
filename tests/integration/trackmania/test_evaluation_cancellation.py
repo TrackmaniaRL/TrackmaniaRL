@@ -43,12 +43,19 @@ class _StoppedEnvironment(_ScenarioEnvironment):
         self.closed = True
 
 
-@pytest.mark.parametrize("scenario", ["paused_reset", "mid_trial", "between_trials"])
 def test_stop_file_cancels_without_waiting_for_focus_and_preserves_results(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
 ) -> None:
     _patch_geometry(monkeypatch)
     monkeypatch.setattr("trackmaniarl.trackmania.evaluation.sleep", lambda _: None)
+    for scenario in ("paused_reset", "mid_trial", "between_trials"):
+        with subtests.test(scenario):
+            directory = tmp_path / scenario
+            directory.mkdir()
+            _assert_cancelled_evaluation(directory, scenario)
+
+
+def _assert_cancelled_evaluation(tmp_path: Path, scenario: str) -> None:
     stop_file = tmp_path / "STOP"
     environment = _StoppedEnvironment(stop_file, scenario)
     evaluator = TrackmaniaEvaluator(
@@ -82,9 +89,8 @@ def test_stop_file_cancels_without_waiting_for_focus_and_preserves_results(
         )
 
 
-@pytest.mark.parametrize("replace_checkpoint", [False, True])
 def test_evaluation_binds_checkpoint_bytes_and_rejects_replacement(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, replace_checkpoint: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _patch_geometry(monkeypatch)
     checkpoint = tmp_path / "model.pt"
@@ -99,13 +105,13 @@ def test_evaluation_binds_checkpoint_bytes_and_rejects_replacement(
         )
     )
     evaluator.set_checkpoint(checkpoint)
-    if replace_checkpoint:
-        checkpoint.write_bytes(b"different checkpoint")
-        with pytest.raises(RuntimeError, match="Checkpoint changed"):
-            evaluator.evaluate(_EvaluationPolicy())
-        assert not (tmp_path / "evaluation.json").exists()
-    else:
+    evaluator.evaluate(_EvaluationPolicy())
+    path = tmp_path / "evaluation.json"
+    previous = path.read_bytes()
+    artifact = json.loads(previous)
+    assert artifact["checkpoint_sha256"] == hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+    assert artifact["status"] == "complete"
+    checkpoint.write_bytes(b"different checkpoint")
+    with pytest.raises(RuntimeError, match="Checkpoint changed"):
         evaluator.evaluate(_EvaluationPolicy())
-        artifact = json.loads((tmp_path / "evaluation.json").read_text())
-        assert artifact["checkpoint_sha256"] == hashlib.sha256(checkpoint.read_bytes()).hexdigest()
-        assert artifact["status"] == "complete"
+    assert path.read_bytes() == previous

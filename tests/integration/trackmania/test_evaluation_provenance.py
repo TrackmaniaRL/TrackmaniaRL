@@ -16,6 +16,7 @@ from tests.integration.trackmania.test_scaffold_evaluation import (
 )
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest
 from trackmaniarl.core.environment_errors import EnvironmentPausedError
+from trackmaniarl.core.spec import EvaluationSuiteSpec
 from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator
 
 
@@ -57,21 +58,22 @@ class _ScenarioFactory:
         return _ScenarioEnvironment(self.scenario)
 
 
-@pytest.mark.parametrize(
-    "scenario",
-    [
-        "finished",
-        "telemetry_error",
-        "capture_interruption",
-    ],
-)
 def test_every_declared_trial_retains_its_termination_reason(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
 ) -> None:
     _patch_geometry(monkeypatch)
+    suite = _evaluation_suite(tmp_path, trials_per_map=3)
+    for scenario in ("finished", "telemetry_error", "capture_interruption"):
+        with subtests.test(scenario):
+            directory = tmp_path / scenario
+            directory.mkdir()
+            _check_trial_provenance(directory, scenario, suite)
+
+
+def _check_trial_provenance(tmp_path: Path, scenario: str, suite: EvaluationSuiteSpec) -> None:
     evaluator = TrackmaniaEvaluator(
         EvaluatorRuntimeRequest(
-            _evaluation_suite(tmp_path, trials_per_map=3),
+            suite,
             _ScenarioFactory(scenario),
             _IdentityPipeline(),
             max_episode_steps=2,
@@ -80,7 +82,7 @@ def test_every_declared_trial_retains_its_termination_reason(
     )
     metrics = evaluator.evaluate(_EvaluationPolicy())
     trials = json.loads((tmp_path / "evaluation.json").read_text())["trials"]
-    assert len(trials) == 3
+    assert [trial["trial_index"] for trial in trials] == [0, 1, 2]
     assert all(item["termination_reason"] == scenario for item in trials)
     assert metrics["eval/finish_rate"] == float(scenario == "finished")
     assert all(item["progress_pct"] == 23.0 for item in trials)

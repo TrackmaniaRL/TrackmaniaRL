@@ -82,23 +82,24 @@ def test_manifest_allows_resume_without_the_original_warm_start(tmp_path: Path) 
     assert first == second
 
 
-def test_training_checkpoint_rejects_changed_training_config(tmp_path: Path) -> None:
+def test_resume_checks_schema_training_identity_and_hyperparameters(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     spec = ppo_spec(tmp_path)
     checkpoint = _checkpoint_partial_replay(spec)
     training = spec.training.model_copy(update={"gamma": 0.5})
-    changed = spec.model_copy(update={"training": training})
-
-    with pytest.raises(ValueError, match=r"run fingerprint mismatch.*section:training"):
-        _restore_partial_replay(changed, checkpoint)
-
-
-def test_training_checkpoint_rejects_outdated_schema(tmp_path: Path) -> None:
-    spec = ppo_spec(tmp_path)
-    checkpoint = dict(_checkpoint_partial_replay(spec))
-    checkpoint["schema_version"] = "1.0"
-
-    with pytest.raises(ValueError, match="Unsupported training checkpoint schema"):
-        _restore_partial_replay(spec, checkpoint)
+    with (
+        subtests.test("changed discount"),
+        pytest.raises(ValueError, match=r"run fingerprint mismatch.*section:training"),
+    ):
+        _restore_partial_replay(spec.model_copy(update={"training": training}), checkpoint)
+    with (
+        subtests.test("outdated schema"),
+        pytest.raises(ValueError, match="Unsupported training checkpoint schema"),
+    ):
+        _restore_partial_replay(spec, {**checkpoint, "schema_version": "1.0"})
+    with subtests.test("mislabeled seed"), pytest.raises(ValueError, match="training_seed"):
+        _restore_partial_replay(spec, {**checkpoint, "training_seed": spec.training_seed + 1})
 
 
 def test_checkpoint_decompression_has_a_configured_limit(tmp_path: Path) -> None:

@@ -75,26 +75,23 @@ def test_equal_times_do_not_generate_pairs_or_fabricate_an_agreement() -> None:
     assert all(row["pairs"] == 0 and row["agreement"] is None for row in report["variants"])
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
+def test_invalid_measurements_and_factors_cannot_bias_the_comparison(
+    subtests: pytest.Subtests,
+) -> None:
+    episode = next(synthetic_episodes())
+    for field, value in (
         ("return", math.nan),
         ("finish_time_s", 0),
         ("reward/projected_velocity", None),
         ("reward/projected_velocity", math.inf),
-    ],
-)
-def test_invalid_measurements_cannot_bias_the_comparison(field: str, value: object) -> None:
-    episode = next(synthetic_episodes())
-    with pytest.raises(ValueError, match="Expected"):
-        audit([{**episode, field: value}])
+    ):
+        with subtests.test(field=field, value=value), pytest.raises(ValueError, match="Expected"):
+            audit([episode, {**episode, field: value}])
+    for factor in (math.nan, math.inf, -1):
+        with subtests.test(factor=factor), pytest.raises(ValueError, match="factors"):
+            audit([episode], factors=[factor])
 
 
 def test_unknown_clock_or_only_failed_attempts_cannot_produce_a_ranking() -> None:
     with pytest.raises(ValueError, match="No completed laps"):
         audit([{"finished": 1, "finish_time_s": 33}, {"finished": 0}])
-
-
-def test_invalid_factor_is_rejected() -> None:
-    with pytest.raises(ValueError, match="factors"):
-        audit(synthetic_episodes(), factors=[math.nan])

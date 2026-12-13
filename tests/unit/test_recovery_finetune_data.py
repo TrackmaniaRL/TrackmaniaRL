@@ -94,15 +94,7 @@ def test_recovery_actions_map_canonical_ids_into_compact_model_space() -> None:
     actions = _model_actions(np.asarray([75, 3, 39]), config, action_count=3)
 
     np.testing.assert_array_equal(actions, np.asarray([2, 0, 1]))
-
-
-def test_recovery_actions_reject_an_excluded_human_control() -> None:
-    config = TrackmaniaEnvironmentConfig(
-        geometry_path=Path("geometry.npz"),
-        expected_map_uid="map",
-        compact_action_ids=(3, 75),
-    )
-
+    config = config.model_copy(update={"compact_action_ids": (3, 75)})
     with pytest.raises(ValueError, match="excluded"):
         _model_actions(np.asarray([39]), config, action_count=2)
 

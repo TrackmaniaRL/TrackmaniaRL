@@ -9,7 +9,7 @@ import pytest
 from trackmaniarl.commands import recovery_finetune as command
 
 
-def _source_architecture_fixture() -> tuple[dict[str, Any], Any, Any, list[object]]:
+def test_recovery_only_imports_matching_current_and_legacy_architectures(tmp_path: Path) -> None:
     state: dict[str, Any] = {
         "schema_version": "2.0",
         "learner": {"architecture_fingerprint": "source"},
@@ -21,26 +21,18 @@ def _source_architecture_fixture() -> tuple[dict[str, Any], Any, Any, list[objec
         legacy_architecture_fingerprint=lambda: "legacy",
     )
     learner = SimpleNamespace(model=model, load_policy_state_dict=loaded.append)
-    return state, run, learner, loaded
-
-
-def test_recovery_rejects_a_different_source_architecture(tmp_path: Path) -> None:
-    _state, run, learner, loaded = _source_architecture_fixture()
-
+    checkpoint = tmp_path / "source.pt"
     with pytest.raises(ValueError, match="architecture does not match"):
-        command._require_source_architecture(run, cast(Any, learner), tmp_path / "source.pt")
-
+        command._require_source_architecture(run, cast(Any, learner), checkpoint)
     assert loaded == []
 
-
-@pytest.mark.parametrize("fingerprint", ["configured", "legacy"])
-def test_recovery_loads_a_compatible_source_policy(tmp_path: Path, fingerprint: str) -> None:
-    state, run, learner, loaded = _source_architecture_fixture()
-    state["learner"]["architecture_fingerprint"] = fingerprint
-
-    command._require_source_architecture(run, cast(Any, learner), tmp_path / "source.pt")
-
-    assert loaded == [state["learner"]]
+    for fingerprint in ("configured", "legacy"):
+        state["learner"] = {"architecture_fingerprint": fingerprint}
+        command._require_source_architecture(run, cast(Any, learner), checkpoint)
+    assert loaded == [
+        {"architecture_fingerprint": "configured"},
+        {"architecture_fingerprint": "legacy"},
+    ]
 
 
 def test_recovery_output_never_overwrites_source_or_existing_file(tmp_path: Path) -> None:

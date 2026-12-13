@@ -10,7 +10,7 @@ import yaml
 from tests.integration.trackmania.test_scaffold_evaluation import _evaluation_suite, _patch_geometry
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest, PolicyMode
 from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
 from trackmaniarl.core.training import Trainer
 from trackmaniarl.project.scaffold_run_templates import _trackmania_actor_critic_config
 from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator
@@ -55,6 +55,7 @@ def _spec(algorithm: str, directory: Path) -> RunSpec:
     config.pop("evaluation")
     components = config["components"]
     components.pop("evaluator")
+    components["learner"]["kwargs"]["execution"] = {"device": "cpu"}
     components["environment"] = {"class_path": f"{__name__}:TelemetryEnvironmentFactory"}
     components["replay_store"]["kwargs"] = {"capacity": 32}
     model_kwargs: dict[str, Any] = {"hidden_dim": 8}
@@ -74,16 +75,21 @@ def _spec(algorithm: str, directory: Path) -> RunSpec:
     return RunSpec.model_validate(config)
 
 
-@pytest.mark.parametrize("algorithm", ["sac", "redq", "tqc", "sd-sac"])
 def test_bundled_actor_critic_collects_updates_resumes_and_evaluates(
-    algorithm: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
 ) -> None:
     _patch_geometry(monkeypatch)
-    spec = _spec(algorithm, tmp_path)
+    suite = _evaluation_suite(tmp_path, trials_per_map=2)
+    for algorithm in ("sac", "redq", "tqc", "sd-sac"):
+        with subtests.test(algorithm=algorithm):
+            _assert_telemetry_learning(_spec(algorithm, tmp_path / algorithm), suite)
+
+
+def _assert_telemetry_learning(spec: RunSpec, suite: EvaluationSuiteSpec) -> None:
     run = resolve_run(spec)
     try:
         result = Trainer(run).train()
-        assert result.updates > 1
+        assert result.updates == 7
         state = run.learner.state_dict()
         observation = run.feature_pipeline.transform_observation(np.zeros(33))
         policy_action = run.learner.policy().act(observation, PolicyMode.EVALUATION)
@@ -98,9 +104,12 @@ def test_bundled_actor_critic_collects_updates_resumes_and_evaluates(
         continued = Trainer(restored, resume_checkpoint=result.checkpoints[0]).train()
         assert continued.transitions == 16
         assert continued.updates == result.updates
+        np.testing.assert_array_equal(
+            restored.learner.policy().act(observation, PolicyMode.EVALUATION), policy_action
+        )
         evaluator = TrackmaniaEvaluator(
             EvaluatorRuntimeRequest(
-                suite=_evaluation_suite(tmp_path, trials_per_map=2),
+                suite=suite,
                 environment_factory=restored.environment_factory,
                 feature_pipeline=restored.feature_pipeline,
             )

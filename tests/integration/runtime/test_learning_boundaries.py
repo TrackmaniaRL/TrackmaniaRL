@@ -105,8 +105,16 @@ def _submit_steps(coordinator: Coordinator, indices: range, version: int = 0) ->
     return coordinator.codec.decode(_submit(coordinator, message).value)
 
 
-@pytest.mark.parametrize("interrupt", [False, True])
-def test_actor_fixes_policy_for_all_chunks_until_reset(tmp_path: Path, *, interrupt: bool) -> None:
+def test_actor_fixes_policy_for_all_chunks_until_reset(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    spec = _settings(tmp_path)
+    for interrupt in (False, True):
+        with subtests.test("timeout" if interrupt else "normal finish"):
+            _assert_fixed_policy(spec, interrupt=interrupt)
+
+
+def _assert_fixed_policy(spec: RunSpec, *, interrupt: bool) -> None:
     requests: list[SpoolRequest] = []
     actions: list[int] = []
     latest = _Policy(7)
@@ -115,7 +123,7 @@ def test_actor_fixes_policy_for_all_chunks_until_reset(tmp_path: Path, *, interr
         session_id="session",
         stop=Event(),
         collect_allowed=Event(),
-        spec=_settings(tmp_path),
+        spec=spec,
         _policy=lambda: (latest, 0.2, latest.value),
         _spool=requests.append,
         _summary=actor_collection.summary,
@@ -182,24 +190,26 @@ def test_learner_cli_requests_full_restore(tmp_path: Path, monkeypatch: pytest.M
     assert requests[0].resume_checkpoint == "last.pt"
 
 
-@pytest.mark.parametrize("runtime", [None, "local"])
 def test_local_cli_dispatches_to_python_fit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime: str | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
 ) -> None:
-    spec = _settings(tmp_path).model_copy(update={"runtime": runtime})
-    config = tmp_path / "run.yaml"
-    config.write_text(spec.to_yaml(), encoding="utf-8")
+    base = _settings(tmp_path)
     calls = []
 
     def fit(source: RunSpec, **options: Any) -> Any:
         calls.append((source, options["directory"], options["resume"]))
-        return SimpleNamespace(transitions=8, updates=8, run_dir=tmp_path / spec.run_id)
+        return SimpleNamespace(transitions=8, updates=8, run_dir=tmp_path / source.run_id)
 
     monkeypatch.setattr("trackmaniarl.api.fit", fit)
-    flags = ["--local"] if runtime is None else []
-    entrypoint(["train", str(config), *flags])
-    entrypoint(["resume", str(config), "saved.pt", *flags])
-    assert calls == [(spec, tmp_path, None), (spec, tmp_path, Path("saved.pt"))]
+    for runtime, flags in ((None, ["--local"]), ("local", [])):
+        with subtests.test(runtime=runtime, flags=flags):
+            calls.clear()
+            spec = base.model_copy(update={"runtime": runtime})
+            config = tmp_path / "run.yaml"
+            config.write_text(spec.to_yaml(), encoding="utf-8")
+            entrypoint(["train", str(config), *flags])
+            entrypoint(["resume", str(config), "saved.pt", *flags])
+            assert calls == [(spec, tmp_path, None), (spec, tmp_path, Path("saved.pt"))]
 
 
 def test_zero_credit_refresh_admits_next_chunk(tmp_path: Path) -> None:
@@ -324,8 +334,9 @@ def test_oversize_checkpoint_cannot_replace_or_prune(tmp_path: Path) -> None:
         assert durable.pruned_through == 0
 
 
-@pytest.mark.parametrize("size", [1, 4])
-def test_local_and_actor_credit_parity_across_chunks_and_resume(tmp_path: Path, size: int) -> None:
+def test_local_and_actor_credit_parity_across_chunks_and_resume(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     spec = _settings(tmp_path, updates_per_transition=0.75, checkpoint_interval_updates=1)
     local = resolve_run(spec)
     with closing(local.logger):
@@ -341,18 +352,21 @@ def test_local_and_actor_credit_parity_across_chunks_and_resume(tmp_path: Path, 
     assert final["training_seed"] == 31
     for name, value in original.items():
         assert torch.equal(final["learner"]["model"][name], value)
-    asynchronous = _coordinator(spec.model_copy(update={"run_id": "async"}))
-    try:
-        asynchronous._prepare_training()
-        for start in range(0, 8, size):
-            assert _submit_steps(asynchronous, range(start, start + size))["accepted"]
-        asynchronous._learn()
-        assert asynchronous.counters.update_credit == 0
-        assert result.updates == continuation.updates == asynchronous.counters.updates == 6
-        assert asynchronous.training_run_id != initial["training_run_id"]
-    finally:
-        asynchronous._close_runtime()
-        asynchronous.run.logger.close()
+    assert result.updates == continuation.updates == 6
+    for size in (1, 4):
+        with subtests.test(chunk_size=size):
+            asynchronous = _coordinator(spec.model_copy(update={"run_id": f"async-{size}"}))
+            try:
+                asynchronous._prepare_training()
+                for start in range(0, 8, size):
+                    assert _submit_steps(asynchronous, range(start, start + size))["accepted"]
+                asynchronous._learn()
+                assert asynchronous.counters.update_credit == 0
+                assert asynchronous.counters.updates == result.updates
+                assert asynchronous.training_run_id != initial["training_run_id"]
+            finally:
+                asynchronous._close_runtime()
+                asynchronous.run.logger.close()
 
 
 def test_credit_roundoff_warmup_and_non_strict_cap(tmp_path: Path) -> None:
@@ -367,10 +381,16 @@ def test_credit_roundoff_warmup_and_non_strict_cap(tmp_path: Path) -> None:
     assert update_credit(capped, 0.0, range(42)) == 2
 
 
-@pytest.mark.parametrize("runtime", ["local", "async"])
 def test_collection_only_budget_warns_and_logs_without_inventing_updates(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, runtime: str
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, subtests: pytest.Subtests
 ) -> None:
+    for runtime in ("local", "async"):
+        with subtests.test(runtime=runtime):
+            caplog.clear()
+            _assert_collection_only(tmp_path / runtime, caplog, runtime)
+
+
+def _assert_collection_only(tmp_path: Path, caplog: pytest.LogCaptureFixture, runtime: str) -> None:
     warmup = 4 if runtime == "local" else 2
     spec = _settings(
         tmp_path, total_transitions=4, warmup_transitions=warmup, updates_per_transition=0.25

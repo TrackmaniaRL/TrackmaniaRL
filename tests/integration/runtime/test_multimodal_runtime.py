@@ -5,14 +5,11 @@ from typing import Any
 
 import numpy as np
 import pytest
-import torch
 import yaml
 
+from tests.integration.runtime.core_runtime_support import assert_sensor_training
 from tests.unit.trackmania._lidar_fixtures import _asset
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.runtime_validation import validate_resolved_run
 from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.core.training import Trainer
 from trackmaniarl.project.scaffold_run_templates import _trackmania_sensor_config
 
 
@@ -53,14 +50,19 @@ class SensorEnvironmentFactory:
         return SensorEnvironment(fusion=self.fusion)
 
 
-@pytest.mark.parametrize(
-    ("algorithm", "fusion"),
-    [("iqn", True), ("sac", False), ("ppo", True)],
-)
-def test_sensor_update_train_and_resume(tmp_path: Path, algorithm: str, *, fusion: bool) -> None:
+def test_sensor_update_train_and_resume(tmp_path: Path, subtests: pytest.Subtests) -> None:
     geometry = _asset(tmp_path)
-    config = yaml.safe_load(_trackmania_sensor_config(algorithm, fusion=fusion))
-    config["artifacts_dir"] = str(tmp_path / "artifacts")
+    for algorithm, fusion in (("iqn", True), ("sac", False), ("ppo", True)):
+        with subtests.test(algorithm=algorithm, fusion=fusion):
+            config = yaml.safe_load(_trackmania_sensor_config(algorithm, fusion=fusion))
+            config["artifacts_dir"] = str(tmp_path / algorithm)
+            spec = _sensor_spec(config, geometry, algorithm)
+            branches = ("vision.convolution", "lidar.sensor") if fusion else ("sensor",)
+            assert_sensor_training(spec, branches)
+
+
+def _sensor_spec(config: dict[str, Any], geometry: Path, algorithm: str) -> RunSpec:
+    fusion = "lidar" in config["components"]["feature_pipeline"]["kwargs"]
     config.pop("evaluation")
     components = config["components"]
     components.pop("evaluator")
@@ -84,33 +86,7 @@ def test_sensor_update_train_and_resume(tmp_path: Path, algorithm: str, *, fusio
         sequence_length=4 if algorithm == "ppo" else 1,
         n_step=1,
         warmup_transitions=2,
+        updates_per_transition=0.5,
         checkpoint_interval_updates=1,
     )
-    spec = RunSpec.model_validate(config)
-    run = resolve_run(spec)
-    try:
-        assert all(np.isfinite(v) for v in validate_resolved_run(run).values())
-    finally:
-        run.logger.close()
-    run = resolve_run(spec)
-    try:
-        result = Trainer(run).train()
-        assert result.transitions == 8
-        assert result.updates > 0
-        gradients = {
-            n: p.grad for n, p in run.learner.model.named_parameters() if p.grad is not None
-        }
-        assert gradients
-        assert all(torch.isfinite(g).all() for g in gradients.values())
-        if fusion:
-            for branch in ("vision.convolution", "lidar.sensor"):
-                assert any(branch in n and torch.count_nonzero(g) for n, g in gradients.items())
-    finally:
-        run.logger.close()
-    resumed = resolve_run(spec)
-    try:
-        continuation = Trainer(resumed, resume_checkpoint=result.checkpoints[0]).train()
-        assert continuation.transitions == result.transitions
-        assert continuation.updates == result.updates
-    finally:
-        resumed.logger.close()
+    return RunSpec.model_validate(config)

@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest
+from trackmaniarl.core.runtime import resolve_run
+from trackmaniarl.core.runtime_validation import validate_resolved_run
 from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.training import Trainer
 
 
 class FakeEnvironment:
@@ -131,3 +136,36 @@ def ppo_spec(tmp_path: Path) -> RunSpec:
             "training": _PPO_TRAINING,
         }
     )
+
+
+def assert_sensor_training(spec: RunSpec, branches: tuple[str, ...]) -> None:
+    """Check that validation leaves this learner fresh and resume spends pending credit."""
+    run = resolve_run(spec)
+    with closing(run.logger):
+        metrics = validate_resolved_run(run)
+        assert all(np.isfinite(v) for v in metrics.values())
+        assert len(run.replay_store) == 0
+        trainer = Trainer(run)
+        result = trainer.train()
+        assert result.transitions == 8
+        assert result.updates >= 2
+        gradients = {
+            n: p.grad for n, p in run.learner.model.named_parameters() if p.grad is not None
+        }
+        assert gradients
+        assert all(torch.isfinite(g).all() for g in gradients.values())
+        for branch in branches:
+            assert any(branch in n and torch.count_nonzero(g) for n, g in gradients.items()), branch
+        first = result.checkpoints[0]
+        assert first != result.checkpoints[-1]
+    resumed = resolve_run(spec)
+    with closing(resumed.logger):
+        restored = Trainer(resumed, resume_checkpoint=first)
+        continued = restored.train()
+        assert restored.training_run_id == trainer.training_run_id
+        assert continued.transitions == result.transitions
+        assert continued.updates == result.updates
+        if not trainer.on_policy:
+            torch.testing.assert_close(
+                resumed.learner.model.state_dict(), run.learner.model.state_dict(), rtol=0, atol=0
+            )

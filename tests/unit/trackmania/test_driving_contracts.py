@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -28,7 +28,7 @@ from trackmaniarl.trackmania.imitation_learning.camera.replay import (
     DrivingReplayContext,
     load_demonstration_transitions,
 )
-from trackmaniarl.trackmania.telemetry import TelemetryFrame
+from trackmaniarl.trackmania.telemetry import OpenPlanetClient, TelemetryFrame
 from trackmaniarl.trackmania.vision_environment import VisionEnvironment
 
 
@@ -78,7 +78,7 @@ def test_control_labels_weight_time_and_require_coverage() -> None:
 
 
 def test_recording_keeps_decision_packet_separate_from_action_labels() -> None:
-    data = _record_episode(_RecordedLap(), _Frames(), 50)
+    data = _record_episode(cast(OpenPlanetClient, _RecordedLap()), _Frames(), 50)
     assert data["frames"].shape == (64, 90, 160, 3)
     # Right for the first 25 ms and left for the next 25 ms average to neutral.
     np.testing.assert_array_equal(data["actions"], [39, 75] * 32)
@@ -113,7 +113,7 @@ class _QueuedControls:
 
 
 def test_recording_integrates_packets_queued_during_image_capture() -> None:
-    data = _record_episode(_QueuedControls(), _Frames(), 50)
+    data = _record_episode(cast(OpenPlanetClient, _QueuedControls()), _Frames(), 50)
     np.testing.assert_array_equal(data["control_packets"][:4, 0], [10, 15, 35, 45])
     # 30 ms left and 20 ms right give -0.2 steer (closest action 33).
     np.testing.assert_array_equal(data["actions"], np.full(64, 33))
@@ -135,7 +135,7 @@ def test_recording_rejects_a_backlog_even_with_good_packet_coverage(
             return super().capture()
 
     with pytest.raises(ValueError, match="fell behind"):
-        _record_episode(_QueuedControls(), SlowFrames(), 50)
+        _record_episode(cast(OpenPlanetClient, _QueuedControls()), SlowFrames(), 50)
 
 
 def test_issued_command_is_causal_independent_of_lagged_telemetry_and_resets() -> None:
@@ -158,7 +158,7 @@ def test_issued_command_is_causal_independent_of_lagged_telemetry_and_resets() -
 
 def test_human_demo_import_cannot_invent_issued_commands() -> None:
     context = DrivingReplayContext(
-        TrackmaniaEnvironmentConfig(geometry_path="unused.npz"),
+        TrackmaniaEnvironmentConfig(geometry_path=Path("unused.npz")),
         {},
         DrivingVisionFeaturePipeline({"control_history": "issued"}),
     )
@@ -177,30 +177,32 @@ def _stack_model(channels: int) -> DrivingStackValueModel:
     ).eval()
 
 
-@pytest.mark.parametrize("channels", [1, 3])
-def test_masked_stack_uses_first_real_frame_and_matches_live_reset(channels: int) -> None:
-    torch.set_num_threads(2)
-    model = _stack_model(channels)
-    images = torch.randint(256, (2, 6, channels, 90, 160), dtype=torch.uint8)
+def test_masked_stack_uses_first_real_frame_and_matches_live_reset(
+    subtests: pytest.Subtests,
+) -> None:
+    rgb = torch.randint(256, (2, 6, 3, 90, 160), dtype=torch.uint8)
     vehicles = torch.zeros(2, 6, 23)
     starts = [2, 4]
     masks = torch.arange(6)[None] >= torch.tensor(starts)[:, None]
-    with torch.no_grad():
-        actual = model.encode_masked_sequence(
-            {"images": images, "vehicle": vehicles}, BatchLayout.SEQUENCE, 3, masks=masks
-        )
-        for row, start in enumerate(starts):
-            state = None
-            for position in range(start, 6):
-                expected, state = model.policy_step(
-                    {
-                        "images": images[row : row + 1, position],
-                        "vehicle": vehicles[row : row + 1, position],
-                    },
-                    state,
-                )
-                if position >= 3:
-                    torch.testing.assert_close(actual[row, position - 3], expected[0])
+    for channels in (1, 3):
+        with subtests.test(channels=channels), torch.no_grad():
+            images = rgb[:, :, :channels]
+            model = _stack_model(channels)
+            actual = model.encode_masked_sequence(
+                {"images": images, "vehicle": vehicles}, BatchLayout.SEQUENCE, 3, masks=masks
+            )
+            for row, start in enumerate(starts):
+                state = None
+                for position in range(start, 6):
+                    expected, state = model.policy_step(
+                        {
+                            "images": images[row : row + 1, position],
+                            "vehicle": vehicles[row : row + 1, position],
+                        },
+                        state,
+                    )
+                    if position >= 3:
+                        torch.testing.assert_close(actual[row, position - 3], expected[0])
 
 
 def test_camera_examples_can_sample_online_after_warmup() -> None:
