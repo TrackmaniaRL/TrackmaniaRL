@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
-import random
 from collections.abc import Mapping
 from contextlib import ExitStack, closing
 from dataclasses import dataclass
@@ -12,10 +9,8 @@ from pathlib import Path
 from statistics import mean
 from typing import Any
 
-import numpy as np
-import torch
-
 from trackmaniarl._version import __version__
+from trackmaniarl.core.attempts import checkpoint_attempt, fresh_attempt
 from trackmaniarl.core.builtins import TorchCheckpointCodec
 from trackmaniarl.core.contracts import (
     EnvironmentFactory,
@@ -24,9 +19,9 @@ from trackmaniarl.core.contracts import (
     PolicyMode,
     ReplicablePolicy,
 )
-from trackmaniarl.core.fingerprint import _hash_asset_paths, run_fingerprint
+from trackmaniarl.core.fingerprint import policy_fingerprint, run_fingerprint
 from trackmaniarl.core.pytree import policy_observation_snapshot
-from trackmaniarl.core.runtime import _instantiate, resolve_run
+from trackmaniarl.core.runtime import _instantiate, isolated_runtime, resolve_run
 from trackmaniarl.core.spec import ComponentSpec, RunSpec
 from trackmaniarl.core.training import Trainer, TrainingResult
 
@@ -40,6 +35,7 @@ class FitResult(TrainingResult):
     last_checkpoint: Path | None
     policy_path: Path | None
     training_run_id: str | None
+    run_dir: Path
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,10 +72,20 @@ def fit(  # noqa: PLR0913 - explicit lifecycle options
     resume: str | Path | None = None,
     stop_file: str | Path | None = None,
 ) -> FitResult:
-    """Train synchronously. A path defaults to the directory containing the YAML."""
+    """Train synchronously. New attempts use a free run ID beside existing artifacts."""
     spec, root = _configuration(source, directory)
     if spec.runtime == "async":
         raise ValueError("use trackmaniarl train for an explicitly asynchronous run")
+    if spec.training.offline_pretrain_updates:
+        raise ValueError("Local training does not import demonstrations. Use offline-pretrain.")
+    if stop_file is not None and Path(stop_file).exists():
+        raise ValueError(f"Stop file already exists. Remove it before starting: {stop_file}")
+    if resume is None:
+        spec = fresh_attempt(spec, root)
+        # Reserve the chosen name before component constructors can write to it.
+        (root / spec.artifacts_dir / spec.run_id).mkdir(parents=True, exist_ok=False)
+    else:
+        spec = checkpoint_attempt(spec, root, resume)
     run = resolve_run(spec, base_dir=root)
     with closing(run.logger):
         trainer = Trainer(run, resume_checkpoint=resume, stop_file=stop_file)
@@ -112,6 +118,7 @@ def fit(  # noqa: PLR0913 - explicit lifecycle options
             ),
             exported,
             trainer.training_run_id,
+            run.run_dir,
         )
 
 
@@ -165,6 +172,8 @@ def _policy_config(spec: RunSpec) -> dict[str, Any]:
             for key in (
                 "expected_map_uid",
                 "compact_action_ids",
+                "control_backend",
+                "restart_input",
                 "decision_interval_ms",
                 "action_repeat_frames",
                 "steering_curve_path",
@@ -174,13 +183,9 @@ def _policy_config(spec: RunSpec) -> dict[str, Any]:
             if key in settings
         }
         config["capture"] = environment["kwargs"].get("capture")
+    config["profile"] = spec.metadata.get("profile")
     config["seed"] = spec.training_seed
     return config
-
-
-def _identity(config: Mapping[str, Any], root: Path) -> str:
-    canonical = json.dumps(_hash_asset_paths(config, root), sort_keys=True, allow_nan=False)
-    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def _save_policy(  # noqa: PLR0913 - explicit lifecycle options
@@ -198,7 +203,7 @@ def _save_policy(  # noqa: PLR0913 - explicit lifecycle options
             "format": _FORMAT,
             "package": __version__,
             "config": config,
-            "identity": _identity(config, root),
+            "identity": policy_fingerprint(config, root),
             "policy_version": version,
             "training_run_id": training_id,
             "policy": dict(actor.export_state()),
@@ -216,6 +221,7 @@ def export_policy(  # noqa: PLR0913 - explicit lifecycle options
 ) -> Path:
     """Extract the evaluated policy or current online weights from a matching checkpoint."""
     spec, root = _configuration(source, directory)
+    spec = checkpoint_attempt(spec, root, checkpoint)
     destination = Path(output)
     if destination.exists():
         raise FileExistsError(destination)
@@ -246,32 +252,30 @@ def _reconstruct(
     *,
     learner_state: Mapping[str, Any] | None = None,
 ) -> InferencePolicy:
-    pipeline = _instantiate(ComponentSpec.model_validate(config["feature_pipeline"]), base_dir=root)
-    factory = config["model_factory"]
-    model = _instantiate(ComponentSpec.model_validate(factory)) if factory else None
-    learner = ComponentSpec.model_validate(config["learner"])
-    if learner.class_path.startswith("trackmaniarl.algorithms"):
-        learner.kwargs["execution"] = {"device": "cpu", "precision": "float32"}
     # Construct only the inference dependencies. Do not initialize a logger, replay,
     # game environment, external tracker or remote runtime from an exported policy.
-    py_rng, np_rng = random.getstate(), np.random.get_state()
-    deterministic = torch.are_deterministic_algorithms_enabled()
-    try:
-        with torch.random.fork_rng(devices=[]):
-            instance = _instantiate(
-                learner, model_factory=model, seed=config["seed"], base_dir=root
-            )
-            instance.setup(
-                {"model_factory": model, "seed": config["seed"], "restoring_checkpoint": True}
-            )
-            if learner_state is not None:
-                load = getattr(instance, "load_policy_state_dict", instance.load_state_dict)
-                load(learner_state)
-            return InferencePolicy(instance.policy(), pipeline)
-    finally:
-        random.setstate(py_rng)
-        np.random.set_state(np_rng)
-        torch.use_deterministic_algorithms(deterministic)
+    with isolated_runtime():
+        pipeline = _instantiate(
+            ComponentSpec.model_validate(config["feature_pipeline"]), base_dir=root
+        )
+        factory = config["model_factory"]
+        model = _instantiate(ComponentSpec.model_validate(factory)) if factory else None
+        learner = ComponentSpec.model_validate(config["learner"])
+        if learner.class_path.startswith("trackmaniarl.algorithms"):
+            learner.kwargs["execution"] = {"device": "cpu", "precision": "float32"}
+        instance = _instantiate(learner, model_factory=model, seed=config["seed"], base_dir=root)
+        instance.setup(
+            {
+                "model_factory": model,
+                "feature_pipeline": pipeline,
+                "seed": config["seed"],
+                "restoring_checkpoint": True,
+            }
+        )
+        if learner_state is not None:
+            load = getattr(instance, "load_policy_state_dict", instance.load_state_dict)
+            load(learner_state)
+        return InferencePolicy(instance.policy(), pipeline)
 
 
 def initial_policy(
@@ -289,8 +293,8 @@ def load_policy(path: str | Path, *, directory: str | Path | None = None) -> Inf
         raise ValueError("expected an inference policy from the installed TrackmaniaRL version")
     root = Path(directory or Path(path).parent).resolve()
     config = state["config"]
-    if state["identity"] != _identity(config, root):
-        raise ValueError("policy configuration or map assets differ from export")
+    if state["identity"] != policy_fingerprint(config, root):
+        raise ValueError("policy configuration, code or map assets differ from export")
     actor = _reconstruct(config, root)
     if not isinstance(actor.policy, ReplicablePolicy):
         raise TypeError("inference requires a replicable policy")

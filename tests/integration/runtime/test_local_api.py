@@ -1,4 +1,10 @@
+from __future__ import annotations
+
+import os
+import random
+from contextlib import closing
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
@@ -6,8 +12,16 @@ import torch
 from torch import nn
 
 import trackmaniarl as tm
+from trackmaniarl.cli import entrypoint
 from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints import prune_checkpoint_family
+from trackmaniarl.core.data import Transition
+from trackmaniarl.core.fingerprint import run_fingerprint
+from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.recipes.cpu import CueEnvironment
+
+if TYPE_CHECKING:
+    from trackmaniarl.distributed.coordinator import Coordinator
 
 
 class NarrowEncoder(nn.Module):
@@ -70,3 +84,132 @@ def test_encoder_override_and_inference_contract(tmp_path: Path) -> None:
     codec.save(state, tmp_path / "changed.pt")
     with pytest.raises(ValueError, match="differ"):
         tm.load_policy(tmp_path / "changed.pt")
+
+
+def test_fresh_fit_and_cli_attempts_keep_distinct_artifacts(tmp_path: Path) -> None:
+    spec = tm.cpu_dqn()
+    training = spec.training.model_copy(update={"total_transitions": 24})
+    spec = spec.model_copy(update={"training": training})
+    config = tmp_path / "run.yaml"
+    config.write_text(spec.to_yaml(), encoding="utf-8")
+    first = tm.fit(config)
+    assert first.last_checkpoint
+    before = first.last_checkpoint.read_bytes()
+    second = tm.fit(spec, directory=tmp_path)
+    assert second.last_checkpoint
+    assert first.training_run_id != second.training_run_id
+    assert second.run_dir == first.run_dir.with_name(f"{spec.run_id}-1")
+    bundle = tm.export_policy(config, second.last_checkpoint, tmp_path / "second.pt")
+    codec = TorchCheckpointCodec()
+    assert codec.load(bundle)["training_run_id"] == second.training_run_id
+    entrypoint(
+        ["train", str(config), "--model-initialization-checkpoint", str(first.last_checkpoint)]
+    )
+    third = first.run_dir.with_name(f"{spec.run_id}-2")
+    saved = tm.checkpoint_paths(third / "checkpoints")["local"]
+    assert saved
+    resumed = tm.fit(config, resume=saved)
+    assert resumed.run_dir == third
+    assert resumed.training_run_id == codec.load(saved)["training_run_id"]
+    bundle = tm.export_policy(config, saved, tmp_path / "third.pt")
+    assert codec.load(bundle)["training_run_id"] == resumed.training_run_id
+    assert first.last_checkpoint.read_bytes() == before
+
+
+def test_fit_rejects_unsupported_options_before_creating_a_run(tmp_path: Path) -> None:
+    spec = tm.cpu_dqn()
+    training = spec.training.model_copy(update={"offline_pretrain_updates": 1})
+    with pytest.raises(ValueError, match="offline-pretrain"):
+        tm.fit(spec.model_copy(update={"training": training}), directory=tmp_path)
+    stop = tmp_path / "stop"
+    stop.touch()
+    with pytest.raises(ValueError, match="Stop file already exists"):
+        tm.fit(spec, directory=tmp_path, stop_file=stop)
+    assert not (tmp_path / spec.artifacts_dir).exists()
+
+
+def test_cpu_inference_setup_preserves_process_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    python_rng, numpy_rng, torch_rng = (
+        random.getstate(),
+        np.random.get_state(),
+        torch.get_rng_state(),
+    )
+    deterministic = torch.are_deterministic_algorithms_enabled()
+    warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
+
+    def forbid_accelerator_seed(seed: int) -> None:
+        pytest.fail(f"CPU inference tried to change accelerator RNG to {seed}")
+
+    monkeypatch.setattr(torch.cuda, "manual_seed_all", forbid_accelerator_seed)
+    try:
+        torch.use_deterministic_algorithms(True, warn_only=True)
+        tm.initial_policy(tm.cpu_dqn())
+        assert torch.are_deterministic_algorithms_enabled()
+        assert torch.is_deterministic_algorithms_warn_only_enabled()
+        assert random.getstate() == python_rng
+        np.testing.assert_equal(np.random.get_state(), numpy_rng)
+        assert torch.equal(torch.get_rng_state(), torch_rng)
+    finally:
+        torch.use_deterministic_algorithms(deterministic, warn_only=warn_only)
+
+
+@pytest.mark.parametrize("family", ["best-eval", "fastest-eval"])
+def test_later_promotion_wins_even_for_an_older_policy(tmp_path: Path, family: str) -> None:
+    directory = tmp_path / "checkpoints"
+    directory.mkdir()
+    first = directory / f"{family}-policy-00000008-at-update-00000012.pt"
+    better = directory / f"{family}-policy-00000004-at-update-00000012.pt"
+    first.touch()
+    better.touch()
+    os.utime(first, (1_500_000_000, 1_500_000_000))
+    assert tm.checkpoint_paths(directory)[family] == better
+    removed = prune_checkpoint_family(better, directory, 1)
+    assert removed.removed == (first,)
+    assert better.is_file()
+
+
+def test_export_uses_exact_evaluated_weights_and_version_zero(tmp_path: Path) -> None:
+    pytest.importorskip("grpc")
+    from tests.integration.runtime.distributed_runtime_support import _DISTRIBUTED_TOKEN
+    from trackmaniarl.distributed.coordinator import Coordinator
+    from trackmaniarl.distributed.coordinator_checkpoint import (
+        EvaluatedPolicyCheckpoint,
+        EvaluationCheckpointKind,
+    )
+    from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+
+    spec = tm.cpu_dqn().model_copy(update={"runtime": "async"})
+    run = resolve_run(spec, base_dir=tmp_path)
+    settings = CoordinatorConfig("127.0.0.1:0", _DISTRIBUTED_TOKEN, run_fingerprint(spec, tmp_path))
+    coordinator = Coordinator(run, settings)
+    with closing(run.logger):
+        try:
+            coordinator._prepare_training()
+            candidate = run.learner.policy().export_state()
+            _advance_learner(coordinator)
+            leader = coordinator._checkpoint(
+                EvaluatedPolicyCheckpoint(candidate, 0, EvaluationCheckpointKind.RELIABLE)
+            )
+            latest = coordinator._checkpoint()
+        finally:
+            coordinator._close_runtime()
+    codec = TorchCheckpointCodec()
+    evaluated = codec.load(
+        tm.export_policy(spec, leader, tmp_path / "leader.pt", directory=tmp_path)
+    )
+    online = codec.load(tm.export_policy(spec, latest, tmp_path / "latest.pt", directory=tmp_path))
+    assert evaluated["policy_version"] == 0
+    assert online["policy_version"] == 1
+    torch.testing.assert_close(evaluated["policy"], candidate, rtol=0, atol=0)
+    assert any(not torch.equal(online["policy"][k], candidate[k]) for k in candidate)
+
+
+def _advance_learner(coordinator: Coordinator) -> None:
+    run = coordinator.run
+    for i in range(12):
+        cue = torch.eye(3)[i % 3]
+        run.replay_store.append(Transition(cue, i % 3, 2.0, cue, i == 11, False, {}, "episode", i))
+    batch = run.sampler.sample(run.replay_store, run.spec.training.batch_request())
+    run.learner.update(batch)
+    coordinator.counters.transitions = 12
+    coordinator.counters.updates = 1

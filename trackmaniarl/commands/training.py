@@ -13,13 +13,13 @@ from trackmaniarl.commands.common import (
     _new_attempt_spec,
     _resumed_attempt_spec,
     _spawn_context,
-    _with_model_initialization_checkpoint,
 )
 from trackmaniarl.commands.distributed import (
     _actor_process,
     _configure_child_process,
     _learner_process,
 )
+from trackmaniarl.core.attempts import with_model_initialization
 from trackmaniarl.core.runtime import import_symbol, resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.distributed.actor_requests import ActorProcessRequest
@@ -80,11 +80,8 @@ def _training_plan(args: argparse.Namespace) -> _TrainingPlan:
     initialization = getattr(args, "model_initialization_checkpoint", None)
     source_spec = configured_spec
     if initialization is not None:
-        source_spec = _with_model_initialization_checkpoint(
-            configured_spec, initialization.resolve()
-        )
-    spec = _resumed_attempt_spec(config, source_spec, args)
-    return _TrainingPlan(config, configured_spec, _new_attempt_spec(config, spec, args))
+        source_spec = with_model_initialization(configured_spec, initialization.resolve())
+    return _TrainingPlan(config, configured_spec, source_spec)
 
 
 def _train_locally(plan: _TrainingPlan, args: argparse.Namespace) -> None:
@@ -92,25 +89,22 @@ def _train_locally(plan: _TrainingPlan, args: argparse.Namespace) -> None:
 
     if getattr(args, "demo", ()) or getattr(args, "reset_replay", False):
         raise ValueError("--demo and --reset-replay require the asynchronous runtime")
-    if plan.spec.training.offline_pretrain_updates:
-        raise ValueError("Local training does not import demonstrations. Use offline-pretrain.")
-    stop_file = getattr(args, "stop_file", None)
-    if stop_file is not None and stop_file.exists():
-        raise ValueError(f"Stop file already exists; remove it before starting: {stop_file}")
     result = fit(
         plan.spec,
         directory=plan.config.parent,
         resume=getattr(args, "checkpoint", None),
-        stop_file=stop_file,
+        stop_file=getattr(args, "stop_file", None),
     )
     print(
-        f"Finished local run {plan.spec.run_id}: "
+        f"Finished local run {result.run_dir.name}: "
         f"transitions={result.transitions}, updates={result.updates}. "
-        f"Artifacts: {plan.config.parent / plan.spec.artifacts_dir / plan.spec.run_id}"
+        f"Artifacts: {result.run_dir}"
     )
 
 
 def _train_asynchronously(plan: _TrainingPlan, args: argparse.Namespace) -> None:
+    spec = _resumed_attempt_spec(plan.config, plan.spec, args)
+    plan = replace(plan, spec=_new_attempt_spec(plan.config, spec, args))
     config, temporary = _materialize_run_spec(plan)
     stopped_by_user = False
     try:
@@ -362,7 +356,7 @@ def _offline_training_spec(args: argparse.Namespace) -> tuple[Path, RunSpec, tup
     spec = RunSpec.from_yaml(config)
     initialization = args.model_initialization_checkpoint
     if initialization is not None:
-        spec = _with_model_initialization_checkpoint(spec, initialization.resolve())
+        spec = with_model_initialization(spec, initialization.resolve())
     spec = _new_attempt_spec(config, spec, args)
     if spec.training.offline_pretrain_updates == 0:
         raise ValueError("offline-pretrain requires training.offline_pretrain_updates > 0")

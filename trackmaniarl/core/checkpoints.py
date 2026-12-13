@@ -87,15 +87,17 @@ def _checkpoint_family(name: str) -> tuple[str, re.Pattern[str]]:
 
 def _family_candidates(
     directory: Path, pattern: re.Pattern[str]
-) -> list[tuple[tuple[int, int], Path]]:
-    candidates: list[tuple[tuple[int, int], Path]] = []
+) -> list[tuple[tuple[int, int, int], Path]]:
+    candidates: list[tuple[tuple[int, int, int], Path]] = []
     for path in directory.iterdir():
         match = pattern.fullmatch(path.name)
         if match is None:
             continue
         _validate_checkpoint_file(path, directory)
         policy = int(match.groupdict().get("policy", 0))
-        candidates.append(((int(match.group("update")), policy), path))
+        # Two actors may finish evaluations at the same learner update.
+        # The last promotion won even if its policy was published earlier.
+        candidates.append(((int(match.group("update")), path.stat().st_mtime_ns, policy), path))
     return sorted(candidates)
 
 

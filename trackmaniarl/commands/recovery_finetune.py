@@ -9,7 +9,6 @@ from typing import Any
 
 from trackmaniarl.commands.common import (
     _new_attempt_spec,
-    _with_model_initialization_checkpoint,
 )
 from trackmaniarl.commands.helpers import _learner_context, _training_learner_state
 from trackmaniarl.commands.recovery_finetune_checkpoint import (
@@ -34,6 +33,7 @@ from trackmaniarl.commands.recovery_finetune_types import (
     _RecoveryBuildContext,
     _RecoveryEpisode,
 )
+from trackmaniarl.core.attempts import with_model_initialization
 from trackmaniarl.core.runtime import prepare_run, record_run_attempt, resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.experiments.graph_iqn_v5 import BoundaryGraphFeaturePipelineV5
@@ -157,7 +157,7 @@ def _build_context(
 
 def _fine_tune_spec(config: Path, checkpoint: Path) -> RunSpec:
     source = RunSpec.from_yaml(config)
-    initialized = _with_model_initialization_checkpoint(source, checkpoint)
+    initialized = with_model_initialization(source, checkpoint)
     return _new_attempt_spec(config, initialized, argparse.Namespace())
 
 

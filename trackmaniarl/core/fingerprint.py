@@ -22,6 +22,15 @@ def run_fingerprint(spec: RunSpec, base_dir: Path) -> str:
     return fingerprint_details(spec, base_dir)[0]
 
 
+def policy_fingerprint(config: Mapping[str, Any], base_dir: Path) -> str:
+    """Bind prediction to component implementations and assets without training state."""
+    manifest: list[dict[str, Any]] = []
+    normalized = _semantic_component_tree(dict(config), manifest)
+    sources = _bind_component_package_digests(manifest, {})
+    payload = {"config": normalized, "components": sorted(sources, key=_canonical_sort_key)}
+    return _diagnostic_digest(_hash_asset_paths(payload, base_dir))
+
+
 def fingerprint_details(spec: RunSpec, base_dir: Path) -> tuple[str, dict[str, Any]]:
     """Return the original identity and a value-free diagnostic manifest.
 

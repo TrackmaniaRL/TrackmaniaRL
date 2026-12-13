@@ -1,0 +1,77 @@
+"""Resolve the artifact directory and warm-start identity for a training attempt."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from trackmaniarl.core.spec import RunSpec
+
+
+def fresh_attempt(spec: RunSpec, directory: Path) -> RunSpec:
+    """Choose the first unused local run ID, keeping earlier attempts intact."""
+    artifacts = directory / spec.artifacts_dir
+    if not (artifacts / spec.run_id).exists():
+        return spec
+    index = 1
+    while (artifacts / f"{spec.run_id}-{index}").exists():
+        index += 1
+    return spec.model_copy(update={"run_id": f"{spec.run_id}-{index}"})
+
+
+def checkpoint_attempt(spec: RunSpec, directory: Path, checkpoint: str | Path) -> RunSpec:
+    """Recover a numbered sibling and any CLI warm-start override from its manifest."""
+    path = Path(checkpoint).resolve()
+    run_dir = path.parent.parent
+    if (
+        path.parent.name != "checkpoints"
+        or run_dir.parent != (directory / spec.artifacts_dir).resolve()
+    ):
+        return spec
+    if not re.fullmatch(rf"{re.escape(spec.run_id)}(?:-[1-9][0-9]*)?", run_dir.name):
+        return spec
+    resumed = spec.model_copy(update={"run_id": run_dir.name})
+    return _restore_warm_start_identity(resumed, run_dir)
+
+
+def _restore_warm_start_identity(spec: RunSpec, run_dir: Path) -> RunSpec:
+    manifest_path = run_dir / "manifest.json"
+    if not manifest_path.is_file():
+        return spec
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    initialization = _manifest_initialization(manifest)
+    if (
+        not isinstance(initialization, str)
+        or "model_initialization_checkpoint" in spec.components.learner.kwargs
+    ):
+        return spec
+    return with_model_initialization(spec, Path(initialization))
+
+
+def _manifest_initialization(manifest: Any) -> Any:
+    if not isinstance(manifest, dict):
+        raise TypeError("manifest.json must contain an object")
+    config = manifest["config"]
+    if not isinstance(config, dict):
+        raise TypeError("manifest config must contain an object")
+    components = config["components"]
+    if not isinstance(components, dict):
+        raise TypeError("manifest components must contain an object")
+    learner = components["learner"]
+    if not isinstance(learner, dict):
+        raise TypeError("manifest learner must contain an object")
+    kwargs = learner["kwargs"]
+    if not isinstance(kwargs, dict):
+        raise TypeError("manifest learner kwargs must contain an object")
+    return kwargs.get("model_initialization_checkpoint")
+
+
+def with_model_initialization(spec: RunSpec, checkpoint: Path) -> RunSpec:
+    learner = spec.components.learner
+    kwargs = dict(learner.kwargs)
+    kwargs["model_initialization_checkpoint"] = str(checkpoint)
+    learner = learner.model_copy(update={"kwargs": kwargs})
+    components = spec.components.model_copy(update={"learner": learner})
+    return spec.model_copy(update={"components": components})

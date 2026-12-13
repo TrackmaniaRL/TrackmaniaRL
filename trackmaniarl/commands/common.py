@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import multiprocessing
 import os
@@ -13,6 +12,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
+from trackmaniarl.core.attempts import checkpoint_attempt, fresh_attempt
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.project.scaffold import create_project
 
@@ -39,10 +39,18 @@ def _package_name(value: str) -> str:
 
 def _init(args: argparse.Namespace) -> None:
     package = _package_name(args.package or Path(args.directory).name)
+    control = getattr(args, "control", "gamepad")
     target = create_project(
-        args.directory, package, template=args.template, device=getattr(args, "device", None)
+        args.directory,
+        package,
+        template=args.template,
+        device=getattr(args, "device", None),
+        control=control,
     )
     print(f"Created {target}")
+    if args.template == "trackmania" and control == "gamepad":
+        print("On Windows, syncing dependencies may install or repair the ViGEmBus driver.")
+        print("For driver-free keyboard control, generate a new project with --control keyboard.")
     print(f'Next: cd "{target}"')
     print("      uv sync")
     print("      uv run trackmaniarl validate run.yaml")
@@ -145,93 +153,23 @@ def _spawn_context() -> multiprocessing.context.SpawnContext:
     return multiprocessing.get_context("spawn")
 
 
-def _next_versioned_run_id(run_id: str, artifacts_dir: Path) -> str:
-    """Return the first free local run identifier for a new training attempt."""
-
-    index = 1
-    while (artifacts_dir / f"{run_id}-{index}").exists():
-        index += 1
-    return f"{run_id}-{index}"
-
-
 def _new_attempt_spec(config: Path, spec: RunSpec, args: argparse.Namespace) -> RunSpec:
-    """Assign a distinct run ID when a fresh local attempt would reuse artifacts."""
-
-    fresh_attempt = bool(getattr(args, "reset_replay", False)) or not bool(
-        getattr(args, "checkpoint", None) or getattr(args, "resume", None)
-    )
-    artifacts_dir = config.parent / spec.artifacts_dir
-    if not fresh_attempt or not (artifacts_dir / spec.run_id).exists():
+    checkpoint = getattr(args, "checkpoint", None) or getattr(args, "resume", None)
+    if checkpoint is not None and not getattr(args, "reset_replay", False):
         return spec
-    run_id = _next_versioned_run_id(spec.run_id, artifacts_dir)
-    print(f"Run ID {spec.run_id!r} already exists; using {run_id!r} for this new attempt.")
-    return spec.model_copy(update={"run_id": run_id})
+    attempt = fresh_attempt(spec, config.parent)
+    if attempt.run_id != spec.run_id:
+        print(
+            f"Run ID {spec.run_id!r} already exists. Using {attempt.run_id!r} for this new attempt."
+        )
+    return attempt
 
 
 def _resumed_attempt_spec(config: Path, spec: RunSpec, args: argparse.Namespace) -> RunSpec:
-    run_dir = _resumed_run_dir(config, spec, args)
-    if run_dir is None or not _matches_attempt(spec.run_id, run_dir.name):
-        return spec
-    if run_dir.name != spec.run_id:
-        print(f"Resuming checkpoint run ID {run_dir.name!r}.")
-    resumed_spec = spec.model_copy(update={"run_id": run_dir.name})
-    return _restore_warm_start_identity(resumed_spec, run_dir)
-
-
-def _resumed_run_dir(config: Path, spec: RunSpec, args: argparse.Namespace) -> Path | None:
     checkpoint = getattr(args, "checkpoint", None) or getattr(args, "resume", None)
-    if checkpoint is None or bool(getattr(args, "reset_replay", False)):
-        return None
-    path = Path(checkpoint).resolve()
-    artifacts_dir = (config.parent / spec.artifacts_dir).resolve()
-    run_dir = path.parent.parent
-    if path.parent.name != "checkpoints" or run_dir.parent != artifacts_dir:
-        return None
-    return run_dir
-
-
-def _matches_attempt(configured_id: str, resumed_id: str) -> bool:
-    if resumed_id == configured_id:
-        return True
-    return re.fullmatch(rf"{re.escape(configured_id)}-[1-9][0-9]*", resumed_id) is not None
-
-
-def _restore_warm_start_identity(spec: RunSpec, run_dir: Path) -> RunSpec:
-    manifest_path = run_dir / "manifest.json"
-    if not manifest_path.is_file():
+    if checkpoint is None or getattr(args, "reset_replay", False):
         return spec
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    initialization = _manifest_initialization(manifest)
-    if (
-        not isinstance(initialization, str)
-        or "model_initialization_checkpoint" in spec.components.learner.kwargs
-    ):
-        return spec
-    return _with_model_initialization_checkpoint(spec, Path(initialization))
-
-
-def _manifest_initialization(manifest: Any) -> Any:
-    if not isinstance(manifest, dict):
-        raise TypeError("manifest.json must contain an object")
-    config = manifest["config"]
-    if not isinstance(config, dict):
-        raise TypeError("manifest config must contain an object")
-    components = config["components"]
-    if not isinstance(components, dict):
-        raise TypeError("manifest components must contain an object")
-    learner = components["learner"]
-    if not isinstance(learner, dict):
-        raise TypeError("manifest learner must contain an object")
-    kwargs = learner["kwargs"]
-    if not isinstance(kwargs, dict):
-        raise TypeError("manifest learner kwargs must contain an object")
-    return kwargs.get("model_initialization_checkpoint")
-
-
-def _with_model_initialization_checkpoint(spec: RunSpec, checkpoint: Path) -> RunSpec:
-    learner = spec.components.learner
-    kwargs = dict(learner.kwargs)
-    kwargs["model_initialization_checkpoint"] = str(checkpoint)
-    learner = learner.model_copy(update={"kwargs": kwargs})
-    components = spec.components.model_copy(update={"learner": learner})
-    return spec.model_copy(update={"components": components})
+    attempt = checkpoint_attempt(spec, config.parent, checkpoint)
+    if attempt.run_id != spec.run_id:
+        print(f"Resuming checkpoint run ID {attempt.run_id!r}.")
+    return attempt
