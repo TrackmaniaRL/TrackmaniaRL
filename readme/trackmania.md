@@ -84,7 +84,7 @@ experimental because the game and compatibility layer can change independently.
 
 In Openplanet's **Plugin Manager**, install the signed
 [**TrackmaniaRL Connect**](https://openplanet.dev/plugin/sac_getdata) plugin
-(identifier `SAC_GetData`) and verify version **2.4.0**. Enable
+and verify version **2.4.0**. Enable
 [School Mode](https://openplanet.dev/docs/school-mode) on Openplanet 1.26.0 or
 newer, which blocks online play and official leaderboard submissions while the
 plugin is active. Connect is the only TrackmaniaRL plugin you need for this setup.

@@ -17,9 +17,8 @@ client at a time.
 
 ## Plugin source
 
-This directory contains the development version. Keep the published package
-identifier `SAC_GetData` and Openplanet site ID `421` when preparing a release.
-The display name is **TrackmaniaRL Connect**. Running two copies will cause a
+This directory contains the development version. Publish updates under the existing
+**TrackmaniaRL Connect** entry (Openplanet site ID `421`). Running two copies will cause a
 port conflict.
 
 | Local port | Purpose | Availability |

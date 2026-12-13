@@ -1,4 +1,4 @@
-// TrackmaniaRL Connect (Openplanet site ID 421, SAC_GetData).
+// TrackmaniaRL Connect (Openplanet site ID 421).
 // The streaming and session endpoints run independently of optional diagnostics.
 const uint TELEMETRY_PORT = 9000;
 const uint SESSION_PORT = 9001;

@@ -12,7 +12,7 @@ from typing import Never
 import numpy as np
 
 DEFAULT_TELEMETRY_FIELD_COUNT = 33
-"""Number of float32 values emitted by TrackmaniaRL Connect / SAC_GetData 2.4.0."""
+"""Number of float32 values emitted by TrackmaniaRL Connect 2.4.0."""
 
 DEFAULT_POSITION_INDICES = (4, 5, 6)
 """``api.Position`` X/Y/Z offsets in the supported 33-field telemetry packet."""
@@ -129,7 +129,7 @@ class OpenPlanetClient:
             "OpenPlanet accepted the telemetry connection but sent no complete "
             f"{self._packet.size}-byte frame within {self.timeout_s:g}s. "
             "In Openplanet Plugin Manager, keep only the signed TrackmaniaRL Connect "
-            "(SAC_GetData) 2.4.0 plugin enabled, enable School Mode, then enter the "
+            "2.4.0 plugin enabled. Select School Mode, then enter the "
             "configured local map with a visible vehicle."
         ) from error
 
@@ -146,7 +146,7 @@ class OpenPlanetClient:
         return TelemetryFrame(values, skipped_frames=skipped_frames)
 
     def _validate_grab_data(self, values: np.ndarray) -> None:
-        """Apply domain checks for the supported 33-field SAC_GetData schema."""
+        """Apply domain checks for the supported 33-field TrackmaniaRL Connect schema."""
 
         speed = float(values[16])
         if not 0.0 <= speed <= 2_500.0:

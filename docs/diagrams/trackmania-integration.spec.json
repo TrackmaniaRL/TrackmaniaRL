@@ -15,7 +15,7 @@
     {"id": "session", "label": "Session :9001", "detail": "JSONL protocol 2\nMap UID + readiness", "x": 376, "y": 252, "w": 248, "h": 144, "color": "blue", "shape": "rectangle"},
     {"id": "preflight", "label": "Live preflight", "detail": "Schema + map identity\nReadiness + hashes", "x": 688, "y": 252, "w": 248, "h": 144, "color": "orange", "shape": "rectangle"},
     {"id": "state", "label": "Vehicle state", "detail": "Race timer, position, velocity and controls", "x": 64, "y": 462, "w": 248, "h": 144, "color": "blue", "shape": "rectangle"},
-    {"id": "telemetry", "label": "Telemetry :9000", "detail": "33 little-endian float32 values per game tick", "x": 376, "y": 462, "w": 248, "h": 144, "color": "blue", "shape": "rectangle"},
+    {"id": "telemetry", "label": "Telemetry :9000", "detail": "33 little-endian float32 values per packet", "x": 376, "y": 462, "w": 248, "h": 144, "color": "blue", "shape": "rectangle"},
     {"id": "features", "label": "Features + transition", "detail": "Lidar + reward\nPolicy + contract IDs", "x": 688, "y": 462, "w": 248, "h": 144, "color": "green", "shape": "rectangle"},
     {"id": "policy", "label": "Policy action", "detail": "Select a validated discrete control action.", "x": 64, "y": 810, "w": 248, "h": 136, "color": "green", "shape": "rectangle"},
     {"id": "controller", "label": "Controller backend", "detail": "vgamepad or keyboard", "x": 376, "y": 810, "w": 248, "h": 136, "color": "green", "shape": "rectangle"},
@@ -32,7 +32,7 @@
     {"id": "e-features-policy", "from": "features", "to": "policy", "color": "green", "points": [[812, 606], [812, 698], [28, 698], [28, 878], [64, 878]]}
   ],
   "notes": [
-    {"id": "plugin", "text": "PLUGIN BOUNDARY\nTrackmaniaRL Connect / SAC_GetData supplies telemetry and session data. It does not send controls.", "x": 40, "y": 1016, "w": 448, "h": 122, "color": "slate"},
+    {"id": "plugin", "text": "PLUGIN BOUNDARY\nTrackmaniaRL Connect sends telemetry and session data. The Python controller sends driving inputs.", "x": 40, "y": 1016, "w": 448, "h": 122, "color": "slate"},
     {"id": "geometry", "text": "GEOMETRY BOUNDARY\nDrivable boundaries come from a map-bound, checksummed asset, not Openplanet placement metadata.", "x": 512, "y": 1016, "w": 448, "h": 122, "color": "blue"}
   ]
 }
