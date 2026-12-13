@@ -23,16 +23,24 @@ from trackmaniarl.models.critics import (
 from trackmaniarl.models.encoders import ConvolutionalSensorEncoder
 
 
+def _tensor(value: object) -> torch.Tensor:
+    assert isinstance(value, torch.Tensor)
+    return value
+
+
 class Encoder(nn.Module):
     def __init__(self) -> None:
         super().__init__()
         self.layers = nn.Sequential(nn.Linear(4, 16), nn.SiLU())
 
     def forward(self, observation: torch.Tensor) -> torch.Tensor:
-        return self.layers(observation.float())
+        return _tensor(self.layers(observation.float()))
 
 
 class ContinuousModel(nn.Module):
+    q1: ContinuousQCritic | QuantileCritic
+    q2: ContinuousQCritic | QuantileCritic
+
     def __init__(self, *, quantiles: int | None = None, critic_count: int = 2) -> None:
         super().__init__()
         self.actor = GaussianActor(Encoder(), GaussianActorConfig(16, 2))
@@ -82,7 +90,7 @@ class _ColumnScalarCritic(nn.Module):
         self.critic = critic
 
     def forward(self, observations: torch.Tensor, actions: torch.Tensor) -> torch.Tensor:
-        return self.critic(observations, actions).unsqueeze(-1)
+        return _tensor(self.critic(observations, actions)).unsqueeze(-1)
 
 
 class _MappingEncoder(nn.Module):
@@ -96,7 +104,7 @@ class _MappingEncoder(nn.Module):
         **parts: torch.Tensor,
     ) -> torch.Tensor:
         values = observation if observation is not None else parts
-        return self.layers(torch.cat((values["track"], values["telemetry"]), dim=-1))
+        return _tensor(self.layers(torch.cat((values["track"], values["telemetry"]), dim=-1)))
 
 
 class DiscreteValue(nn.Module):
@@ -106,7 +114,7 @@ class DiscreteValue(nn.Module):
         self.head = nn.Linear(16, action_count)
 
     def forward(self, observation: torch.Tensor) -> torch.Tensor:
-        return self.head(self.encoder(observation))
+        return _tensor(self.head(self.encoder(observation)))
 
 
 class DiscreteSacModel(nn.Module):

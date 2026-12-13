@@ -130,21 +130,13 @@ def test_collision_rates_require_full_sensor_coverage(subtests: pytest.Subtests)
         return _episode_summary(metrics, len(steps))
 
     codec = WireCodec(1024 * 1024)
+    legacy = summary(clear)
+    del legacy["collision/signal_observed_steps"], legacy["collision/penalty_observed_steps"]
     for case, other, observed in (
         ("keyboard", summary(keyboard), 0),
         ("partial", summary(clear, keyboard), 1),
         ("empty", summary(), 0),
-        (
-            "legacy",
-            {
-                "steps": 1,
-                "policy_version": 7,
-                "finished": 0,
-                "finish_time_s": 0,
-                "collision/count": 0,
-            },
-            0,
-        ),
+        ("legacy", legacy, 0),
     ):
         with subtests.test(case=case):
             batch = [summary(penalty), other]
