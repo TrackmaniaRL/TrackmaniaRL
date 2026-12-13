@@ -1,4 +1,4 @@
-# Trackmania training and release workflow for 1.4.1
+# Trackmania training and release workflow for 1.5.0
 
 The default configuration below trains IQN from lidar and telemetry. The generated
 `run-ppo.yaml` trains PPO from telemetry, and `run-ppo-vision.yaml` trains PPO from
@@ -8,8 +8,10 @@ For demonstration recording, behavior cloning, DAgger recovery, exact BC
 resume and the required closed-loop gate, see the
 [imitation-learning workflow](imitation-learning.md).
 
-Install the released CLI, then create the game project only on a machine that
-has Trackmania, Openplanet and a virtual gamepad driver:
+Install the CLI on a host with Trackmania and Openplanet. Before syncing,
+choose a controller. The gamepad example below may install or repair ViGEmBus.
+For a driver-free Windows keyboard project, pass `--control keyboard` to
+`init`. Use `--device cpu` for CPU PyTorch. The two options are independent.
 
 ```powershell
 uv tool install --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match --with "torch==2.13.0+cpu" trackmaniarl

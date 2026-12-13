@@ -34,6 +34,15 @@ def _register_project_commands(commands: CommandParsers) -> None:
     init.add_argument("--package", help="Python package name (defaults to directory name)")
     init.add_argument("--template", choices=("starter", "trackmania"), default="starter")
     init.add_argument("--device", choices=("cpu", "cuda"))
+    init.add_argument(
+        "--control",
+        choices=("gamepad", "keyboard"),
+        default="gamepad",
+        help=(
+            "Trackmania only. Default gamepad may install a driver. "
+            "Keyboard is digital and Windows-only."
+        ),
+    )
     init.set_defaults(handler=_init)
     validate = commands.add_parser(
         "validate", help="resolve components and run a synthetic smoke update"

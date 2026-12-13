@@ -34,20 +34,30 @@ def _trackmaniarl_requirement(extras: str) -> str:
     return f"trackmaniarl{extras}>={installed_version},<{major}.{minor + 1}"
 
 
-def _pyproject(
+def _pyproject(  # noqa: PLR0913 - mirrors create_project
     name: str,
     *,
-    trackmaniarl_extras: str = "",
     template: str = "starter",
+    device: str = "cpu",
+    control: str = "gamepad",
 ) -> str:
-    requirement = _trackmaniarl_requirement(trackmaniarl_extras)
+    extras = "[trackmania,distributed]" if template == "trackmania" else ""
+    requirement = _trackmaniarl_requirement(extras)
     dependencies = [f'"{requirement}"', '"torch>=2.13,!=2.14.*"']
-    if template == "trackmania":
+    sources = _local_source()
+    if template == "trackmania" and control == "gamepad":
         dependencies.append(
             "\"vgamepad>=0.1.0; sys_platform == 'win32' or sys_platform == 'linux'\""
         )
+        sources += (
+            'vgamepad = { git = "https://github.com/Palamabron/vgamepad", '
+            'rev = "5f3435df3f8a0e658feb58b207d9137cdb5183cd" }\n'
+        )
+    sources += _torch_source(device)
     project = _PYPROJECT_TEMPLATE.format(name=name, dependencies=", ".join(dependencies))
-    return project + (_trackmania_poe_tasks() if template == "trackmania" else "")
+    if template == "trackmania":
+        project += _trackmania_poe_tasks()
+    return project + f"\n[tool.uv.sources]\n{sources}{_torch_indexes()}"
 
 
 def _trackmania_poe_tasks() -> str:
@@ -67,15 +77,6 @@ def _local_source() -> str:
     return (
         f'trackmaniarl = {{ path = "{source_root.as_posix()}", editable = true }}\n'
         if (source_root / "pyproject.toml").is_file()
-        else ""
-    )
-
-
-def _vgamepad_source(template: str) -> str:
-    return (
-        'vgamepad = { git = "https://github.com/Palamabron/vgamepad", '
-        'rev = "5f3435df3f8a0e658feb58b207d9137cdb5183cd" }\n'
-        if template == "trackmania"
         else ""
     )
 
@@ -106,15 +107,34 @@ def _torch_indexes() -> str:
     )
 
 
-def _uv_options(template: str, device: str) -> str:
-    sources = _local_source() + _vgamepad_source(template) + _torch_source(device)
-    return f"\n[tool.uv.sources]\n{sources}{_torch_indexes()}"
-
-
 _PROJECT_README = (
-    "# TrackmaniaRL project\n\n```powershell\nuv sync\n"
+    "# TrackmaniaRL project\n\n{controls}```powershell\nuv sync\n"
     "uv run trackmaniarl validate run.yaml\nuv run pytest\n```\n"
 )
+
+_GAMEPAD_NOTICE = """## Virtual gamepad
+
+**Before syncing on Windows**, review the pinned `vgamepad` dependency in
+`pyproject.toml`. Its installer may install or repair the system-wide ViGEmBus
+driver. For a driver-free Windows project, generate a fresh directory with
+`trackmaniarl init my-keyboard-agent --template trackmania --control keyboard`.
+Changing only the YAML leaves installer dependencies in place.
+
+"""
+
+_KEYBOARD_NOTICE = """## Windows keyboard
+
+This project omits the virtual gamepad dependency and driver. Live keyboard
+control requires Windows. Keep Trackmania focused and bind W/S/A/D for driving
+and Delete for restart. Gas and brake are digital. Steering maps analog outputs
+to left, neutral or right, so distinct actions can produce identical keystrokes.
+Keyboard input has no rumble collision signal. Treat collision rates as unavailable.
+
+The default gamepad project may install or repair the system-wide ViGEmBus
+driver on Windows during dependency installation. Review its dependencies
+before switching.
+
+"""
 
 _TRACKMANIA_README = """
 ## Live Trackmania setup
@@ -202,10 +222,11 @@ Set `WANDB_API_KEY` in your private environment. Never commit it.
 """
 
 
-def _project_readme(template: str) -> str:
+def _project_readme(template: str, control: str) -> str:
     if template == "starter":
-        return _PROJECT_README
-    return _PROJECT_README + _TRACKMANIA_README
+        return _PROJECT_README.format(controls="")
+    notice = _KEYBOARD_NOTICE if control == "keyboard" else _GAMEPAD_NOTICE
+    return _PROJECT_README.format(controls=notice) + _TRACKMANIA_README
 
 
 COMPONENTS = '''"""Replace the encoder without changing the learner or replay."""
