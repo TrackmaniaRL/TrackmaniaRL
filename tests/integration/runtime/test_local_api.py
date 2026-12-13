@@ -55,6 +55,11 @@ def test_cpu_learning_resume_and_export(tmp_path: Path) -> None:
     original = tm.load_policy(trained.policy_path)
     path = tm.export_policy(config, trained.last_checkpoint, tmp_path / "driver.pt")
     exported = tm.load_policy(path)
+    original_bytes = path.read_bytes()
+    with pytest.raises(FileExistsError):
+        TorchCheckpointCodec().save({"rival": True}, path, overwrite=False)
+    assert path.read_bytes() == original_bytes
+    assert not list(path.parent.glob(".driver.pt.*.tmp"))
     for action, cue in enumerate(np.eye(3)):
         assert original.predict(cue) == exported.predict(cue) == action
     with pytest.raises(ValueError, match="inference policy"):
@@ -113,6 +118,11 @@ def test_fresh_fit_and_cli_attempts_keep_distinct_artifacts(tmp_path: Path) -> N
     assert resumed.training_run_id == codec.load(saved)["training_run_id"]
     bundle = tm.export_policy(config, saved, tmp_path / "third.pt")
     assert codec.load(bundle)["training_run_id"] == resumed.training_run_id
+    external = tmp_path / "external.pt"
+    external.write_bytes(second.last_checkpoint.read_bytes())
+    with pytest.raises(FileExistsError, match="external checkpoint"):
+        tm.fit(config, resume=external)
+    assert tm.export_policy(config, external, tmp_path / "external-policy.pt").exists()
     assert first.last_checkpoint.read_bytes() == before
 
 
@@ -153,19 +163,29 @@ def test_cpu_inference_setup_preserves_process_state(monkeypatch: pytest.MonkeyP
         torch.use_deterministic_algorithms(deterministic, warn_only=warn_only)
 
 
-@pytest.mark.parametrize("family", ["best-eval", "fastest-eval"])
-def test_later_promotion_wins_even_for_an_older_policy(tmp_path: Path, family: str) -> None:
+def test_later_promotion_wins_even_for_an_older_policy(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     directory = tmp_path / "checkpoints"
     directory.mkdir()
-    first = directory / f"{family}-policy-00000008-at-update-00000012.pt"
-    better = directory / f"{family}-policy-00000004-at-update-00000012.pt"
-    first.touch()
-    better.touch()
-    os.utime(first, (1_500_000_000, 1_500_000_000))
-    assert tm.checkpoint_paths(directory)[family] == better
-    removed = prune_checkpoint_family(better, directory, 1)
-    assert removed.removed == (first,)
-    assert better.is_file()
+    families = ("best-eval", "fastest-eval")
+    for family in families:
+        first = directory / f"{family}-policy-00000008-at-update-00000012.pt"
+        better = directory / f"{family}-policy-00000004-at-update-00000012.pt"
+        first.touch()
+        better.touch()
+        os.utime(first, (1_500_000_000, 1_500_000_000))
+    leaders = tm.checkpoint_paths(directory)
+    for family in families:
+        with subtests.test(family=family):
+            better = leaders[family]
+            assert better is not None
+            assert better.name == f"{family}-policy-00000004-at-update-00000012.pt"
+            removed = prune_checkpoint_family(better, directory, 1)
+            assert removed.removed == (
+                directory / f"{family}-policy-00000008-at-update-00000012.pt",
+            )
+            assert tm.checkpoint_paths(directory) == leaders
 
 
 def test_export_uses_exact_evaluated_weights_and_version_zero(tmp_path: Path) -> None:

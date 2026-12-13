@@ -10,7 +10,7 @@ from statistics import mean
 from typing import Any
 
 from trackmaniarl._version import __version__
-from trackmaniarl.core.attempts import checkpoint_attempt, fresh_attempt
+from trackmaniarl.core.attempts import checkpoint_attempt, fresh_attempt, original_attempt
 from trackmaniarl.core.builtins import TorchCheckpointCodec
 from trackmaniarl.core.contracts import (
     EnvironmentFactory,
@@ -167,6 +167,8 @@ def _policy_config(spec: RunSpec) -> dict[str, Any]:
     environment = components["environment"]
     if environment:
         settings = environment["kwargs"].get("config", {})
+        if not isinstance(settings, Mapping):
+            settings = {}
         config["controls"] = {
             key: settings[key]
             for key in (
@@ -196,6 +198,7 @@ def _save_policy(  # noqa: PLR0913 - explicit lifecycle options
     *,
     version: int,
     training_id: str | None,
+    overwrite: bool = True,
 ) -> None:
     config = _policy_config(spec)
     TorchCheckpointCodec().save(
@@ -209,6 +212,7 @@ def _save_policy(  # noqa: PLR0913 - explicit lifecycle options
             "policy": dict(actor.export_state()),
         },
         output,
+        overwrite=overwrite,
     )
 
 
@@ -221,7 +225,7 @@ def export_policy(  # noqa: PLR0913 - explicit lifecycle options
 ) -> Path:
     """Extract the evaluated policy or current online weights from a matching checkpoint."""
     spec, root = _configuration(source, directory)
-    spec = checkpoint_attempt(spec, root, checkpoint)
+    spec = original_attempt(spec, root, checkpoint) or spec
     destination = Path(output)
     if destination.exists():
         raise FileExistsError(destination)
@@ -242,6 +246,7 @@ def export_policy(  # noqa: PLR0913 - explicit lifecycle options
         destination,
         version=version,
         training_id=state.get("training_run_id"),
+        overwrite=False,
     )
     return destination
 

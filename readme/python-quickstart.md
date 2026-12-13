@@ -84,6 +84,9 @@ The [command-line wrapper](../examples/train.py) accepts `--resume path/to/check
 To continue from an earlier save with the same total budget, use
 `fit("run.yaml", resume=result.checkpoints[0])`. Restoring a completed run does
 not add another budget. Keep the same training configuration and assets.
+Resume a numbered run from its own `checkpoints/` directory. When importing
+a local checkpoint from elsewhere, choose an unused run ID to keep the
+existing run's logs and policies intact.
 
 For more control use `run = resolve_run(spec, base_dir=directory)` and
 `Trainer(run).train()` with `run.logger.close()` in a `finally` block.

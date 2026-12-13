@@ -22,16 +22,29 @@ def fresh_attempt(spec: RunSpec, directory: Path) -> RunSpec:
 
 
 def checkpoint_attempt(spec: RunSpec, directory: Path, checkpoint: str | Path) -> RunSpec:
+    """Only the checkpoint's own directory is safe to resume in place."""
+    original = original_attempt(spec, directory, checkpoint)
+    if original is not None:
+        return original
+    target = directory / spec.artifacts_dir / spec.run_id
+    if target.exists():
+        raise FileExistsError(
+            f"Cannot resume an external checkpoint into existing run {target}. "
+            "Choose a fresh run ID or use the original run directory."
+        )
+    return spec
+
+
+def original_attempt(spec: RunSpec, directory: Path, checkpoint: str | Path) -> RunSpec | None:
     """Recover a numbered sibling and any CLI warm-start override from its manifest."""
     path = Path(checkpoint).resolve()
     run_dir = path.parent.parent
     if (
         path.parent.name != "checkpoints"
         or run_dir.parent != (directory / spec.artifacts_dir).resolve()
+        or not re.fullmatch(rf"{re.escape(spec.run_id)}(?:-[1-9][0-9]*)?", run_dir.name)
     ):
-        return spec
-    if not re.fullmatch(rf"{re.escape(spec.run_id)}(?:-[1-9][0-9]*)?", run_dir.name):
-        return spec
+        return None
     resumed = spec.model_copy(update={"run_id": run_dir.name})
     return _restore_warm_start_identity(resumed, run_dir)
 

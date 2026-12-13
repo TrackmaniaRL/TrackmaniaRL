@@ -214,7 +214,7 @@ class TorchCheckpointCodec:
             raise ValueError("max_decompressed_bytes must be positive")
         self.max_decompressed_bytes = max_decompressed_bytes
 
-    def save(self, state: Mapping[str, Any], path: Path) -> None:
+    def save(self, state: Mapping[str, Any], path: Path, *, overwrite: bool = True) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
         try:
@@ -225,7 +225,12 @@ class TorchCheckpointCodec:
                     f"{self.max_decompressed_bytes} bytes. Previous checkpoint retained. "
                     "Reduce replay capacity or increase max_decompressed_bytes for a new run."
                 )
-            os.replace(temporary, path)
+            if overwrite:
+                os.replace(temporary, path)
+            else:
+                # A concurrent export may win while the temporary file is being written.
+                os.link(temporary, path)
+                temporary.unlink()
         except BaseException:
             # Clean up failures reported inside Python. Abrupt process exit or
             # power loss can still leave this temporary behind.
