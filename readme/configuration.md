@@ -53,7 +53,8 @@ and reward fields are derived in [Rewards](rewards.md).
 | --- | --- | --- |
 | `api_version` | literal `"2.0"`, required | Other API versions are rejected. |
 | `run_id` | non-empty safe identifier, required | Names the immutable artifact directory. Start a new ID after a contract-changing edit. |
-| `seed` | integer, `0` | Seeds model construction, samplers, actors and deterministic splits. |
+| `runtime` | `local`, `async` or null, null | Selects the single-process trainer or asynchronous learner and actor for `train` and `resume`. By default PPO runs locally and off-policy learners run asynchronously. Use `--local` for single-process training when the field is omitted. |
+| `seed` | unsigned 32-bit integer, `0` | Seeds model construction, samplers and actors. An explicit `components.learner.kwargs.seed` overrides the learner seed only. |
 | `artifacts_dir` | path, `artifacts` | Root for manifests, events, replay/WAL state and checkpoints. |
 | `metadata` | mapping, `{}` | User attribution only, it does not alter training. Never put secrets here. |
 | `components.learner` | `ComponentSpec`, required | Learner selected by `class_path`, its model contract must match `model_factory`. |
@@ -94,14 +95,14 @@ Relative asset paths are resolved against the directory containing
 | `gamma` | float, `0.99` | Discount in `[0,1]`. For first-party Trackmania rewards it must equal `components.environment.kwargs.config.reward_gamma`. |
 | `beta` | float or null, null | Request-time PER importance exponent. When set, it overrides the sampler's constructor `beta`. |
 | `reset_after_on_policy_rollout` | `false` | Reset the environment between completed on-policy rollouts when explicitly enabled; never carry stale collection state across an update. |
-| `warmup_transitions` | int, `1000` | Replay items collected before the first off-policy update, no deferred update debt is accumulated. |
+| `warmup_transitions` | int, `1000` | Initial transitions that earn no update credit. Later transitions earn credit even while replay waits for enough eligible samples. |
 | `offline_pretrain_updates` | int, `0` | Updates performed from loaded demonstration replay before actors start. |
 | `updates_per_transition` | finite float `>0`, `1.0` | Off-policy update-to-data ratio. High values improve reuse but amplify stale-policy and overfitting risk. |
 | `checkpoint_interval_updates` | positive int or null, `1000` | Periodic exact-state checkpoint cadence, null disables periodic saves. |
 | `checkpoint_keep_last` | positive int or null, null | Retains only the newest count within each checkpoint family after a successful save. Regular and evaluation-leader checkpoints are pruned independently, null disables pruning. |
 | `evaluation_snapshot_keep_last` | positive int or null, 2 | Limit local evaluation snapshots separately; if `checkpoint_keep_last` is also set, the lower limit applies. Null disables this limit, but an existing checkpoint limit still applies. Existing snapshots present before bounded evaluation retention is first enabled are preserved. |
 | `checkpoint_milestones` | increasing positive-int list, empty | Request immutable checkpoint copies at transition thresholds, each no larger than `total_transitions`. Saves occur at the first safe learner update after a threshold; filenames and JSON sidecars record the actual counters. Copies survive recovery retention. Resume never fabricates thresholds at or before its restored baseline. |
-| `save_final_checkpoint` | bool, `true` | Atomically writes the latest counters/state even when no new optimizer update followed the last periodic save. |
+| `save_final_checkpoint` | bool, `true` | Atomically writes the latest complete state. A fresh asynchronous run also writes an initial recovery checkpoint before accepting rollouts. |
 | `metrics_interval_updates` | positive int, `50` | Learner diagnostic cadence, it does not change optimization. |
 | `per_beta_final` | `[0,1]` or null, null | Linear final PER beta, requires `training.beta`. |
 | `per_beta_anneal_transitions` | positive int or null | Anneal duration, defaults to `total_transitions`. |
@@ -152,7 +153,7 @@ not encrypt. Bind to loopback and use an encrypted tunnel.
 
 | Field | Default | Unit/range and effect |
 | --- | --- | --- |
-| `port` | `8787` | TCP port `1..65535` used by the local launcher. Remote `--bind/--connect` can override the address. |
+| `port` | `8787` for `learner` | TCP port `1..65535`. The two-process local launcher uses an available loopback port if this field is omitted. Remote `--bind` overrides the learner address. |
 | `rollout_chunk_transitions` | `128` | Maximum transitions per durable actor chunk. |
 | `rollout_flush_s` | `2.0` | Seconds before a partial chunk is spooled. Lower values reduce latency but increase I/O/RPC overhead. |
 | `policy_refresh_s` | `5.0` | Minimum seconds between ordinary actor snapshot pulls. |
@@ -163,7 +164,7 @@ not encrypt. Bind to loopback and use an encrypted tunnel.
 | `max_message_bytes` | `16777216` | Compressed and decompressed wire bound. |
 | `soft_policy_lag_updates` / `hard_policy_lag_updates` | `1000` / `5000` | Refresh warning and rejection thresholds measured in learner updates. |
 | `max_update_credit` | `512` | Caps accumulated learner update debt after bursts. |
-| `strict_update_budget` | `false` | Pause actors between episodes until learner update credit is available. |
+| `strict_update_budget` | `false` | Preserve all earned credit and pause actors between episodes when the backlog reaches `max_update_credit` and sampling is possible. By default both runtimes cap credit at that limit. |
 | `epsilon_profiles` | `[1,.4,.1,.02]` | Multipliers assigned by stable actor ID. Each value is in `[0,1]`. |
 | `epsilon_start` / `epsilon_final` | `.5` / `.05` | Base epsilon schedule in `[0,1]`. |
 | `epsilon_decay_transitions`, `epsilon_decay_updates` | `1500000`, null | Transition decay is the default, a positive update count switches the epsilon schedule axis to learner updates. |
@@ -453,8 +454,8 @@ built-in discrete learner performs that projection automatically.
 trackmaniarl init DIRECTORY [--template starter|trackmania]
 trackmaniarl inspect-config RUN.yaml
 trackmaniarl validate RUN.yaml
-trackmaniarl train RUN.yaml [--model-initialization-checkpoint CHECKPOINT]
-trackmaniarl resume RUN.yaml CHECKPOINT [--reset-replay]
+trackmaniarl train RUN.yaml [--local] [--model-initialization-checkpoint CHECKPOINT]
+trackmaniarl resume RUN.yaml CHECKPOINT [--local | --reset-replay]
 trackmaniarl learner RUN.yaml --bind 127.0.0.1:8787
 trackmaniarl actor RUN.yaml --connect 127.0.0.1:8787 [--actor-id ID]
 trackmaniarl smoke RUN.yaml --transitions 100

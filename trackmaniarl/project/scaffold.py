@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import keyword
 import re
+from importlib.resources import files
 from pathlib import Path
+
+import yaml
 
 from trackmaniarl.project.scaffold_run_templates import (
     _config,
@@ -23,7 +26,9 @@ from trackmaniarl.project.scaffold_templates import (
 )
 
 
-def create_project(directory: str | Path, package: str, *, template: str = "starter") -> Path:
+def create_project(  # noqa: PLR0913 - template and hardware are independent
+    directory: str | Path, package: str, *, template: str = "starter", device: str | None = None
+) -> Path:
     """Create an installable, editable project without overwriting user files."""
 
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", package) or keyword.iskeyword(package):
@@ -32,10 +37,24 @@ def create_project(directory: str | Path, package: str, *, template: str = "star
         )
     if package.lower() == "trackmaniarl":
         raise ValueError("Project package must not shadow the installed trackmaniarl library")
+    device = device or ("cpu" if template == "starter" else "cuda")
+    if device not in {"cpu", "cuda"}:
+        raise ValueError("device must be cpu or cuda")
     target, package_dir = _create_directories(directory, package, template)
-    _write_project_metadata(target, package, template)
+    _write_project_metadata(target, package, template, device=device)
     if template == "trackmania":
         _write_trackmania_assets(target)
+        for name in ("graph-qr-v1", "graph-iqn-v1"):
+            resource = files("trackmaniarl.recipes").joinpath(f"{name}.yaml")
+            (target / f"run-{name}.yaml").write_bytes(resource.read_bytes())
+    for path in target.glob("run*.yaml"):
+        config = yaml.safe_load(path.read_text(encoding="utf-8"))
+        options = config["components"]["learner"].get("kwargs", {})
+        if "execution" in options:
+            options["execution"]["device"] = device
+            if device == "cpu":
+                options["execution"]["precision"] = "float32"
+            path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
     _write_package(target, package_dir, package)
     return target
 
@@ -51,9 +70,11 @@ def _create_directories(directory: str | Path, package: str, template: str) -> t
     return target, package_dir
 
 
-def _write_project_metadata(target: Path, package: str, template: str) -> None:
+def _write_project_metadata(  # noqa: PLR0913 - mirrors create_project
+    target: Path, package: str, template: str, *, device: str
+) -> None:
     (target / "pyproject.toml").write_text(
-        _generated_pyproject(package, template), encoding="utf-8"
+        _generated_pyproject(package, template, device), encoding="utf-8"
     )
     (target / ".gitignore").write_text(
         ".env\n.venv/\nartifacts/\n__pycache__/\n.pytest_cache/\n.ruff_cache/\n"
@@ -92,14 +113,14 @@ def _write_project_metadata(target: Path, package: str, template: str) -> None:
                 )
 
 
-def _generated_pyproject(package: str, template: str) -> str:
-    extras = "[trackmania,distributed]" if template == "trackmania" else "[distributed]"
+def _generated_pyproject(package: str, template: str, device: str) -> str:
+    extras = "[trackmania,distributed]" if template == "trackmania" else ""
     project = _pyproject(
         package.replace("_", "-"),
         trackmaniarl_extras=extras,
         template=template,
     )
-    return project + _uv_options(template)
+    return project + _uv_options(template, device)
 
 
 def _write_trackmania_assets(target: Path) -> None:
@@ -128,8 +149,8 @@ def _write_package(target: Path, package_dir: Path, package: str) -> None:
     tests_dir = target / "tests"
     tests_dir.mkdir()
     (tests_dir / "test_components.py").write_text(
-        f"from {package}.components import StarterMlpLearner\n\n\n"
-        "def test_policy_is_constructible() -> None:\n"
-        "    assert StarterMlpLearner().policy() is not None\n",
+        f"from {package}.components import StarterEncoder\nimport torch\n\n\n"
+        "def test_encoder_dimensions() -> None:\n"
+        "    assert StarterEncoder()(torch.eye(3)).shape == (3, 16)\n",
         encoding="utf-8",
     )

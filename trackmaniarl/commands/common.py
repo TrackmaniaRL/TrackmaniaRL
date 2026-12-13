@@ -39,7 +39,9 @@ def _package_name(value: str) -> str:
 
 def _init(args: argparse.Namespace) -> None:
     package = _package_name(args.package or Path(args.directory).name)
-    target = create_project(args.directory, package, template=args.template)
+    target = create_project(
+        args.directory, package, template=args.template, device=getattr(args, "device", None)
+    )
     print(f"Created {target}")
     print(f'Next: cd "{target}"')
     print("      uv sync")
@@ -69,6 +71,14 @@ def _iter_class_paths(value: Any, path: str = "") -> Iterator[tuple[str, str]]:
 
 def _inspect_config(args: argparse.Namespace) -> None:
     spec = RunSpec.from_yaml(args.config)
+    from trackmaniarl._version import __version__
+    from trackmaniarl.core.checkpoints import CHECKPOINT_SCHEMA_VERSION
+    from trackmaniarl.trackmania.session import PLUGIN_PROTOCOL_VERSION
+
+    print(
+        f"TrackmaniaRL {__version__}, RunSpec {spec.api_version}, "
+        f"checkpoint {CHECKPOINT_SCHEMA_VERSION}, Connect protocol {PLUGIN_PROTOCOL_VERSION}"
+    )
     components = sorted(_iter_class_paths(spec.model_dump(mode="python")))
     print(
         "run.yaml is trusted executable configuration: inspect-config is not a sandbox "

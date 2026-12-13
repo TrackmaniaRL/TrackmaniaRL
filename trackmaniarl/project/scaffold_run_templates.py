@@ -2,34 +2,15 @@ from __future__ import annotations
 
 import yaml
 
-_STARTER_CONFIG = """api_version: "2.0"
-run_id: starter
-seed: 0
-artifacts_dir: artifacts
-components:
-  learner: {{class_path: {package}.components:StarterMlpLearner}}
-  environment: {{class_path: {package}.components:StarterEnvironmentFactory}}
-  replay_store:
-    class_path: trackmaniarl.core.replay:InMemoryReplayStore
-    kwargs: {{capacity: 10000}}
-  sampler: {{class_path: trackmaniarl.core.replay:UniformSampler, kwargs: {{seed: 0}}}}
-  feature_pipeline: {{class_path: {package}.components:StarterFeaturePipeline}}
-  logger: {{class_path: trackmaniarl.core.builtins:JsonlRunLogger}}
-  checkpoint_codec: {{class_path: trackmaniarl.core.builtins:TorchCheckpointCodec}}
-training:
-  total_transitions: 64
-  max_episode_steps: 16
-  batch_size: 8
-  n_step: 1
-  gamma: 0.99
-  warmup_transitions: 8
-  updates_per_transition: 1.0
-  checkpoint_interval_updates: 16
-"""
-
 
 def _config(package: str) -> str:
-    return _STARTER_CONFIG.format(package=package)
+    from trackmaniarl.recipes.cpu import cpu_dqn
+
+    spec = cpu_dqn().model_copy(update={"run_id": "starter"})
+    assert spec.components.model_factory is not None
+    model = spec.components.model_factory.kwargs
+    model["encoder"]["class_path"] = f"{package}.components:StarterEncoder"
+    return spec.to_yaml()
 
 
 _TRACKMANIA_CONFIG = """api_version: "2.0"

@@ -28,7 +28,7 @@ class DrivingEpisode:
 def load_episodes(
     directory: Path, pipeline: DrivingVisionFeaturePipeline, contract: dict[str, Any]
 ) -> list[DrivingEpisode]:
-    episodes = []
+    episodes: list[DrivingEpisode] = []
     seen: set[str] = set()
     if pipeline.config.control_history != "measured":
         raise ValueError("human demonstrations require measured control history")

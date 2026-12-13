@@ -25,7 +25,7 @@ def _learner(args: argparse.Namespace) -> None:
         args.bind or f"127.0.0.1:{spec.distributed.port}",
         _required_token(config),
         str(args.checkpoint) if args.checkpoint else None,
-        ReplayRestoreMode.LEARNER_ONLY if args.reset_replay else ReplayRestoreMode.FULL,
+        ReplayRestoreMode.FULL,
         demo_paths=tuple(str(path) for path in demos),
     )
     _learner_process(request)

@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from trackmaniarl.core.runtime import ResolvedRun
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.environment import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
@@ -45,8 +46,8 @@ def _compact_action_ids(spec: RunSpec) -> tuple[int, ...]:
     return tuple(int(action) for action in raw_ids)
 
 
-def _learner_context(run: Any) -> dict[str, Any]:
-    return {"seed": run.spec.seed, "run_dir": run.run_dir, "model_factory": run.model_factory}
+def _learner_context(run: ResolvedRun) -> dict[str, Any]:
+    return run.learner_context()
 
 
 def _training_learner_state(checkpoint: Mapping[str, Any]) -> Mapping[str, Any]:

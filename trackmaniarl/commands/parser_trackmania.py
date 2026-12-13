@@ -30,7 +30,9 @@ def register_trackmania_commands(commands: CommandParsers) -> None:
 
 def _register_benchmark(commands: CommandParsers) -> None:
     parser = commands.add_parser(
-        "benchmark", help="run the configured Trackmania evaluation release gate"
+        "benchmark",
+        aliases=["evaluate"],
+        help="run the configured Trackmania evaluation release gate",
     )
     parser.add_argument("config", type=Path)
     parser.add_argument("checkpoint", type=Path)

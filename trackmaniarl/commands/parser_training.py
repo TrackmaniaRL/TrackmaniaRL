@@ -33,6 +33,7 @@ def _register_project_commands(commands: CommandParsers) -> None:
     init.add_argument("directory")
     init.add_argument("--package", help="Python package name (defaults to directory name)")
     init.add_argument("--template", choices=("starter", "trackmania"), default="starter")
+    init.add_argument("--device", choices=("cpu", "cuda"))
     init.set_defaults(handler=_init)
     validate = commands.add_parser(
         "validate", help="resolve components and run a synthetic smoke update"
@@ -61,7 +62,7 @@ def _add_demonstrations(
 
 
 def _register_train(commands: CommandParsers) -> None:
-    parser = commands.add_parser("train", help="start a local asynchronous learner and actor")
+    parser = commands.add_parser("train", help="train locally or with an actor and learner")
     parser.add_argument("config", type=Path)
     _add_stop_file(parser)
     _add_demonstrations(parser, _DemonstrationRequirement.OPTIONAL)
@@ -141,7 +142,7 @@ def _add_recovery_selection_options(parser: argparse.ArgumentParser) -> None:
 
 
 def _register_resume(commands: CommandParsers) -> None:
-    parser = commands.add_parser("resume", help="resume a local asynchronous training run")
+    parser = commands.add_parser("resume", help="resume training in the original runtime")
     parser.add_argument("config", type=Path)
     parser.add_argument("checkpoint", type=Path)
     _add_stop_file(parser)
@@ -156,9 +157,14 @@ def _register_resume(commands: CommandParsers) -> None:
 
 def _add_stop_file(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
+        "--local",
+        action="store_true",
+        help="use the single-process Python trainer without gRPC",
+    )
+    parser.add_argument(
         "--stop-file",
         type=Path,
-        help="stop local async training gracefully when this file is created (no Ctrl+C)",
+        help="stop training gracefully when this file is created (no Ctrl+C)",
     )
 
 
