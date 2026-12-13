@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from hashlib import sha256
@@ -138,7 +139,11 @@ class RolloutJournal(EvaluationJournalMixin):
                 break
             except sqlite3.OperationalError as error:
                 code = getattr(error, "sqlite_errorcode", None)
-                if code is None or code & 0xFF != sqlite3.SQLITE_BUSY or monotonic() >= deadline:
+                # On Windows the previous process can still have the WAL index
+                # mapped briefly after exit. Only retry initialization, never writes.
+                busy = code is not None and code & 0xFF == sqlite3.SQLITE_BUSY
+                mapped = sys.platform == "win32" and code == sqlite3.SQLITE_IOERR_TRUNCATE
+                if not (busy or mapped) or monotonic() >= deadline:
                     raise
                 sleep(min(0.05, max(0.0, deadline - monotonic())))
         self._connection.execute("PRAGMA synchronous=FULL")
