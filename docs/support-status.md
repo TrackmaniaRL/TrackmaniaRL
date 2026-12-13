@@ -1,4 +1,4 @@
-# Support status for 1.4.1
+# Support status for 1.5.0
 
 Tests verify contracts and failure handling. They do not prove fast driving on
 unseen maps. The [algorithm matrix](../readme/algorithms.md) is authoritative for
@@ -11,7 +11,10 @@ supported learner/replay/model combinations.
 | `track check`, boundary/trajectory recording, geometry building, `track from-ghost` | Own-map asset workflow; ghost corridors approximate the driven line rather than physical track walls |
 | `train`, `resume`, `smoke`, `learner`, `actor` | Supported asynchronous off-policy workflow |
 | PPO `train`, `resume`, `smoke`, `benchmark` | Supported local on-policy workflow with telemetry and CNN vision factories. Use local commands, not distributed actor/learner commands |
-| SAC, REDQ, TQC, stable discrete SAC | Supported telemetry and camera actor-critic workflows with generated configurations and first-party model factories |
+| DQN, QR-DQN, IQN, FQF | Supported discrete value learners. See [graph profiles](../readme/graph-recipes.md) for one-step uniform QR-DQN and IQN |
+| SAC, TQC, base stable discrete SAC | Supported one-step off-policy actor-critics. SD-SAC with entropy matching or forward KL remains experimental |
+| REDQ | Research implementation. Training verification is pending, with no confirmed finish so far |
+| `fit`, `evaluate`, `export_policy`, `load_policy` | [Local Python API](../readme/public-api.md) for learning, evaluation and trusted policy bundles |
 | RGB vision pipeline, frame stacking, CNN encoder | Supported library components, optional desktop capture via `[vision]`, see [vision setup](../readme/vision.md) |
 | `benchmark`, optional window recording | Supported checkpoint evaluation, Windows-only recorder |
 | `track record-demo`, `offline-pretrain`, `bc-train`, `bc-benchmark` | Supported demonstration and imitation workflows, subject to documented data contracts |
@@ -27,6 +30,26 @@ supported learner/replay/model combinations.
 | `benchmarks/headless_diagnostics/` | Compare headless telemetry and timing against the Windows game using local captures |
 | [Camera IQN, nearest-neighbor filtering and artifact checks](../readme/driving-workflows.md) | Experimental. Tests use synthetic laps on one map. Live recording and driving still need validation. |
 | `scripts/` | Maintainer distribution checks, soak verification and analysis, not public Python API |
+
+## What the evidence covers
+
+The project maintainer reports map completions with eight learners. This
+covers DQN, QR-DQN, IQN, FQF, PPO, SAC, TQC and base SD-SAC. The portfolio's
+historical headless trials reused one training seed (17) and a 50 ms decision
+interval. Thirty deterministic attempts with the same weights measure
+repeatability under that setup. They cannot establish a ranking across seeds
+or transfer to new maps. The historical FQF* objective used width weighting.
+Treat current uniform-pair FQF regression as a different objective. The live
+QR-DQN series also used separate weights. No historical time or finish rate
+is attributed to the new packaged profiles.
+
+The next driving study needs independent training seeds, a fixed selection
+rule and budget, held-out maps, race-clock coverage and a fresh evaluation
+of the selected checkpoint. Live camera latency, controller response,
+two-actor endurance, GPU throughput and native environment parity need
+separate hardware runs. Check [benchmark evidence](../benchmarks/README.md)
+before comparing results. Keep REDQ's progress and actor/critic budgets
+visible while verification continues.
 
 Benchmark reproductions live in `benchmarks/`. Historical reports stay in
 `docs/benchmarks/`. Local checkpoints, recordings, databases and generated logs

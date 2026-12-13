@@ -58,7 +58,8 @@ Install [uv](https://docs.astral.sh/uv/), then create a separate project for
 your maps, models, configurations and training data. On Windows, `uv sync` may
 install or repair the system-wide ViGEmBus driver; read the
 [game setup guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/quickstart.md)
-before running it.
+before running it. On Windows add `--control keyboard` to `init` to omit the
+gamepad dependency. Use `--device cpu` for a CPU-only project.
 
 ```bash
 trackmaniarl init my-agent --template trackmania
@@ -68,8 +69,9 @@ uv sync
 
 Follow the [game quickstart](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/quickstart.md)
 to install Openplanet, connect the game, build map geometry and run training and
-evaluation. The generated project includes configurations for IQN, SAC, REDQ,
-TQC, discrete SAC, PPO and camera-based variants.
+evaluation. For the [graph QR-DQN and IQN profiles](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/graph-recipes.md),
+start with `run-graph-qr-v1.yaml`. The [support matrix](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/docs/support-status.md)
+covers eight supported learners, including base SD-SAC. REDQ remains under investigation.
 
 For the separately qualified Linux native backend, see the
 [native headless environment and QR reference profile](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/headless-full-qr.md).

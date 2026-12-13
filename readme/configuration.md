@@ -18,7 +18,7 @@ requests an immediate emergency stop, and an unclean shutdown returns an error.
 An existing stop file is rejected before starting child processes; remove it
 before resuming. Check checkpoint completion before relying on it.
 
-A RunSpec YAML file is the public runtime configuration boundary in 1.4.1.
+A RunSpec YAML file is the public runtime configuration boundary in 1.5.0.
 The generated choices are `run.yaml`, `run-sac.yaml`, `run-redq.yaml`,
 `run-tqc.yaml`, `run-sd-sac.yaml`, `run-ppo.yaml` and `run-ppo-vision.yaml`.
 Each is parsed by
@@ -341,6 +341,12 @@ changes, while one preserves uniform weighting. The policy anchor requires a
 custom batch producer for `policy_anchor_q_values`.
 
 ### SAC, REDQ, TQC and stable discrete SAC
+
+Use `training.n_step: 1` and `training.sequence_length: 1` for all four.
+Base SD-SAC is supported. REDQ remains under verification. Its actor interval
+counts critic updates. Divide actual `actor_updates` and `critic_updates`
+separately by accepted transitions to measure achieved update rates.
+See the [learner matrix](algorithms.md) before choosing a variant.
 
 | Learner/field | Default | Effect and constraint |
 | --- | --- | --- |

@@ -20,6 +20,9 @@ reference material and explanations; they may appear in more than one section.
   evaluate a checkpoint. Read the driver warning before installing on Windows.
 - [Python examples](../examples/README.md): explore runnable examples after the quickstart.
 
+- [Graph QR-DQN and IQN](graph-recipes.md) for a one-step reference on your map.
+- [Reward audit](reward-audit.md) for comparing returns with race times on the same laps.
+
 ## How-to guides: complete a task
 
 - [Trackmania integration](trackmania.md): connect Openplanet, set up controls and

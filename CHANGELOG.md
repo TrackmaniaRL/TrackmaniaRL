@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.5.0 (unreleased)
+
+- Train, evaluate, resume and export a composed DQN on CPU with the public
+  [Python API](readme/python-quickstart.md). The starter learns a three-cue
+  task and supports replacing the encoder. Choose CPU or CUDA at project creation.
+- Install one-step uniform [QR-DQN and IQN graph recipes](readme/graph-recipes.md)
+  with the V5 feature pipeline and V6 incident correction. Track launch pedals,
+  exploration, reward terms, finish clocks and actual learner updates.
+- Share replay readiness with sampling, including fragments and multiple actors.
+  Protect retained observations and samples from mutation, stabilize PER mass
+  across restore and avoid materializing unused sequence data.
+- Isolate validation, publish policies even when no further update is due,
+  and defer actor policy changes until episode boundaries. Keep full recovery
+  state separate from reliable and fastest evaluated policies.
+- Validate one-step soft actor-critic targets and action bounds. Use safe live
+  PPO rollout resets in generated configurations. REDQ reports actor loss per
+  actual actor step and separate update counts. Its map verification is pending.
+  Base SD-SAC is supported. See [algorithm details](readme/algorithms.md).
+- Bind benchmark evidence to the evaluated training run, keep exploratory
+  results separate and require race-clock coverage for time-based gates.
+- Run the experimental camera workflow from the installed CLI. Check effective
+  episode identity, timed control labels, execution device, masked accuracy
+  and compatibility across BC transfer. Re-record v1 archives and keep legacy
+  v2 packet-mean labels separate from timed recordings.
+- Check wheel installation with CPU PyTorch, collect tests from the unpacked
+  source archive and pin published documentation links to the package version.
+
+RunSpec and checkpoint schemas remain 2.0. Review existing soft actor-critic
+runs with multi-step targets, custom live PPO configs and model identities
+before upgrading. Preserve the original environment for exact recovery when
+fingerprints differ. A policy export is for inference only.
+
 ## 1.4.1
 
 - Train a camera policy from recorded laps using a GRU or four stacked

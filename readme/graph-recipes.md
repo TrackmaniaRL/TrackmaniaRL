@@ -33,8 +33,8 @@ training session. Validation uses synthetic telemetry and a temporary run.
 trackmaniarl validate run-graph-qr-v1.yaml
 ```
 
-The actor uses CPU. The learner selects a device automatically and uses
-float32. Set `components.learner.kwargs.execution.device` to `cpu` for a CPU-only
+The actor uses CPU. Copied recipes use automatic learner selection and
+float32. Generated projects set the learner device at `init` time. Set `components.learner.kwargs.execution.device` to `cpu` for a CPU-only
 check. A V5 frame contains 361 float32 values, or 1,444 bytes. Budget memory for
 a million observations plus replay indices, next observations, metadata and
 checkpointing. Reduce `components.replay_store.kwargs.capacity` before starting
