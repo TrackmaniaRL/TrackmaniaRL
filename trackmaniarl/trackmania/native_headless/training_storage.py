@@ -7,11 +7,13 @@ not a kernel quota; native per-session limits remain independently necessary.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
 import stat
 from collections.abc import Iterable, Mapping
+from contextlib import ExitStack
 from pathlib import Path
 from typing import IO, Any, BinaryIO, cast
 from uuid import uuid4
@@ -24,6 +26,51 @@ class TrainingStorageError(OSError):
 
 
 MAX_CLEANUP_RECEIPT_BYTES = 1024 * 1024
+
+
+def _remove_probe_directory(path: Path) -> None:
+    try:
+        path.rmdir()
+    except OSError as error:
+        # Another actor may now be using a newly created shared parent.
+        if error.errno not in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST):
+            raise
+
+
+def preflight_hard_links(directory: Path, purpose: str, *, fresh: bool = False) -> None:
+    """Test same-directory no-clobber publication on the actual destination volume."""
+    if not directory.is_absolute() or directory.resolve() != directory:
+        raise TrainingStorageError(f"{purpose} requires a canonical absolute path: {directory}")
+    if fresh and directory.exists():
+        raise TrainingStorageError(f"{purpose} requires a fresh directory: {directory}")
+    try:
+        with ExitStack() as cleanup:
+            missing = []
+            for path in (directory, *directory.parents):
+                if path.exists():
+                    break
+                missing.append(path)
+            for path in reversed(missing):
+                try:
+                    path.mkdir()
+                except FileExistsError:
+                    if (fresh and path == directory) or not path.is_dir() or path.is_symlink():
+                        raise
+                else:
+                    cleanup.callback(_remove_probe_directory, path)
+            stage = directory / f".tmrl-link-{uuid4().hex}.stage"
+            target = stage.with_suffix(".published")
+            stage.touch(mode=0o600, exist_ok=False)
+            cleanup.callback(stage.unlink)
+            os.link(stage, target)
+            cleanup.callback(target.unlink)
+            if not stage.samefile(target):
+                raise OSError("the published name does not share the staged file")
+    except (OSError, NotImplementedError) as error:
+        raise TrainingStorageError(
+            f"{purpose} requires writable storage with same-directory hard links (os.link) "
+            f"at {directory}. Choose a filesystem such as ext4 instead of exFAT. {error}"
+        ) from error
 
 
 def _nofollow_flags() -> int:

@@ -318,6 +318,14 @@ than 1750 ms. Preserve this difference in comparisons.
 
 ## Storage, ownership and stopping
 
+Native traces require same-directory hard links for exclusive publication.
+V6 and V7 test `trace_dir` before the first native session. The V8 factory
+also checks `trace_archive_root` before opening the event source. The campaign
+launcher checks both roots and its ready/result directory before starting
+workers. If the probe fails on exFAT, move the indicated destination to a
+writable Linux filesystem such as ext4. The probe removes its temporary names
+and leaves existing traces intact.
+
 Each actor receives private trace/work state and a fresh archive subdirectory.
 Archives must be outside runtime/session roots. Retention prunes only that
 actor's closed, verified archives; it never deletes live traces, old campaigns,

@@ -29,6 +29,7 @@ from trackmaniarl.experiments.full_qr.campaign_processes import CampaignProcessC
 from trackmaniarl.experiments.full_qr.campaign_signal import MappedStopSignal
 from trackmaniarl.experiments.full_qr.campaign_worker import WorkerSettings, publish_once
 from trackmaniarl.trackmania.native_headless._runtime.posix_api import linux_os
+from trackmaniarl.trackmania.native_headless.training_storage import preflight_hard_links
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +64,14 @@ class LaunchSettings:
         if (self.worker.artifact_root / spec.run_id).exists():
             raise ValueError("never reuse an existing experiment")
         _storage(self.worker.directory, self.worker.artifact_root)
+        # Check each publication volume before the learner or any actor is scheduled.
+        environment = spec.components.environment
+        if environment is None:
+            raise ValueError("a native environment is required for a full QR campaign")
+        config = environment.kwargs["config"]
+        preflight_hard_links(self.worker.directory, "campaign ready/result directory")
+        preflight_hard_links(Path(config["runtime"]["trace_dir"]), "native RX trace_dir")
+        preflight_hard_links(Path(config["trace_archive_root"]), "trace_archive_root")
 
 
 def _storage(directory: Path, artifact_root: Path) -> None:

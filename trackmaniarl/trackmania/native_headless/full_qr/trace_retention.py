@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from trackmaniarl.trackmania.native_headless._runtime import ownership
+from trackmaniarl.trackmania.native_headless.training_storage import preflight_hard_links
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +62,8 @@ class ClosedTraceRetention:
     """
 
     def __init__(self, settings: TraceRetentionSettings) -> None:
+        preflight_hard_links(settings.trace_parent, "native RX trace_dir")
+        preflight_hard_links(settings.archive_root, "trace_archive_root", fresh=True)
         self.settings = settings
         self._sequence = 0
         self._archives: deque[tuple[Path, Path, dict[str, Any]]] = deque()

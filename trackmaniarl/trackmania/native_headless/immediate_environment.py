@@ -31,6 +31,7 @@ from trackmaniarl.trackmania.native_headless.protocols import (
     NativeInconclusiveError,
     NativeLifecycleError,
 )
+from trackmaniarl.trackmania.native_headless.training_storage import preflight_hard_links
 
 
 class NativeImmediateEnvironment:
@@ -166,6 +167,7 @@ class NativeImmediateEnvironment:
                 self._journal.close()
             if self._session is None:
                 verified = verify_assets(self.config)
+                preflight_hard_links(self.config.trace_dir, "native RX trace_dir", fresh=True)
                 self._session = ImmediateSession(self.config, verified)
             packet = self._session.reset()
             self._current = physical_state(packet)

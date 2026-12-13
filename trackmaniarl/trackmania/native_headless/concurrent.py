@@ -33,6 +33,7 @@ from trackmaniarl.trackmania.native_headless._runtime.posix_api import linux_os,
 from trackmaniarl.trackmania.native_headless.config import IMMEDIATE_PROTOCOL, NativeRuntimeConfig
 from trackmaniarl.trackmania.native_headless.training_storage import (
     atomic_json,
+    preflight_hard_links,
     verify_native_cleanup,
 )
 
@@ -455,6 +456,8 @@ class NativeActorPool:
             raise RuntimeError("native actor pool may open only once")
         if sys.platform != "linux" or threading.current_thread() is not threading.main_thread():
             raise RuntimeError("native actor pool requires the Linux main thread")
+        if self._factory is _native_environment and self.config.allow_native:
+            preflight_hard_links(self.trace_root, "native actor trace_root", fresh=True)
         self._owner = ownership.process_identity(os.getpid())
         if self._owner is None:
             raise RuntimeError("native actor parent identity unavailable")

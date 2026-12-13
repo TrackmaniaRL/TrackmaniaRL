@@ -13,7 +13,9 @@
   across restore and avoid materializing unused sequence data.
 - Isolate validation, publish policies even when no further update is due,
   and defer actor policy changes until episode boundaries. Keep full recovery
-  state separate from reliable and fastest evaluated policies.
+  state separate from reliable and fastest evaluated policies. Allow up
+  to 20 minutes for a requested learner drain after a clean actor exit.
+  Check hard-link support before starting native trace collection.
 - Validate one-step soft actor-critic targets and action bounds. Use safe live
   PPO rollout resets in generated configurations. REDQ reports actor loss per
   actual actor step and separate update counts. Its map verification is pending.

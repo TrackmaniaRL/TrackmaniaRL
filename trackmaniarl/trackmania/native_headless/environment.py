@@ -24,6 +24,7 @@ from trackmaniarl.trackmania.native_headless.protocols import (
     RawResult,
     RawState,
 )
+from trackmaniarl.trackmania.native_headless.training_storage import preflight_hard_links
 
 if TYPE_CHECKING:
     from trackmaniarl.core.data import Transition
@@ -89,6 +90,7 @@ class NativeHeadlessEnvironment:
         self._ready = False
         if self._backend is None:
             self._assets = verify_assets(self.config)
+            preflight_hard_links(self.config.trace_dir, "native RX trace_dir", fresh=True)
             self._backend = _create_backend(self.config)
         try:
             state = self._backend.reset()
