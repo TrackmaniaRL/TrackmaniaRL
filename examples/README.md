@@ -9,6 +9,8 @@ script and run it from your own project. From a development checkout, use
 | [game_free.py](game_free.py) | `python game_free.py --output artifacts/example` | Custom environment and reward; 32-transition lifecycle with a synthetic learner |
 | [train.py](train.py) | `python train.py path/to/run.yaml` | Train using the public API; optional `--resume` for full checkpoints |
 | [custom_model.py](custom_model.py) | `python custom_model.py` | Custom encoder composed with bundled model parts; CPU inference |
+| [reference_support.py](reference_support.py) | `python reference_support.py` | Compare the same synthetic decision with and without reference filtering |
+| [driving_bc.py](driving_bc.py) | `python driving_bc.py --help` | Prepare, record, train and export a [camera policy](../readme/driving-research.md) |
 | [own-map.yaml](own-map.yaml) | Follow the game quickstart | Trackmania configuration requiring your map and geometry |
 
 The first and third examples require no game, GPU or private assets.

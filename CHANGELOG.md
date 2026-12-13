@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Retry WAL initialization within the existing deadline when Windows still
+  holds a mapped journal index after a writer exits.
+- Add experimental camera and vehicle-state inputs for GRU and four-frame IQN
+  models, with demonstration replay and behavior cloning initialization.
+- Add an evaluation-only reference action filter. Stop holding an action as
+  soon as the current policy mask excludes it.
+- Report collision signal coverage separately from terminal crashes in local
+  benchmarks. Keyboard and recording controllers have no rumble measurements.
+- Add offline map checks, per-map planning and benchmark aggregation with
+  checkpoint, map and source provenance checks.
+
 ## 1.5.0
 
 - Isolate replay snapshots from caller mutation and serialize journal updates.

@@ -37,6 +37,8 @@ def main() -> None:
         "models",
         "trackmania",
         "experiments",
+        "policies",
+        "research",
         "observability",
         "distributed",
     ):

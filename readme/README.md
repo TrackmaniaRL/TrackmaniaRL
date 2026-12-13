@@ -32,6 +32,8 @@ reference material and explanations; they may appear in more than one section.
   and historical profile; it requires caller-supplied assets and references.
 - [Vision](vision.md) and [vision BC](vision-bc.md): use camera observations or
   train with demonstrations.
+- [Experimental camera policies and offline studies](driving-research.md) cover
+  IQN initialization, reference filtering and single-map benchmark reports.
 - [Imitation learning](imitation-learning.md): record demonstrations and use BC,
   DAgger or recovery workflows.
 - [Performance](performance.md), [observability](observability.md) and
