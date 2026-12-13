@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 import torch
 
+from trackmaniarl.algorithms._torch import masked_bootstrap_target
+
 _VALUE_RESCALING_EPSILON = 1e-3
 
 
@@ -28,9 +30,12 @@ def inverse_rescale_value(value: torch.Tensor) -> torch.Tensor:
 
 
 def bootstrap_target(inputs: BootstrapInputs) -> torch.Tensor:
-    if not inputs.rescale:
-        return inputs.rewards.unsqueeze(-1) + inputs.discounts.unsqueeze(-1) * inputs.target_values
-    unscaled = inputs.rewards.unsqueeze(-1) + inputs.discounts.unsqueeze(
-        -1
-    ) * inverse_rescale_value(inputs.target_values)
-    return rescale_value(unscaled)
+    values = inputs.target_values
+    # PriorityUpdate already rejects non-finite targets before backward.
+    # Avoid a second device synchronization for every value update.
+    target = masked_bootstrap_target(
+        inputs.rewards.unsqueeze(-1),
+        inputs.discounts.unsqueeze(-1),
+        inverse_rescale_value(values) if inputs.rescale else values,
+    )
+    return rescale_value(target) if inputs.rescale else target

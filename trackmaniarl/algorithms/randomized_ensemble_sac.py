@@ -14,6 +14,7 @@ from trackmaniarl.algorithms._torch import (
     TorchLearnerBase,
     TorchPolicy,
     evaluated_actor_state,
+    finite_bootstrap_target,
     polyak_update,
     weighted_mean,
 )
@@ -120,10 +121,11 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
                 next_log_probabilities, "actor log probabilities", batch_size
             )
             target_values = self._target_values(batch, next_actions)
-            result = batch.rewards + batch.discounts * (
-                target_values - self.entropy_coefficient * next_log_probabilities
+            return finite_bootstrap_target(
+                batch.rewards,
+                batch.discounts,
+                target_values - self.entropy_coefficient * next_log_probabilities,
             )
-            return result
 
     def _target_values(self, batch: SACBatch, actions: torch.Tensor) -> torch.Tensor:
         subset = torch.randperm(len(self.model.critics), generator=self._target_rng)[

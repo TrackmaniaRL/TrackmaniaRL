@@ -19,6 +19,7 @@ from tests.unit._composite_value_fixtures import (
 from trackmaniarl.algorithms import DiscreteValueLearner
 from trackmaniarl.algorithms.value_based.updater import ValueUpdater
 from trackmaniarl.core.contracts import PolicyMode
+from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.models.composite import CompositeValueModel
@@ -31,6 +32,7 @@ from trackmaniarl.project.scaffold_run_templates import _trackmania_vision_confi
 from trackmaniarl.trackmania.actions import TrackmaniaActionSelector
 
 _CPU = {"device": "cpu", "precision": "float32", "torch_threads": 1}
+_HEADS = ("scalar", "qr", "iqn", "fqf")
 
 
 def _configured_scalar(mode: str) -> CompositeValueModel:
@@ -87,29 +89,40 @@ def test_masked_double_q_selects_online_then_bootstraps_from_frozen_target() -> 
     assert not forward.targets.requires_grad
 
 
-@pytest.mark.parametrize("kind", ["scalar", "qr", "iqn", "fqf"])
-def test_discrete_actions_checked_before_indexing_or_learning(kind: str) -> None:
-    learner = DiscreteValueLearner(_value_model(kind), execution=_CPU)
-    learner.setup({"seed": 17})
+def test_discrete_actions_checked_before_indexing_or_learning(subtests: pytest.Subtests) -> None:
     batch = _batch(1)
-    for action in (torch.tensor([-1]), torch.tensor([3])):
-        with pytest.raises(ValueError, match="discrete actions"):
-            learner.update(replace(batch, actions=action))
-    for action in (torch.tensor([0.1]), torch.tensor([False])):
-        with pytest.raises(TypeError, match="integer dtype"):
-            learner.update(replace(batch, actions=action))
-    assert learner.update_count == 0
-    assert not learner.optimizer.state
+    invalid = (
+        (-1, ValueError, "discrete actions"),
+        (3, ValueError, "discrete actions"),
+        (0.1, TypeError, "integer dtype"),
+        (False, TypeError, "integer dtype"),
+    )
+    for kind in _HEADS:
+        learner = DiscreteValueLearner(_value_model(kind), execution=_CPU)
+        learner.setup({"seed": 17})
+        for action, error, message in invalid:
+            with subtests.test(head=kind, action=action):
+                with pytest.raises(error, match=message):
+                    learner.update(replace(batch, actions=torch.tensor([action])))
+                assert learner.update_count == 0
+                assert not learner.optimizer.state
 
 
-@pytest.mark.parametrize("kind", ["scalar", "qr", "iqn", "fqf"])
-def test_recurrent_updates_train_hidden_weights_and_sync_only_at_interval(kind: str) -> None:
+def test_recurrent_updates_train_hidden_weights_and_sync_only_at_interval(
+    subtests: pytest.Subtests,
+) -> None:
+    batch = _sequence_batch()
+    for kind in _HEADS:
+        with subtests.test(head=kind):
+            _check_recurrent_update(kind, batch)
+
+
+def _check_recurrent_update(kind: str, batch: TrainingBatch) -> None:
     torch.manual_seed(17)
     model = _value_model(kind)
     model.temporal = GruTemporalCore(6, 6)
     learner = DiscreteValueLearner(model, execution=_CPU, burn_in=1, target_update_interval=2)
     learner.setup({"seed": 17})
-    batch = _sequence_batch()
     weight = model.temporal.recurrent.weight_hh_l0
     initial = weight.detach().clone()
     learner.update(batch)
@@ -124,22 +137,25 @@ def test_recurrent_updates_train_hidden_weights_and_sync_only_at_interval(kind: 
         assert model.execution_manifest()["regression_rule"] == "uniform-pairs-v1"
 
 
-@pytest.mark.parametrize("kind", ["gru", "mamba-torch"])
-def test_single_frame_recurrent_learning_rejected_before_update(kind: str, tmp_path: Path) -> None:
-    model = _recurrent_value_model(kind)
-    learner = DiscreteValueLearner(model, execution=_CPU)
-    learner.setup({"seed": 17})
-    with pytest.raises(ValueError, match="sequence_length"):
-        learner.update(_batch())
+def test_single_frame_recurrent_learning_rejected_before_update(
+    subtests: pytest.Subtests, tmp_path: Path
+) -> None:
     config = yaml.safe_load(_trackmania_vision_config("q"))
     components = config["components"]
     components.pop("environment")
     components.pop("evaluator")
-    components["model_factory"]["kwargs"]["temporal"]["class_path"] = (
-        f"trackmaniarl.models.temporal:{type(model.temporal).__name__}"
-    )
-    with pytest.raises(ValueError, match="sequence_length"):
-        resolve_run(RunSpec.model_validate(config), base_dir=tmp_path)
+    for kind in ("gru", "mamba-torch"):
+        with subtests.test(core=kind):
+            model = _recurrent_value_model(kind)
+            learner = DiscreteValueLearner(model, execution=_CPU)
+            learner.setup({"seed": 17})
+            with pytest.raises(ValueError, match="sequence_length"):
+                learner.update(_batch())
+            components["model_factory"]["kwargs"]["temporal"]["class_path"] = (
+                f"trackmaniarl.models.temporal:{type(model.temporal).__name__}"
+            )
+            with pytest.raises(ValueError, match="sequence_length"):
+                resolve_run(RunSpec.model_validate(config), base_dir=tmp_path)
 
 
 def test_non_tensor_inference_settings_participate_in_fingerprint() -> None:
@@ -191,22 +207,6 @@ def test_autocast_keeps_fine_grained_bootstrap_differences(monkeypatch: pytest.M
     step = updater._forward_step(updater._batch_step(batch))
     torch.testing.assert_close(step.targets, torch.full_like(step.targets, 80.012))
     assert step.targets.dtype == torch.float32
-
-
-def test_residual_recurrent_gate_starts_at_identity_and_bounds_the_correction() -> None:
-    torch.manual_seed(17)
-    core = ZeroGatedResidualGruTemporalCore(6, residual_scale=0.03)
-    features = torch.randn(2, 5, 6, requires_grad=True)
-    result = core.unroll(features, burn_in=1)
-    assert torch.equal(result, features[:, 1:])
-    result.sum().backward()
-    assert core.residual_gate.grad.norm() > 0
-    with torch.no_grad():
-        core.residual_gate.fill_(100)
-    correction = core.unroll(features, burn_in=1) - features[:, 1:]
-    assert correction.abs().max().item() <= 0.03
-    correction.sum().backward()
-    assert features.grad[:, 0].count_nonzero() == 0
 
 
 def test_camera_encoders_accept_explicit_vehicle_feature_width() -> None:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -29,8 +28,6 @@ from trackmaniarl.algorithms import (
     StableDiscreteSoftActorCritic,
     TruncatedQuantileCritic,
 )
-from trackmaniarl.algorithms.ppo_support import AdvantageInputs, generalized_advantage_estimate
-from trackmaniarl.algorithms.ppo_update import PPOUpdater
 from trackmaniarl.algorithms.truncated_quantile_critic import _truncate_quantile_mixture
 from trackmaniarl.core.data import TrainingBatch
 
@@ -218,17 +215,6 @@ def test_ppo_sequence_updates_anneal_and_persist_runtime_state(
     ppo_sequence_case: tuple[ProximalPolicyOptimization, TrainingBatch],
 ) -> None:
     learner, batch = ppo_sequence_case
-    zero = torch.zeros(1, 1)
-    singleton = SimpleNamespace(
-        rewards=torch.ones_like(zero),
-        old_values=zero,
-        next_observations=zero,
-        discounts=zero,
-        episode_ends=torch.ones_like(zero, dtype=torch.bool),
-    )
-    owner = SimpleNamespace(model=SimpleNamespace(value=lambda obs: zero), gae_lambda=0.95)
-    advantage, returns = PPOUpdater(owner)._advantages(singleton)
-    assert advantage.item() == returns.item() == 1
     learner.update(batch)
 
     annealed = learner.update(batch)
@@ -236,19 +222,3 @@ def test_ppo_sequence_updates_anneal_and_persist_runtime_state(
     assert annealed["state/learning_rate"] == pytest.approx(1.5e-4)
     assert learner.state_dict()["observation_normalizer"]["moments"]
     assert "scaler" in learner.state_dict()
-
-
-def test_ppo_gae_stops_recursion_at_episode_end_but_bootstraps_truncation() -> None:
-    advantages, returns = generalized_advantage_estimate(
-        AdvantageInputs(
-            rewards=torch.tensor([[1.0, 2.0]]),
-            values=torch.zeros(1, 2),
-            next_values=torch.tensor([[0.0, 5.0]]),
-            bootstrap_discounts=torch.tensor([[0.9, 0.9]]),
-            episode_ends=torch.tensor([[False, True]]),
-            gae_lambda=1.0,
-        )
-    )
-
-    assert torch.allclose(advantages, torch.tensor([[6.85, 6.5]]))
-    assert torch.equal(returns, advantages)

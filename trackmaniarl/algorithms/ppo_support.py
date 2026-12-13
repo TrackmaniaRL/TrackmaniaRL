@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 import torch
 
+from trackmaniarl.algorithms._torch import finite_bootstrap_target
 from trackmaniarl.core.pytree import tree_map
 
 
@@ -337,7 +338,7 @@ def _generalized_advantage(inputs: AdvantageInputs) -> tuple[torch.Tensor, torch
     next_values_2d = _as_sequence(inputs.next_values)
     discounts_2d = _as_sequence(inputs.bootstrap_discounts)
     ends_2d = _as_sequence(inputs.episode_ends)
-    deltas = rewards_2d + discounts_2d * next_values_2d - values_2d
+    deltas = finite_bootstrap_target(rewards_2d, discounts_2d, next_values_2d) - values_2d
     recurrence = _AdvantageRecurrence(discounts_2d, ends_2d, inputs.gae_lambda)
     advantages = _backward_advantages(deltas, recurrence)
     returns = advantages + values_2d

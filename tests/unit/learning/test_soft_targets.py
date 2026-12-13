@@ -25,9 +25,7 @@ from trackmaniarl.algorithms import (
     StableDiscreteSoftActorCritic,
     TruncatedQuantileCritic,
 )
-from trackmaniarl.algorithms.sac_config import SDSACConfig
-from trackmaniarl.algorithms.sac_support import continuous_batch, frozen_modules
-from trackmaniarl.algorithms.sd_sac_objectives import soft_q_log_probabilities
+from trackmaniarl.algorithms.sac_support import SACBatch, continuous_batch, frozen_modules
 from trackmaniarl.core.builtins import TensorFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, Transition
 from trackmaniarl.core.replay import InMemoryReplayStore, UniformSampler
@@ -40,6 +38,8 @@ from trackmaniarl.project.scaffold_run_templates import (
 )
 
 _CPU = {"device": "cpu", "precision": "float32", "torch_threads": 1}
+_CONTINUOUS = ("sac", "redq", "tqc")
+_SOFT_LEARNERS = (*_CONTINUOUS, "sd-sac")
 
 
 def _learner(name: str) -> Any:
@@ -60,24 +60,33 @@ class _UnitLogDensity(nn.Module):
         return torch.zeros(count, 2), torch.full((count,), -1.0)
 
 
-@pytest.mark.parametrize("name", ["sac", "redq", "tqc", "sd-sac"])
-def test_soft_templates_and_resolver_require_one_step(name: str, tmp_path: Path) -> None:
-    for source in (
-        _trackmania_actor_critic_config(name),
-        _trackmania_vision_config(name),
-        _trackmania_sensor_config(name),
-        _trackmania_sensor_config(name, fusion=True),
-    ):
-        spec = RunSpec.model_validate(yaml.safe_load(source))
-        assert spec.training.n_step == 1
-    config = yaml.safe_load(_trackmania_actor_critic_config(name))
-    config["training"]["n_step"] = 3
-    with pytest.raises(ValueError, match=r"training\.n_step=1"):
-        resolve_run(RunSpec.model_validate(config), base_dir=tmp_path)
+def test_soft_templates_and_resolver_require_one_step(
+    subtests: pytest.Subtests, tmp_path: Path
+) -> None:
+    for name in _SOFT_LEARNERS:
+        profiles = {
+            "telemetry": _trackmania_actor_critic_config(name),
+            "vision": _trackmania_vision_config(name),
+            "sensor": _trackmania_sensor_config(name),
+            "fusion": _trackmania_sensor_config(name, fusion=True),
+        }
+        for profile, source in profiles.items():
+            with subtests.test(learner=name, profile=profile):
+                config = yaml.safe_load(source)
+                assert RunSpec.model_validate(config).training.n_step == 1
+                if profile == "telemetry":
+                    config["training"]["n_step"] = 3
+                    with pytest.raises(ValueError, match=r"training\.n_step=1"):
+                        resolve_run(RunSpec.model_validate(config), base_dir=tmp_path)
 
 
-@pytest.mark.parametrize("name", ["sac", "redq", "tqc"])
-def test_soft_target_includes_entropy_and_rejects_long_returns(name: str) -> None:
+def test_soft_target_includes_entropy_and_rejects_long_returns(subtests: pytest.Subtests) -> None:
+    for name in _CONTINUOUS:
+        with subtests.test(learner=name):
+            _check_soft_target(name)
+
+
+def _check_soft_target(name: str) -> None:
     learner = _learner(name)
     learner.setup({"seed": 17})
     pipeline = TensorFeaturePipeline()
@@ -108,16 +117,57 @@ def test_soft_target_includes_entropy_and_rejects_long_returns(name: str) -> Non
     torch.testing.assert_close(targets.sort().values, torch.tensor([0.0, 0.18]))
 
 
-@pytest.mark.parametrize("name", ["sac", "redq", "tqc", "sd-sac"])
-def test_opposing_critic_residuals_keep_replay_mass(name: str) -> None:
+def test_invalid_continuation_is_ignored_only_without_bootstrap(subtests: pytest.Subtests) -> None:
+    def poison_first_row(_module: nn.Module, _inputs: Any, values: torch.Tensor) -> torch.Tensor:
+        values[0] = torch.nan
+        return values
+
+    batch = replace(
+        _batch(BatchKind.CONTINUOUS, 2),
+        terminated=torch.tensor([True, False]),
+        truncated=torch.tensor([False, True]),
+        bootstrap_discounts=torch.tensor([0.0, 0.9]),
+    )
+    for name in _CONTINUOUS:
+        with subtests.test(learner=name):
+            learner = _learner(name)
+            learner.setup({"seed": 17})
+            target = learner.target_model
+            critics = target.critics if hasattr(target, "critics") else (target.q1, target.q2)
+            for critic in critics:
+                critic.register_forward_hook(poison_first_row)
+            invalid = replace(
+                batch,
+                terminated=batch.truncated,
+                truncated=batch.terminated,
+                bootstrap_discounts=batch.bootstrap_discounts.flip(0),
+            )
+            before = deepcopy(learner.model.state_dict())
+            with pytest.raises(FloatingPointError, match="bootstrap target"):
+                learner.update(invalid)
+            torch.testing.assert_close(learner.model.state_dict(), before, rtol=0, atol=0)
+            assert not learner.critic_optimizer.state
+            metrics, _ = learner.update(batch)
+            assert torch.isfinite(torch.tensor(metrics["loss/critic"]))
+
+
+def test_opposing_critic_residuals_keep_replay_mass(subtests: pytest.Subtests) -> None:
+    for name in _SOFT_LEARNERS:
+        with subtests.test(learner=name):
+            _check_critic_priorities(name)
+
+
+def _check_critic_priorities(name: str) -> None:
     learner = _learner(name)
     learner.setup({"seed": 17})
     kind = BatchKind.DISCRETE if name == "sd-sac" else BatchKind.CONTINUOUS
+    size = 8 if name == "sd-sac" else 1
     batch = replace(
-        _batch(kind, 1),
-        rewards=torch.zeros(1),
-        terminated=torch.ones(1, dtype=torch.bool),
-        bootstrap_discounts=torch.zeros(1),
+        _batch(kind, size),
+        rewards=torch.zeros(size),
+        terminated=torch.ones(size, dtype=torch.bool),
+        bootstrap_discounts=torch.zeros(size),
+        transition_ids=list(reversed(range(size))),
     )
     model = learner.model
     critics = model.critics if hasattr(model, "critics") else (model.q1, model.q2)
@@ -131,7 +181,8 @@ def test_opposing_critic_residuals_keep_replay_mass(name: str) -> None:
     assert all(p.grad is None for p in learner.target_model.parameters())
     # Huber(2) = 1.5, with midpoint quantiles averaging a factor of one half.
     expected = 0.75 if name == "tqc" else 2.0
-    assert priorities.priorities == pytest.approx([expected])
+    assert priorities.transition_ids == batch.transition_ids
+    assert priorities.priorities == pytest.approx([expected] * size)
     assert learner.execution_manifest()["priority_rule"] == (
         "mean-quantile-huber-v1" if name == "tqc" else "mean-absolute-td-v1"
     )
@@ -148,27 +199,20 @@ def test_actor_failure_restores_critic_trainability() -> None:
     assert [parameter.requires_grad for parameter in model.parameters()] == before
 
 
-def test_sd_sac_temperature_survives_float32_and_supports_finite_gradient() -> None:
-    for value in (1e-50, 1e50, torch.finfo(torch.float32).max):
-        with pytest.raises(ValueError, match="float32"):
-            SDSACConfig(entropy_coefficient=value).validate()
-    alpha = torch.nextafter(torch.tensor(0.0), torch.tensor(1.0))
-    target = soft_q_log_probabilities(torch.tensor([[0.0, 1.0]]), alpha)
-    logits = torch.tensor([[10.0, -10.0]], requires_grad=True)
-    loss = -(target.exp() * logits.log_softmax(1)).sum()
-    gradient = torch.autograd.grad(loss, logits)[0]
-    torch.testing.assert_close(gradient, torch.tensor([[1.0, -1.0]]))
+def test_actor_update_leaves_frozen_critics_unchanged(subtests: pytest.Subtests) -> None:
+    batch = continuous_batch(_batch(BatchKind.CONTINUOUS))
+    for name in _CONTINUOUS:
+        with subtests.test(learner=name):
+            _check_actor_gradients(name, batch)
 
 
-@pytest.mark.parametrize("name", ["sac", "redq", "tqc"])
-def test_actor_update_leaves_frozen_critics_unchanged(name: str) -> None:
+def _check_actor_gradients(name: str, prepared: SACBatch) -> None:
     learner = _learner(name)
     learner.setup({"seed": 17})
     model = learner.model
     critics = model.critics if hasattr(model, "critics") else (model.q1, model.q2)
     parameters = [p for critic in critics for p in critic.parameters()]
     parameters[0].requires_grad_(False)
-    prepared = continuous_batch(_batch(BatchKind.CONTINUOUS))
     if name == "redq":
         learner._actor_step(prepared)
     else:

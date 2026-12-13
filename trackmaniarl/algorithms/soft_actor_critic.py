@@ -14,6 +14,7 @@ from trackmaniarl.algorithms._torch import (
     TorchLearnerBase,
     TorchPolicy,
     evaluated_actor_state,
+    finite_bootstrap_target,
     polyak_update,
     weighted_mean,
 )
@@ -139,10 +140,9 @@ class SoftActorCritic(TorchLearnerBase):
                 next_log_probabilities, "actor log probabilities", batch_size
             )
             next_values = self._target_values(batch, next_actions)
-            result = batch.rewards + batch.discounts * (
-                next_values - alpha * next_log_probabilities
+            return finite_bootstrap_target(
+                batch.rewards, batch.discounts, next_values - alpha * next_log_probabilities
             )
-            return result
 
     def _target_values(self, batch: SACBatch, actions: torch.Tensor) -> torch.Tensor:
         batch_size = batch.rewards.shape[0]

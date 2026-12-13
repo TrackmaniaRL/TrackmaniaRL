@@ -15,7 +15,9 @@ from tests.unit._composite_value_fixtures import (
     _value_model,
 )
 from trackmaniarl.algorithms.value_based import DiscreteValueLearner
+from trackmaniarl.algorithms.value_based.targets import rescale_value
 from trackmaniarl.algorithms.value_based.update_helpers import PriorityInputs
+from trackmaniarl.algorithms.value_based.updater import ValueUpdater
 from trackmaniarl.experiments.graph_iqn_v6 import IncidentGatedTrackGnnSimbaEncoderV6
 from trackmaniarl.models.composite import CompositeModules, CompositeValueModel
 from trackmaniarl.models.contracts import (
@@ -115,9 +117,48 @@ def _assert_selected_action_priorities_use_quantile_axis(kind: str) -> None:
     assert priorities == pytest.approx(_expected_priorities(case))
 
 
-def test_selected_action_priorities_use_the_quantile_axis_for_every_strategy() -> None:
+def _assert_mixed_bootstrap_priorities(kind: str, *, rescale: bool) -> None:
+    learner = DiscreteValueLearner(
+        _value_model(kind), value_rescaling=rescale, diagnostics_interval_updates=1
+    )
+    learner.setup({"seed": 7})
+    batch = replace(
+        _batch(2),
+        terminated=torch.tensor([True, False]),
+        truncated=torch.tensor([False, True]),
+        bootstrap_discounts=torch.tensor([0.0, 0.9]),
+    )
+    batch.next_observations[0] = torch.nan
+    invalid = replace(
+        batch,
+        terminated=batch.truncated,
+        truncated=batch.terminated,
+        bootstrap_discounts=batch.bootstrap_discounts.flip(0),
+    )
+    snapshot = _learner_snapshot(learner)
+    with pytest.raises(ValueError, match="priorities must be finite"):
+        learner.update(invalid)
+    _assert_learner_unchanged(learner, snapshot)
+
+    updater = ValueUpdater(learner)
+    step = updater._forward_step(updater._batch_step(batch))
+    expected = rescale_value(batch.rewards[0]) if rescale else batch.rewards[0]
+    torch.testing.assert_close(step.targets[0], expected.expand_as(step.targets[0]))
+    metrics, priorities = learner.update(batch)
+    assert torch.isfinite(
+        torch.tensor([*priorities.priorities, metrics["debug/q_target_mean"]])
+    ).all()
+
+
+def test_selected_action_priorities_use_quantile_axis_and_bootstrap_mask(
+    subtests: pytest.Subtests,
+) -> None:
     for kind in ("scalar", "qr", "iqn", "fqf"):
-        _assert_selected_action_priorities_use_quantile_axis(kind)
+        with subtests.test(head=kind, case="quantile axis"):
+            _assert_selected_action_priorities_use_quantile_axis(kind)
+        for rescale in (False, True):
+            with subtests.test(head=kind, case="terminal and truncated", rescale=rescale):
+                _assert_mixed_bootstrap_priorities(kind, rescale=rescale)
 
 
 def test_invalid_priority_ids_abort_before_backward_or_optimizer_step() -> None:

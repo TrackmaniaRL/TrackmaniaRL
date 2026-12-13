@@ -32,11 +32,14 @@ def test_missing_history_matches_live_steps_and_preserves_gradients(burn_in: int
 
 
 def test_residual_gru_gate_learns_and_correction_is_bounded() -> None:
+    torch.manual_seed(17)
     scale = 0.03
     core = ZeroGatedResidualGruTemporalCore(8, residual_scale=scale)
-    features = torch.randn(2, 5, 8)
+    features = torch.randn(2, 5, 8, requires_grad=True)
 
-    core.unroll(features, burn_in=1).sum().backward()
+    initial = core.unroll(features, burn_in=1)
+    assert torch.equal(initial, features[:, 1:])
+    initial.sum().backward()
     assert core.residual_gate.grad is not None
     assert torch.count_nonzero(core.residual_gate.grad) > 0
 
@@ -44,3 +47,5 @@ def test_residual_gru_gate_learns_and_correction_is_bounded() -> None:
         core.residual_gate.fill_(100.0)
     correction = core.unroll(features, burn_in=1) - features[:, 1:]
     assert correction.abs().max() <= scale
+    correction.sum().backward()
+    assert features.grad[:, 0].count_nonzero() == 0

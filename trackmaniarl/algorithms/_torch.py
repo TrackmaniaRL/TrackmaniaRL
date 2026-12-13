@@ -346,6 +346,25 @@ def polyak_update(source: nn.Module, target: nn.Module, tau: float) -> None:
             target_buffer.copy_(buffer)
 
 
+def masked_bootstrap_target(
+    rewards: torch.Tensor, discounts: torch.Tensor, continuation: torch.Tensor
+) -> torch.Tensor:
+    """Ignore undefined continuation values only where the bootstrap is disabled."""
+    # Multiplication by zero does not mask NaN or infinity. A truncation can
+    # still bootstrap, so use the discount supplied by replay as the authority.
+    return rewards + discounts * torch.where(discounts == 0, 0.0, continuation)
+
+
+def finite_bootstrap_target(
+    rewards: torch.Tensor, discounts: torch.Tensor, continuation: torch.Tensor
+) -> torch.Tensor:
+    """Reject invalid targets before actor-critic optimizers can consume them."""
+    target = masked_bootstrap_target(rewards, discounts, continuation)
+    if not torch.isfinite(target).all():
+        raise FloatingPointError("non-finite bootstrap target")
+    return target
+
+
 def weighted_mean(losses: torch.Tensor, weights: torch.Tensor | None) -> torch.Tensor:
     """Mean loss with optional normalized importance-sampling weights."""
 

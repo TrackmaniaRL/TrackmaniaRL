@@ -94,16 +94,14 @@ def test_populates_previous_action_for_conditioned_model(tmp_path: Path) -> None
     assert [int(item["previous_action"]) for item in lap.observations] == [7, 2, 4]
 
 
-@pytest.mark.parametrize(
-    ("expected_contract", "message"),
-    [
-        (replace(_recovery_contract(), map_uid="another-map"), "map UID"),
-        (replace(_recovery_contract(), decision_interval_ms=20.0), "decision interval"),
-    ],
-)
 def test_recovery_rejects_incompatible_provenance(
-    tmp_path: Path, expected_contract: RecoveryContract, message: str
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
     path = _weighted_recovery(tmp_path / "incompatible-recovery")
-    with pytest.raises(ValueError, match=message):
-        load_behavior_cloning_recovery(_load_request(path, expected_contract))
+    expected = _recovery_contract()
+    for message, contract in (
+        ("map UID", replace(expected, map_uid="another-map")),
+        ("decision interval", replace(expected, decision_interval_ms=20.0)),
+    ):
+        with subtests.test(mismatched=message), pytest.raises(ValueError, match=message):
+            load_behavior_cloning_recovery(_load_request(path, contract))

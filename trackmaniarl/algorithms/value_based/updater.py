@@ -140,11 +140,15 @@ class ValueUpdater:
         assert isinstance(learner.model, CompositeValueModel)
         with torch.no_grad():
             next_actions = self._next_actions(learner, online_next)
+            rewards, discounts = batch.view.returns_and_discounts(batch.positions)
+            if learner.fraction_optimizer is not None:
+                # FQF also derives the integration masses used for replay priorities
+                # from these features. A terminal point mass needs no successor.
+                target_next = torch.where(discounts.unsqueeze(-1) == 0, 0.0, target_next)
             target_support = learner.target_model.support(target_next, ValuePhase.TARGET)
             target_values = learner.target_model.distribution_for_actions(
                 target_next, target_support, next_actions
             )
-            rewards, discounts = batch.view.returns_and_discounts(batch.positions)
             inputs = BootstrapInputs(rewards, discounts, target_values, learner.value_rescaling)
             return target_support, bootstrap_target(inputs), rewards, discounts
 

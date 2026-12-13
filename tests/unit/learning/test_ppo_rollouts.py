@@ -198,11 +198,19 @@ def test_gae_time_axis_stops_at_truncation_and_keeps_independent_rows() -> None:
     ends = torch.tensor([[False, True, True], [True, False, True]])
     discounts = torch.tensor([[0.9, 0.9, 0.0], [0.0, 0.9, 0.9]])
     values = torch.tensor([[1.0, 0.0, 1.0], [2.0, -3.0, -4.0]])
-    successors = torch.tensor([[0.0, 3.0, 100.0], [100.0, -4.0, -5.0]])
+    successors = torch.tensor([[0.0, 3.0, torch.nan], [torch.inf, -4.0, -5.0]])
     data = AdvantageInputs(rewards, values, successors, discounts, ends, 0.7)
-    advantage, _ = generalized_advantage_estimate(data)
-    expected = torch.tensor([[0.9 * 0.7 * 4.7, 4.7, 49.0], [1.0, 4.4 + 0.9 * 0.7 * 7.5, 7.5]])
-    torch.testing.assert_close(advantage, expected)
+    for trace in (0.7, 1.0):
+        advantage, returns = generalized_advantage_estimate(replace(data, gae_lambda=trace))
+        expected = torch.tensor(
+            [[0.9 * trace * 4.7, 4.7, 49.0], [1.0, 4.4 + 0.9 * trace * 7.5, 7.5]]
+        )
+        torch.testing.assert_close(advantage, expected)
+        torch.testing.assert_close(returns, expected + values)
+    with pytest.raises(FloatingPointError, match="bootstrap target"):
+        generalized_advantage_estimate(
+            replace(data, bootstrap_discounts=torch.full_like(discounts, 0.9))
+        )
     flat = AdvantageInputs(rewards[0], values[0], successors[0], discounts[0], ends[0], 0.7)
     torch.testing.assert_close(
         generalized_advantage_estimate(flat)[0], torch.tensor([0.0, 4.7, 49.0])

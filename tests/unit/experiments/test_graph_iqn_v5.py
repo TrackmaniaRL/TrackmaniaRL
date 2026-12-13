@@ -41,14 +41,8 @@ def _frame(time_ms: float, position: tuple[float, float], speed: float) -> np.nd
     return values
 
 
-@pytest.fixture
-def pipeline(tmp_path: Path) -> BoundaryGraphFeaturePipelineV5:
-    return BoundaryGraphFeaturePipelineV5(_geometry(tmp_path / "g.npz"), "test-map")
-
-
-def test_v5_recovery_detects_speed_loss_and_edge_approach(
-    pipeline: BoundaryGraphFeaturePipelineV5,
-) -> None:
+def test_v5_recovery_tracks_speed_loss_and_edge_approach_until_reset(tmp_path: Path) -> None:
+    pipeline = BoundaryGraphFeaturePipelineV5(_geometry(tmp_path / "g.npz"), "test-map")
     first = pipeline.transform_observation(_frame(1_000, (100, 0), 80))
     second = pipeline.transform_observation(_frame(1_050, (103, 1), 60))
     named = dict(zip(RECOVERY_V5_LAYOUT, second["recovery"].tolist(), strict=True))
@@ -63,10 +57,6 @@ def test_v5_recovery_detects_speed_loss_and_edge_approach(
     assert named["retained_speed_deficit"] > 0.0
     assert named["recovery_memory"] > 0.0
 
-
-def test_v5_reset_clears_temporal_recovery_state(pipeline: BoundaryGraphFeaturePipelineV5) -> None:
-    pipeline.transform_observation(_frame(1_000, (100, 0), 80))
-    pipeline.transform_observation(_frame(1_050, (102, 1), 50))
     pipeline.reset_episode()
 
     reset = pipeline.transform_observation(_frame(0, (0, 0), 0))

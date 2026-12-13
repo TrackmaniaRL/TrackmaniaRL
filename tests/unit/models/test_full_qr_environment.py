@@ -116,17 +116,25 @@ def _native_learner(algorithm: str, encoder: str) -> tuple[Any, torch.nn.Module]
     return learner, model
 
 
-@pytest.mark.parametrize(
-    ("algorithm", "encoder"),
-    [("dqn", "graph"), ("qr", "graph"), ("iqn", "mlp"), ("sd-sac", "graph")],
-)
 def test_native_observations_support_discrete_learners_and_encoders(
-    algorithm: str, encoder: str, tmp_path: Path
+    subtests: pytest.Subtests, tmp_path: Path
 ) -> None:
-    """Synthetic SDK transitions test model interchange, not native qualification."""
+    """Compare interchangeable models on identical synthetic SDK transitions."""
+    geometry = _geometry(tmp_path / "g.npz")
+    for algorithm, encoder in (
+        ("dqn", "graph"),
+        ("qr", "graph"),
+        ("iqn", "mlp"),
+        ("sd-sac", "graph"),
+    ):
+        with subtests.test(algorithm=algorithm, encoder=encoder):
+            _check_native_update(algorithm, encoder, geometry)
+
+
+def _check_native_update(algorithm: str, encoder: str, geometry: Path) -> None:
     environment, _, _ = setup()
     assert isinstance(environment, NativeTelemetryEnvironment)
-    environment.pipeline = NativeGraphFeaturePipeline(_geometry(tmp_path / "g.npz"), "test-map")
+    environment.pipeline = NativeGraphFeaturePipeline(geometry, "test-map")
     learner, model = _native_learner(algorithm, encoder)
     learner.setup({"seed": 17})
     try:
@@ -255,17 +263,18 @@ def test_sdk_mapping_collision_delivery_and_fresh_reset_history() -> None:
     assert provider.closed == 1
 
 
-@pytest.mark.parametrize("fault", ["coverage", "eof"])
-def test_missing_source_or_eof_is_fatal_without_transition(fault: str) -> None:
-    environment, provider, _ = setup()
-    environment.reset()
-    if fault == "coverage":
-        provider.coverage = False
-    else:
-        provider.eof = True
-    with pytest.raises(NativeLifecycleError, match="no transition returned"):
-        environment.step(0)
-    assert provider.closed == 1
-    assert provider.events.consumed_through_ms == 0
-    with pytest.raises(NativeLifecycleError):
-        environment.reset()
+def test_missing_source_or_eof_is_fatal_without_transition(subtests: pytest.Subtests) -> None:
+    for fault in ("coverage", "eof"):
+        with subtests.test(fault=fault):
+            environment, provider, _ = setup()
+            environment.reset()
+            if fault == "coverage":
+                provider.coverage = False
+            else:
+                provider.eof = True
+            with pytest.raises(NativeLifecycleError, match="no transition returned"):
+                environment.step(0)
+            assert provider.closed == 1
+            assert provider.events.consumed_through_ms == 0
+            with pytest.raises(NativeLifecycleError):
+                environment.reset()

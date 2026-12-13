@@ -8,6 +8,7 @@ from torch import nn
 
 from tests.unit.learning._algorithm_fixtures import BatchKind, DiscreteSacModel, _batch
 from trackmaniarl.algorithms import StableDiscreteSoftActorCritic
+from trackmaniarl.algorithms.sac_config import SDSACConfig
 from trackmaniarl.algorithms.sac_support import discrete_batch
 from trackmaniarl.algorithms.sd_sac_objectives import actor_diagnostics, soft_q_log_probabilities
 from trackmaniarl.models.actors import CategoricalActor
@@ -84,7 +85,10 @@ def test_auxiliary_loss_restores_terminal_gradient_when_clipping_blocks_td() -> 
     assert float(model.q2.values.grad[0]) == 40
 
 
-def test_small_temperature_keeps_entropy_and_forward_kl_gradient_finite() -> None:
+def test_float32_temperature_limits_and_forward_kl_gradient(subtests: pytest.Subtests) -> None:
+    for value in (1e-50, 1e50, torch.finfo(torch.float32).max):
+        with subtests.test(invalid_temperature=value), pytest.raises(ValueError, match="float32"):
+            SDSACConfig(entropy_coefficient=value).validate()
     values = torch.tensor([[0.0, 1.0]])
     alpha = torch.nextafter(torch.tensor(0.0), torch.tensor(1.0))
     target = soft_q_log_probabilities(values, alpha)
@@ -154,20 +158,3 @@ def test_saturated_forward_kl_has_a_gradient_toward_the_missed_best_action() -> 
     assert float(step.diagnostics["policy/q_greedy_regret"]) == 1
     assert float(step.diagnostics["policy/q_greedy_agreement"]) == 0
     assert all(torch.isfinite(v) for v in step.diagnostics.values())
-
-
-def test_opposing_twin_critic_errors_keep_their_replay_priority() -> None:
-    model = nn.Module()
-    model.actor = CategoricalActor(nn.Identity(), 4, 3)
-    model.q1, model.q2 = FixedValues([2.0] * 3), FixedValues([-2.0] * 3)
-    learner = StableDiscreteSoftActorCritic(model, entropy_penalty_coefficient=0)
-    learner.setup({"seed": 17})
-    batch = replace(
-        _batch(BatchKind.DISCRETE),
-        rewards=torch.zeros(8),
-        terminated=torch.ones(8, dtype=torch.bool),
-        bootstrap_discounts=torch.zeros(8),
-    )
-    _, priorities = learner.update(batch)
-    assert priorities.transition_ids == batch.transition_ids
-    assert priorities.priorities == pytest.approx([2.0] * 8)

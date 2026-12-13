@@ -14,6 +14,7 @@ from trackmaniarl.algorithms._torch import (
     TorchLearnerBase,
     TorchPolicy,
     evaluated_actor_state,
+    finite_bootstrap_target,
     polyak_update,
     weighted_mean,
 )
@@ -169,10 +170,11 @@ class TruncatedQuantileCritic(TorchLearnerBase):
                 critic_count=len(target_critics),
                 top_quantiles_to_drop_per_critic=self.top_quantiles_to_drop_per_critic,
             )
-            result = batch.rewards[:, None] + batch.discounts[:, None] * (
-                target_quantiles - alpha * next_log_probabilities[:, None]
+            return finite_bootstrap_target(
+                batch.rewards[:, None],
+                batch.discounts[:, None],
+                target_quantiles - alpha * next_log_probabilities[:, None],
             )
-            return result
 
     @staticmethod
     def _sorted_target_quantiles(
