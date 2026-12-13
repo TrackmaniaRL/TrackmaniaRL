@@ -12,8 +12,8 @@ from tests.integration.trackmania.test_evaluation_provenance import _ScenarioEnv
 from trackmaniarl.commands.evaluation import _evaluate_checkpoint
 from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.research.manifest import sha256
-from trackmaniarl.research.results import aggregate_registry
+from trackmaniarl.experiments.benchmarks.manifest import sha256
+from trackmaniarl.experiments.benchmarks.results import aggregate_registry
 from trackmaniarl.trackmania.reward_points import save_reward_points
 
 

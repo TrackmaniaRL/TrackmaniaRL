@@ -38,7 +38,6 @@ def main() -> None:
         "trackmania",
         "experiments",
         "policies",
-        "research",
         "observability",
         "distributed",
     ):
@@ -48,6 +47,7 @@ def main() -> None:
         cli = [sys.executable, "-m", "trackmaniarl"]
         _run([*cli, "--help"], work)
         _run([*cli, "--version"], work)
+        _run([sys.executable, "-m", "trackmaniarl.experiments.benchmarks", "--help"], work)
         _run([*cli, "init", "starter", "--template", "starter"], work)
         _run([*cli, "init", "game", "--template", "trackmania"], work)
         starter = work / "starter"

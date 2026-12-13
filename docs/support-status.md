@@ -24,7 +24,7 @@ supported learner/replay/model combinations.
 | W&B | Optional projection of authoritative local logs, no account required for default workflow |
 | Gemini/Optuna orchestration | Optional experiment scheduling, no speed or reliability guarantee |
 | `experiments/sub37/` | Repository-only single-map benchmark reproduction, never a default policy |
-| [Camera IQN, reference filters and research tools](../readme/driving-research.md) | Experimental additions after 1.5.0. Offline tests cover single-map workflows. Live recording and driving still need validation. |
+| [Camera IQN, reference filters and benchmark reports](../readme/driving-workflows.md) | Experimental additions after 1.5.0. Offline tests cover single-map workflows. Live recording and driving still need validation. |
 | `scripts/` | Maintainer distribution checks, soak verification and analysis, not public Python API |
 
 Historical failed experiments and forensic reports stay in `experiments/` and

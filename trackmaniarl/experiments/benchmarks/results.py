@@ -13,8 +13,8 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.experiments.benchmarks.manifest import sha256
 from trackmaniarl.observability.provenance import validate_source_snapshot
-from trackmaniarl.research.manifest import sha256
 from trackmaniarl.trackmania.reward_points import load_reward_asset
 
 

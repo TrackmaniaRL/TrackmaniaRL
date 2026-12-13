@@ -1,4 +1,4 @@
-"""Offline research preparation: ``python -m trackmaniarl.research --help``."""
+"""Check map assets, plan single-map runs and aggregate benchmark results offline."""
 
 from __future__ import annotations
 
@@ -8,14 +8,18 @@ from pathlib import Path
 
 import yaml
 
-from trackmaniarl.research.manifest import preflight
-from trackmaniarl.research.planning import plan_runs
-from trackmaniarl.research.reporting import write_report
-from trackmaniarl.research.results import aggregate_registry
+from trackmaniarl.experiments.benchmarks import (
+    aggregate_registry,
+    plan_runs,
+    preflight,
+    write_report,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="python -m trackmaniarl.experiments.benchmarks", description=__doc__
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("preflight", help="verify local map assets without contacting game")
     check.add_argument("manifest", type=Path)
@@ -49,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
                 "runs": len(result["runs"]),
             }
     except (ValueError, OSError, KeyError, TypeError, ImportError, yaml.YAMLError) as error:
-        parser.exit(2, f"research: {error}\n")
+        parser.exit(2, f"benchmarks: {error}\n")
     print(json.dumps(result, indent=2, allow_nan=False))
     return 2 if result.get("status") == "blocked" else 0
 

@@ -1,4 +1,4 @@
-"""The research workflow rejects data leakage, missing evidence, and silent failures."""
+"""The benchmark workflow rejects data leakage, missing evidence, and silent failures."""
 
 from __future__ import annotations
 
@@ -10,9 +10,14 @@ import numpy as np
 import pytest
 
 from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.research.manifest import load_manifest, preflight, sha256
-from trackmaniarl.research.planning import plan_runs
-from trackmaniarl.research.results import aggregate_registry
+from trackmaniarl.experiments.benchmarks import (
+    aggregate_registry,
+    load_manifest,
+    plan_runs,
+    preflight,
+)
+from trackmaniarl.experiments.benchmarks.__main__ import main
+from trackmaniarl.experiments.benchmarks.manifest import sha256
 
 
 def _json(path: Path, payload: object) -> Path:
@@ -47,6 +52,14 @@ def _manifest(tmp_path: Path, *, length: int = 10) -> Path:
         "preparation": "fixture",
     }
     return _json(tmp_path / "maps.json", {"schema_version": "1", "maps": [entry]})
+
+
+def test_preflight_cli_matches_the_library(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _manifest(tmp_path)
+    assert main(["preflight", str(path), "--map-id", "map-a"]) == 0
+    assert json.loads(capsys.readouterr().out) == preflight(path, "map-a")
 
 
 def test_preflight_rejects_missing_asset_and_wrong_uid(tmp_path: Path) -> None:

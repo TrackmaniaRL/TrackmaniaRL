@@ -40,7 +40,7 @@ SDIST_REQUIRED_PATHS = frozenset(
         "examples/custom_model.py",
         "examples/reference_support.py",
         "examples/driving_bc.py",
-        "readme/driving-research.md",
+        "readme/driving-workflows.md",
         "readme/python-quickstart.md",
         "readme/public-api.md",
         "readme/quickstart.md",

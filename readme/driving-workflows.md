@@ -12,7 +12,8 @@ nearest references. Both records include the proposal, selection, Q gap and
 reason.
 
 `trackmaniarl.policies.ReferenceActionSupport` copies the feature and action
-tensors at construction. The distance threshold applies to the closest neighbor.
+tensors at construction. Set `neighbors` and `max_squared_distance` explicitly
+for your feature scaling. The distance threshold applies to the closest neighbor.
 If it passes, all k nearest neighbors vote. A distant query or an empty
 intersection with the policy mask keeps the original scores. The filter rejects
 training mode. Freeze the bank, scaling, map identity and activation rule before
@@ -58,26 +59,27 @@ because the archive has no finish image.
 
 ## Plan and audit a single-map study
 
-Use a fresh output directory for each command. The research CLI reads local
-artifacts and never launches a training job or changes maps.
+Use a fresh output directory for each command. The tools in
+`trackmaniarl.experiments.benchmarks` read local artifacts and never launch a
+training job or change maps.
 
 ```bash
-python -m trackmaniarl.research preflight maps.json
-python -m trackmaniarl.research plan maps.json protocol.json --output plan
-python -m trackmaniarl.research aggregate registry.json --output report
+python -m trackmaniarl.experiments.benchmarks preflight maps.json
+python -m trackmaniarl.experiments.benchmarks plan maps.json protocol.json --output plan
+python -m trackmaniarl.experiments.benchmarks aggregate registry.json --output report
 ```
 
-- In [the map manifest](../trackmaniarl/research/manifest.py), give each UID
+- In [the map manifest](../trackmaniarl/experiments/benchmarks/manifest.py), give each UID
   one ID and each family one split. Relative asset paths start at the manifest
   directory. Preflight checks hashes and bindings without querying the game.
-- In [the protocol](../trackmaniarl/research/planning.py), specify the template
+- In [the protocol](../trackmaniarl/experiments/benchmarks/planning.py), specify the template
   for each variant, independent seeds, required splits, budget, timeout and
   checkpoint rule. Plans cover each selected development or training map
   separately. Multi-map, zero-shot and fine-tuning scenarios return a blocked
   plan. Inspect generated commands and validate every config before use.
-- In [the registry](../trackmaniarl/research/results.py), declare each run's
+- In [the registry](../trackmaniarl/experiments/benchmarks/results.py), declare each run's
   condition, seed, split, map, timeout and trial count. Register each artifact
-  by path and SHA-256. The [workflow tests](../tests/unit/research/test_workflow.py)
+  by path and SHA-256. The [workflow tests](../tests/unit/experiments/test_benchmark_workflow.py)
   build small examples of all three inputs.
 
 For confirmatory reports use a fresh local `benchmark` run. Its evaluation file

@@ -6,7 +6,7 @@ import csv
 from pathlib import Path
 from typing import Any
 
-from trackmaniarl.research.manifest import write_json
+from trackmaniarl.experiments.benchmarks.manifest import write_json
 
 
 def _tex(value: object) -> str:

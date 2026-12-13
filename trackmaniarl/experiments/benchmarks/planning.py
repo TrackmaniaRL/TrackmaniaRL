@@ -8,7 +8,12 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.research.manifest import MapAsset, _preflight, load_manifest, write_json
+from trackmaniarl.experiments.benchmarks.manifest import (
+    MapAsset,
+    _preflight,
+    load_manifest,
+    write_json,
+)
 from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
 
 _FACTORIES = {
@@ -154,7 +159,7 @@ def plan_runs(manifest_path: Path, protocol_path: Path, output: Path) -> dict[st
             env["maximum_race_time_s"] = protocol.timeout_s
             TrackmaniaEnvironmentConfig.model_validate(env)
             for seed in seeds:
-                run_id = f"research-{entry.id}-{variant.id}-s{seed}"
+                run_id = f"benchmark-{entry.id}-{variant.id}-s{seed}"
                 if run_id.casefold() in seen:
                     raise ValueError(f"duplicate planned run ID: {run_id}")
                 seen.add(run_id.casefold())
