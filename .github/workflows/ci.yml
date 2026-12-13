@@ -126,7 +126,9 @@ jobs:
           mkdir "$RUNNER_TEMP/source"
           tar -xf dist/*.tar.gz -C "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP"/source/trackmaniarl-*
-          uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with-requirements "$RUNNER_TEMP/dev.txt" python -m pytest --collect-only -q
+          check=(uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with-requirements "$RUNNER_TEMP/dev.txt" python -m pytest)
+          "${check[@]}" --collect-only -q
+          "${check[@]}" -q tests/docs/test_documentation_examples.py tests/unit/test_dependency_bounds.py tests/unit/test_release_distribution.py
 
       - name: Smoke test a fresh consumer with the newest compatible CPU wheel
         run: |

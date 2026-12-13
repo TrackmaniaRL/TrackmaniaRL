@@ -224,6 +224,13 @@ on the closed-loop `bc-benchmark`, not supervised accuracy alone.
 
 ## Incident signals
 
+A completed off-policy run with no optimizer steps and less than one unit
+of update credit emits a warning and `train/no_updates`. Check the recorded
+transition count, warmup, update ratio and pending credit. If at least one
+whole update is owed but replay cannot supply a valid batch, training fails
+with eligibility and episode-length diagnostics. A high reward during
+collection alone does not demonstrate learning.
+
 Configure alerts or external monitors from these explicit conditions:
 
 - no new `env/transitions` for longer than the environment reset budget.

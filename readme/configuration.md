@@ -19,8 +19,9 @@ An existing stop file is rejected before starting child processes; remove it
 before resuming. Check checkpoint completion before relying on it.
 
 A RunSpec YAML file is the public runtime configuration boundary in 1.5.0.
-The generated choices are `run.yaml`, `run-sac.yaml`, `run-redq.yaml`,
-`run-tqc.yaml`, `run-sd-sac.yaml`, `run-ppo.yaml` and `run-ppo-vision.yaml`.
+Generated choices include `run.yaml`, `run-sac.yaml`, `run-redq.yaml`,
+`run-tqc.yaml`, `run-sd-sac.yaml`, `run-ppo.yaml`, `run-ppo-vision.yaml`
+and [two graph profiles](graph-recipes.md).
 Each is parsed by
 Pydantic as RunSpec 2.0, rejects unknown fields and NaN/Inf, then resolves each
 `module:attribute` component from the local environment. It is executable

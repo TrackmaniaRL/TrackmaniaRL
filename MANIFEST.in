@@ -4,7 +4,9 @@ include CONTRIBUTING.md
 include LICENSE
 include NOTICE
 include SECURITY.md
-recursive-include readme *.md
+include uv.lock
+recursive-include readme *.md *.yaml
+include docs/diagrams/render_png.cjs
 recursive-include docs/assets *.png *.jpg
 recursive-exclude docs/assets *.gif
 include docs/assets/trackmaniarl-neural-flow.gif

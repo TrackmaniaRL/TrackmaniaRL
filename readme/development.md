@@ -176,7 +176,24 @@ not a sandbox for untrusted projects.
 
 ## Release checklist
 
-Before creating a tag, run the local quality gate and inspect both distributions:
+Before creating a tag, run the local quality gate and inspect both distributions.
+The package job verifies the wheel on locked and freshly resolved CPU PyTorch,
+including a generated encoder, training, resume and prediction from another
+process. Unpack the sdist outside the repository, run
+`python -m pytest --collect-only -q` with the development dependencies, and
+run the documentation, dependency bounds and distribution tests there.
+Check that the README and project metadata use the intended version tag.
+The source archive retains the tested neural-flow GIF. Other campaign GIFs
+remain available in the versioned repository.
+
+Record the game build, controller, Python, Torch and signed Connect version
+for any live qualification. The supported signed 2.4.0 setup uses telemetry
+and session channels. Optional channels in the source plugin need independent
+disconnect, reload and restoration tests before promotion. CPU CI covers
+neither GPU memory and timing nor the signed plugin on a running game.
+See the [support status](../docs/support-status.md) for evidence limits.
+
+Run the following checks from a development checkout.
 
 ```bash
 uv run poe fmt
