@@ -120,6 +120,24 @@ jobs:
       - name: Verify wheel import and CLI
         run: uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with ./dist/*.whl python scripts/smoke_installed.py
 
+      - name: Collect tests from the unpacked source distribution
+        run: |
+          uv export --quiet --locked --group dev --prune torch --prune vgamepad --no-header --no-annotate --no-emit-project --output-file "$RUNNER_TEMP/dev.txt"
+          mkdir "$RUNNER_TEMP/source"
+          tar -xf dist/*.tar.gz -C "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP"/source/trackmaniarl-*
+          uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with-requirements "$RUNNER_TEMP/dev.txt" python -m pytest --collect-only -q
+
+      - name: Smoke test a fresh consumer with the newest compatible CPU wheel
+        run: |
+          wheel="$(realpath dist/*.whl)"
+          cd "$RUNNER_TEMP"
+          uv venv --python 3.12 consumer
+          uv --no-config pip install --python consumer/bin/python --index-url "$TORCH_CPU_INDEX" --no-deps "torch>=2.13,!=2.14.*"
+          uv --no-config pip install --python consumer/bin/python "$wheel"
+          consumer/bin/python -I -c "import torch; assert torch.version.cuda is None"
+          consumer/bin/python -I "$GITHUB_WORKSPACE/scripts/smoke_installed.py"
+
       - name: Verify generated project resolves the released wheel
         run: |
           agent_dir="$(mktemp -d)/agent"

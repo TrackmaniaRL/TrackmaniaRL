@@ -17,7 +17,16 @@ PINNED_ACTION = re.compile(r"[^@]+@[0-9a-f]{40}")
 
 def test_archive_validator_accepts_every_declared_public_extra() -> None:
     project = tomllib.loads((REPOSITORY / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert frozenset(project["optional-dependencies"]) == check_distribution.PUBLIC_EXTRAS
+    extras = project["optional-dependencies"]
+    assert frozenset(extras) == check_distribution.PUBLIC_EXTRAS
+    assert set(extras["all"]) == {
+        item for key, group in extras.items() if key != "all" for item in group
+    }
+    for model in ("stack", "gru"):
+        filename = f"camera-{model}-iqn.yaml"
+        assert (REPOSITORY / "examples" / filename).read_text() == (
+            REPOSITORY / "trackmaniarl/recipes" / filename
+        ).read_text()
 
 
 def _workflow() -> dict[str, object]:
@@ -55,7 +64,7 @@ def test_distribution_contains_current_packaging_sources() -> None:
         for path in (REPOSITORY / "trackmaniarl").rglob("*.py")
     } <= wheel_members
     assert {f"trackmaniarl-2.0.0/{name}" for name in scaffold_modules} <= sdist_members
-    assert "trackmaniarl-2.0.0/docs/assets/v108-neighbors-best.gif" in sdist_members
+    assert "trackmaniarl-2.0.0/docs/diagrams/arial-widths.json" in sdist_members
 
 
 def _assert_release_workflow_uploads_archives_and_spdx_sbom() -> None:

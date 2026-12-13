@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import re
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -149,12 +150,12 @@ def test_repository_relative_markdown_links_and_anchors_resolve() -> None:
     assert not failures, "\n" + "\n".join(failures)
 
 
-def test_pypi_readme_uses_absolute_links_independent_of_release_tags() -> None:
+def test_pypi_readme_pins_absolute_links_to_release() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    # PyPI needs absolute URLs. Using main avoids 404s between a version bump
-    # and publication of its tag; local targets are checked before publication.
-    expected_blob_prefix = "/TrackmaniaRL/TrackmaniaRL/blob/main/"
-    expected_raw_prefix = "/TrackmaniaRL/TrackmaniaRL/main/"
+    with (ROOT / "pyproject.toml").open("rb") as source:
+        version = tomllib.load(source)["project"]["version"]
+    expected_blob_prefix = f"/TrackmaniaRL/TrackmaniaRL/blob/v{version}/"
+    expected_raw_prefix = f"/TrackmaniaRL/TrackmaniaRL/v{version}/"
     failures: list[str] = []
 
     for destination in _markdown_destinations(readme):
@@ -171,7 +172,7 @@ def test_pypi_readme_uses_absolute_links_independent_of_release_tags() -> None:
             }:
                 continue
             if not parsed.path.startswith(expected_blob_prefix):
-                failures.append(f"{label}: repository link depends on a tag: {destination.value}")
+                failures.append(f"{label}: repository link is unpinned: {destination.value}")
             else:
                 target = ROOT / unquote(parsed.path.removeprefix(expected_blob_prefix))
                 if not target.is_file():
@@ -180,7 +181,7 @@ def test_pypi_readme_uses_absolute_links_independent_of_release_tags() -> None:
             "/TrackmaniaRL/TrackmaniaRL/"
         ):
             if not parsed.path.startswith(expected_raw_prefix):
-                failures.append(f"{label}: raw media link depends on a tag: {destination.value}")
+                failures.append(f"{label}: raw media link is unpinned: {destination.value}")
             else:
                 target = ROOT / unquote(parsed.path.removeprefix(expected_raw_prefix))
                 if not target.is_file():

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "TrackmaniaRL"
-version = "1.4.1"
+version = "1.5.0"
 description = "Reinforcement-learning library for training agents in Trackmania 2020"
 readme = "README.md"
 license = "MIT"
@@ -35,9 +35,8 @@ dependencies = [
     "pydantic>=2.4",
     "numpy>=1.24",
     "packaging>=23.0",
-    "torch>=2.13,!=2.14.*",
     "setuptools>=84.1.0",
-    "tensordict>=0.6",
+    "torch>=2.13,!=2.14.*",
     "gymnasium>=0.29",
     "PyYAML>=6.0",
     "zstandard>=0.23",
@@ -140,10 +139,10 @@ trackmaniarl = "trackmaniarl.__main__:entrypoint"
 [project.urls]
 Homepage = "https://github.com/TrackmaniaRL/TrackmaniaRL"
 Repository = "https://github.com/TrackmaniaRL/TrackmaniaRL"
-Documentation = "https://github.com/TrackmaniaRL/TrackmaniaRL/tree/main/readme"
+Documentation = "https://github.com/TrackmaniaRL/TrackmaniaRL/tree/v1.5.0/readme"
 Issues = "https://github.com/TrackmaniaRL/TrackmaniaRL/issues"
-Changelog = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/main/CHANGELOG.md"
-Security = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/main/SECURITY.md"
+Changelog = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/CHANGELOG.md"
+Security = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/SECURITY.md"
 
 [tool.setuptools.packages.find]
 where = ["."]
@@ -151,7 +150,7 @@ include = ["trackmaniarl*"]
 exclude = ["tests*"]
 
 [tool.setuptools.package-data]
-trackmaniarl = ["py.typed",
+trackmaniarl = ["py.typed", "recipes/*.yaml",
                "trackmania/native_headless/_runtime/portable_profile.json",
                "trackmania/native_headless/_runtime/immediate_profile.json",
                "trackmania/native_headless/_runtime/native_input_v7/*.patch",
@@ -244,8 +243,6 @@ module = [
     "grpc.*",
     "optuna",
     "optuna.*",
-    "tensordict",
-    "tensordict.*",
     "causal_conv1d",
     "causal_conv1d.*",
     "mamba_ssm",

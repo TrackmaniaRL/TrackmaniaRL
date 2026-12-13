@@ -9,10 +9,10 @@ from __future__ import annotations
 import importlib
 import importlib.metadata
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 
@@ -44,7 +44,11 @@ def _check_examples(examples: Path, work: Path) -> None:
     )
     for model in ("gru", "stack"):
         config = work / f"camera-{model}-iqn.yaml"
-        shutil.copyfile(examples / config.name, config)
+        _run([*python, "-m", "trackmaniarl", "camera", "init", model, config.name], work)
+        assert config.read_text() == (examples / config.name).read_text()
+        settings = RunSpec.from_yaml(config)
+        settings.components.learner.kwargs["execution"]["device"] = "cpu"
+        config.write_text(settings.to_yaml(), encoding="utf-8")
         _run([*python, str(examples / "camera_behavior_cloning.py"), "prepare", config.name], work)
         spec = RunSpec.from_yaml(config.with_stem(config.stem + "-bc"))
         assert spec.run_id == f"synthetic-driving-{model}-bc"
@@ -101,6 +105,17 @@ def main() -> None:
         )
         _run([*cli, "inspect-config", "run.yaml"], starter)
         _run([*cli, "validate", "run.yaml"], starter)
+        with (starter / "pyproject.toml").open("rb") as source:
+            project = tomllib.load(source)
+        assert project["tool"]["uv"]["sources"]["torch"]["index"] == "pytorch-cpu"
+        result = trackmaniarl.fit(starter / "run.yaml")
+        assert result.last_checkpoint
+        assert result.policy_path
+        assert result.updates == 180
+        actor = trackmaniarl.load_policy(result.policy_path)
+        assert actor.predict([0.0, 1.0, 0.0]) == 1
+        resumed = trackmaniarl.fit(starter / "run.yaml", resume=result.checkpoints[0])
+        assert resumed.evaluation == result.evaluation == {"score": 24.0, "trials": 4.0}
         _validate_game_configurations(work / "game")
         invalid = subprocess.run(
             [*cli, "unknown-command"],
@@ -120,7 +135,8 @@ def main() -> None:
                     "templates": 2,
                     "inspect": True,
                     "starter_validation": True,
-                    "game_configurations_validated": 7,
+                    "game_configurations_validated": 9,
+                    "cpu_training_resume_and_prediction": True,
                     "invalid_command_exit": 2,
                 }
             )
@@ -128,8 +144,7 @@ def main() -> None:
 
 
 def _validate_game_configurations(directory: Path) -> None:
-    from trackmaniarl.core.runtime import resolve_run
-    from trackmaniarl.core.runtime_validation import validate_resolved_run
+    from trackmaniarl.core.runtime_validation import validate_run
     from trackmaniarl.core.spec import RunSpec
 
     for name in (
@@ -140,6 +155,8 @@ def _validate_game_configurations(directory: Path) -> None:
         "run-sd-sac",
         "run-ppo",
         "run-ppo-vision",
+        "run-graph-qr-v1",
+        "run-graph-iqn-v1",
     ):
         spec = RunSpec.from_yaml(directory / f"{name}.yaml")
         # Keep shipped models and wiring, bound only the offline smoke workload.
@@ -150,14 +167,12 @@ def _validate_game_configurations(directory: Path) -> None:
         execution = {"device": "cpu", "precision": "float32"}
         learner = learner.model_copy(update={"kwargs": {**learner.kwargs, "execution": execution}})
         components = spec.components.model_copy(update={"learner": learner})
-        run = resolve_run(
+        if name.startswith("run-graph-"):
+            spec.components.replay_store.kwargs["capacity"] = 16
+        validate_run(
             spec.model_copy(update={"training": training, "components": components}),
             base_dir=directory,
         )
-        try:
-            validate_resolved_run(run)
-        finally:
-            run.logger.close()
 
 
 if __name__ == "__main__":

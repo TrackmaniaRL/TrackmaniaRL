@@ -1,5 +1,6 @@
 """Package TrackmaniaRL Connect as one unsigned Openplanet source archive."""
 
+import argparse
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -19,4 +20,6 @@ def build_connect(output: Path) -> Path:
 
 
 if __name__ == "__main__":
-    print(build_connect(ROOT / "artifacts/openplanet"))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=ROOT / "artifacts/openplanet")
+    print(build_connect(parser.parse_args().output))

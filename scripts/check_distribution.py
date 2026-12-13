@@ -31,7 +31,7 @@ SBOM_NAME = "trackmaniarl-release.spdx.json"
 CHECKSUMS_NAME = "SHA256SUMS"
 SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 CORE_DEPENDENCIES = frozenset(
-    {"gymnasium", "numpy", "pydantic", "pyyaml", "tensordict", "torch", "zstandard"}
+    {"gymnasium", "numpy", "pydantic", "pyyaml", "packaging", "torch", "zstandard"}
 )
 PUBLIC_EXTRAS = frozenset(
     {
@@ -118,6 +118,13 @@ def _wheel_required_members(version: str) -> set[str]:
     dist_info = f"trackmaniarl-{version}.dist-info"
     sources = {path.as_posix() for path in Path("trackmaniarl").rglob("*.py")}
     return sources | {
+        "trackmaniarl/api.py",
+        "trackmaniarl/recipes/cpu.py",
+        "trackmaniarl/recipes/graph.py",
+        "trackmaniarl/recipes/graph-qr-v1.yaml",
+        "trackmaniarl/recipes/graph-iqn-v1.yaml",
+        "trackmaniarl/recipes/camera-stack-iqn.yaml",
+        "trackmaniarl/recipes/camera-gru-iqn.yaml",
         "trackmaniarl/py.typed",
         "trackmaniarl/project/scaffold.py",
         "trackmaniarl/project/scaffold_run_templates.py",
