@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from math import ceil, isfinite
@@ -12,7 +13,9 @@ from trackmaniarl.core.contracts import ExploratoryPolicy
 from trackmaniarl.distributed.actor_control_summary import _EMPTY_CONTROL_SUMMARY
 from trackmaniarl.trackmania.diagnostics import ProgressBinDiagnostics, ProgressDiagnosticRecord
 
-_EPISODE_START_MARGIN_STEPS = 50
+_START_STEPS = 50
+_EXPLORATION_KINDS = ("greedy", "neighbor", "global", "held")
+_PEDAL_MODES = ("coast", "gas_only", "brake_only", "both")
 
 
 class InferenceTimingTracker:
@@ -53,7 +56,7 @@ class MarginTracker:
         self.total += value
         self.minimum = min(self.minimum, value)
         self.samples += 1
-        if step < _EPISODE_START_MARGIN_STEPS:
+        if step < _START_STEPS:
             self.start_total += value
             self.start_samples += 1
 
@@ -174,6 +177,66 @@ def _positive_finite_measurement(value: object) -> float | None:
 
 
 @dataclass(slots=True)
+class _StartDiagnostics:
+    """Measure the first decisions without changing action selection or consuming RNG."""
+
+    pedals: Counter[str] = field(default_factory=Counter)
+    exploration: Counter[str] = field(default_factory=Counter)
+    taps: int = 0
+    peak: float | None = None
+    start_peak: float | None = None
+    first_progress_step: int | None = None
+    first_progress_s: float | None = None
+
+    def record(self, step: int, policy: Any, info: Mapping[str, Any]) -> None:
+        progress = _optional_measurement(info.get("progress_pct"))
+        if progress is not None:
+            self.peak = max(self.peak, progress) if self.peak is not None else progress
+            if self.first_progress_step is None and progress > 0:
+                self.first_progress_step = step + 1
+                race_ms = _positive_finite_measurement(info.get("race_time_ms"))
+                self.first_progress_s = race_ms / 1000 if race_ms is not None else None
+        if step >= _START_STEPS:
+            return
+        self.start_peak = self.peak
+        kind = getattr(policy, "last_exploration_kind", None)
+        if kind in _EXPLORATION_KINDS:
+            self.exploration[kind] += 1
+        gas = _optional_measurement(info.get("control_gas"))
+        brake = _optional_measurement(info.get("control_brake"))
+        if gas is not None and brake is not None:
+            tap = bool(info.get("control_brake_tap"))
+            self.taps += int(tap)
+            mode = int(gas >= 0.5) + 2 * int(tap or brake >= 0.5)
+            self.pedals[_PEDAL_MODES[mode]] += 1
+
+    def summary(self) -> dict[str, float | int | None]:
+        pedals = self.pedals.total()
+        selections = self.exploration.total()
+        return {
+            "peak_progress_pct": self.peak,
+            "start/first_progress_step": self.first_progress_step,
+            "start/first_progress_s": self.first_progress_s,
+            "start/reached_one_pct": float(self.start_peak >= 1)
+            if self.start_peak is not None
+            else None,
+            "start/pedal_samples": pedals,
+            "start/brake_tap_fraction": self.taps / pedals if pedals else None,
+            **{
+                f"start/{mode}_fraction": self.pedals[mode] / pedals if pedals else None
+                for mode in _PEDAL_MODES
+            },
+            "start/selection_samples": selections,
+            **{
+                f"start/{kind}_fraction": self.exploration[kind] / selections
+                if selections
+                else None
+                for kind in _EXPLORATION_KINDS
+            },
+        }
+
+
+@dataclass(slots=True)
 class EpisodeMetrics:
     diagnostics: ProgressBinDiagnostics
     epsilon_controlled: bool = False
@@ -196,6 +259,7 @@ class EpisodeMetrics:
     velocity_ratio_max: float = 0.0
     final_info: Mapping[str, Any] = field(default_factory=dict)
     margins: MarginTracker = field(default_factory=MarginTracker)
+    start: _StartDiagnostics = field(default_factory=_StartDiagnostics)
     controls: ControlUsageTracker = field(default_factory=ControlUsageTracker)
     inference_timing: InferenceTimingTracker = field(default_factory=InferenceTimingTracker)
     phase_timings: dict[str, InferenceTimingTracker] = field(default_factory=dict)
@@ -238,6 +302,7 @@ class EpisodeMetrics:
         *,
         policy_info: Mapping[str, Any] | None = None,
     ) -> None:
+        self.start.record(self.controls.samples, policy, info)
         self.controls.record(info)
         behavior_info = info if policy_info is None else policy_info
         entropy = _optional_measurement(behavior_info.get("_trackmaniarl_behavior_entropy"))
@@ -283,6 +348,7 @@ class EpisodeMetrics:
             "policy/behavior_entropy_sample_count": self.behavior_entropy_samples,
             "policy_version": version,
             **self.margins.summary(),
+            **self.start.summary(),
             **self.controls.summary(),
             **self.inference_timing.summary(),
             **self._phase_summary(),
@@ -349,7 +415,7 @@ def summarize_episode(reward: float, info: Mapping[str, Any], transitions: int) 
         {
             key: _optional_measurement(value)
             for key, value in info.items()
-            if key.startswith("progress_bin/")
+            if key.startswith(("progress_bin/", "start/")) or key == "peak_progress_pct"
         }
     )
     return summary
@@ -470,7 +536,7 @@ def _telemetry_summary(info: Mapping[str, Any]) -> dict[str, float]:
     }
 
 
-def _outcome_summary(info: Mapping[str, Any], termination: str) -> dict[str, float | str]:
+def _outcome_summary(info: Mapping[str, Any], termination: str) -> dict[str, float | str | None]:
     finished = termination == "finished"
     race_time_s = float(info.get("race_time_ms", 0.0)) / 1_000.0
     return {
@@ -479,6 +545,9 @@ def _outcome_summary(info: Mapping[str, Any], termination: str) -> dict[str, flo
         "duration_s": float(info.get("episode_elapsed_s", 0.0)),
         "race_time_s": race_time_s,
         "finish_time_s": race_time_s if finished else 0.0,
+        "finish_time_source": info.get("finish_time_source", "race_clock")
+        if finished and race_time_s > 0
+        else None,
         "finished": float(finished),
         "termination": termination,
         "termination/finished": float(finished),

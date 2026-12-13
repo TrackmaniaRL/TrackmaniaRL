@@ -3,8 +3,8 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from math import isfinite
-from statistics import fmean, median
+from math import isclose, isfinite
+from statistics import fmean, median, quantiles
 from typing import TYPE_CHECKING, Any
 
 from trackmaniarl.distributed.coordinator_leaders import candidate_from_stats
@@ -63,6 +63,16 @@ def _log_progress_bins(coordinator: Coordinator, stats: Mapping[str, float]) -> 
 
 
 def _log_evaluation_summary(coordinator: Coordinator, stats: Mapping[str, float]) -> None:
+    if not stats["race_clock_complete"]:
+        logger.info(
+            "Deterministic evaluation @update %d: %d/%d finished, race times unavailable, "
+            "policy_version=%d",
+            coordinator.counters.updates,
+            int(stats["finished_trials"]),
+            int(stats["trials"]),
+            int(stats["policy_version"]),
+        )
+        return
     logger.info(
         "Deterministic evaluation @update %d: %d/%d finished, mean=%.2fs, "
         "best=%.2fs, policy_version=%d",
@@ -82,10 +92,8 @@ def record_evaluation_stop(coordinator: Coordinator, stats: Mapping[str, float])
     required_finish_rate, maximum_median_s, required_batches = target
     finish_rate = stats["finish_rate"]
     median_s = stats["finish_time_median_s"]
-    # A batch without finishes reports median 0.0 for display.  It cannot
-    # establish that the median time meets an early-stop target, even when
-    # the configured minimum finish rate is zero.
-    passed = isfinite(finish_rate) and 0.0 < finish_rate <= 1.0
+    passed = stats.get("race_clock_complete") == 1.0
+    passed = passed and isfinite(finish_rate) and 0.0 < finish_rate <= 1.0
     passed = passed and finish_rate >= required_finish_rate
     passed = passed and isfinite(median_s) and 0.0 < median_s <= maximum_median_s
     coordinator._consecutive_evaluation_passes = (
@@ -135,6 +143,7 @@ def _evaluation_batch_stats(
     stats = {
         **_finish_stats(batch),
         **_failure_stats(batch),
+        **_progress_stats(batch),
         **_control_stats(batch),
         **_termination_stats(batch),
         **_evaluation_timing_stats(summaries),
@@ -172,20 +181,62 @@ def _evaluation_policy_version(summaries: list[dict[str, Any]]) -> int:
     return versions.pop()
 
 
-def _finish_stats(batch: _EvaluationBatch) -> dict[str, float]:
+def timed_race_finish(summary: Mapping[str, Any]) -> bool:
+    """Keep fallback clocks and legacy results out of race-time gates."""
+    clock = summary.get("race_time_s")
+    return bool(
+        summary.get("finished")
+        and summary.get("finish_time_source") == "race_clock"
+        and clock is not None
+        and _positive_finite_number(clock)
+        and isclose(float(clock), float(summary["finish_time_s"]))
+    )
+
+
+def _finish_stats(batch: _EvaluationBatch) -> dict[str, float | None]:
     times = batch.finished_times
+    measured = [item["finish_time_s"] for item in batch.summaries if timed_race_finish(item)]
+    complete = bool(times) and len(times) == len(measured)
     return {
         "trials": float(batch.trials),
         "finished_trials": float(len(times)),
         "finish_rate": len(times) / batch.trials,
-        "finish_time_mean_s": fmean(times) if times else 0.0,
-        "finish_time_median_s": median(times) if times else 0.0,
-        "finish_time_best_s": times[0] if times else 0.0,
+        "race_clock_finishes": float(len(measured)),
+        "race_clock_complete": float(complete),
+        "finish_time_mean_s": fmean(times) if complete else None,
+        "finish_time_median_s": median(times) if complete else None,
+        "finish_time_best_s": times[0] if complete else None,
         **{
-            f"{_bucket_key(bucket)}_rate": sum(time_s < bucket for time_s in times) / batch.trials
+            f"{_bucket_key(bucket)}_rate": sum(time_s < bucket for time_s in measured)
+            / batch.trials
             for bucket in batch.time_buckets_s
         },
         "policy_version": float(batch.policy_version),
+    }
+
+
+def _progress_stats(batch: _EvaluationBatch) -> dict[str, float | None]:
+    peaks = [
+        float(p) for item in batch.summaries if (p := item.get("peak_progress_pct")) is not None
+    ]
+    departures = [
+        float(p) for item in batch.summaries if (p := item.get("start/reached_one_pct")) is not None
+    ]
+    times = [
+        float(t)
+        for item in batch.summaries
+        if (t := item.get("start/first_progress_s")) is not None
+    ]
+    return {
+        "peak_progress_trials": float(len(peaks)),
+        "peak_progress_median_pct": median(peaks) if peaks else None,
+        "peak_progress_p90_pct": quantiles(peaks, n=10, method="inclusive")[-1]
+        if len(peaks) > 1
+        else next(iter(peaks), None),
+        "start_progress_trials": float(len(departures)),
+        "start_reached_one_pct_rate": fmean(departures) if departures else None,
+        "first_progress_timed_trials": float(len(times)),
+        "first_progress_median_s": median(times) if times else None,
     }
 
 

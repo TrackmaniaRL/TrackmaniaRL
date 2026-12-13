@@ -81,6 +81,26 @@ _TIMING_METRICS = {
     "update_s",
 }
 _EPISODE_METRICS = {
+    "peak_progress_pct",
+    "start/first_progress_s",
+    "start/first_progress_step",
+    "start/reached_one_pct",
+    "start/pedal_samples",
+    "start/selection_samples",
+    *{
+        f"start/{mode}_fraction"
+        for mode in (
+            "coast",
+            "gas_only",
+            "brake_only",
+            "both",
+            "brake_tap",
+            "greedy",
+            "neighbor",
+            "global",
+            "held",
+        )
+    },
     "best_finish_time_s",
     "collision/count",
     "collision/detected_count",
@@ -158,6 +178,15 @@ _EPISODE_METRICS = {
     "velocity/ratio_max",
 }
 _EVALUATION_METRICS = {
+    "race_clock_finishes",
+    "race_clock_complete",
+    "peak_progress_trials",
+    "peak_progress_median_pct",
+    "peak_progress_p90_pct",
+    "start_progress_trials",
+    "start_reached_one_pct_rate",
+    "first_progress_timed_trials",
+    "first_progress_median_s",
     "action_latency_ms",
     "crash_rate",
     "collision_rate",

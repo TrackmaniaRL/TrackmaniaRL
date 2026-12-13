@@ -37,6 +37,9 @@ def _assert_evaluation_outcomes(summaries: list[dict[str, Any]]) -> None:
     assert summaries[0]["finish_time_mean_s"] == pytest.approx(52.0)
     assert summaries[0]["policy_version"] == 41.0
     assert summaries[0]["q_margin_start_mean"] == pytest.approx(0.5)
+    assert summaries[1]["finish_time_mean_s"] is None
+    assert summaries[1]["finish_time_median_s"] is None
+    assert summaries[1]["finish_time_best_s"] is None
     assert summaries[2]["finish_time_median_s"] == pytest.approx(48.0)
     assert summaries[2]["finish_time_best_s"] == pytest.approx(46.0)
     assert summaries[2]["sub_40_rate"] == 0.0
@@ -85,14 +88,69 @@ def _assert_best_evaluation(
 def test_evaluation_stop_requires_consecutive_successful_batches() -> None:
     coordinator = _evaluation_stop_coordinator()
 
-    coordinator._record_evaluation_stop({"finish_rate": 0.2, "finish_time_median_s": 58.0})
-    coordinator._record_evaluation_stop({"finish_rate": 0.9, "finish_time_median_s": 35.9})
-    coordinator._record_evaluation_stop({"finish_rate": 0.8, "finish_time_median_s": 35.0})
+    def observe(rate: float, median: float) -> None:
+        coordinator._record_evaluation_stop(
+            {
+                "finish_rate": rate,
+                "finish_time_median_s": median,
+                "race_clock_complete": 1.0,
+            }
+        )
+
+    observe(0.2, 58.0)
+    observe(0.9, 35.9)
+    observe(0.8, 35.0)
     assert coordinator._evaluation_stop_reason is None
-    coordinator._record_evaluation_stop({"finish_rate": 0.9, "finish_time_median_s": 36.0})
-    coordinator._record_evaluation_stop({"finish_rate": 1.0, "finish_time_median_s": 35.8})
+    observe(0.9, 36.0)
+    coordinator._record_evaluation_stop({"finish_rate": 1.0, "finish_time_median_s": 0.001})
+    assert coordinator._evaluation_stop_reason is None
+    observe(0.9, 36.0)
+    observe(1.0, 35.8)
     assert coordinator._evaluation_stop_reason is not None
     assert "evaluation target passed 2 consecutive times" in coordinator._evaluation_stop_reason
+
+
+@pytest.mark.parametrize("source", ["elapsed_fallback", None])
+def test_missing_clock_preserves_finish_rate_without_promoting_policy(
+    tmp_path: Path, source: str | None
+) -> None:
+    events: list[tuple[str, dict[str, Any]]] = []
+    checkpoints: list[EvaluationCheckpointKind] = []
+    ingestor = _EvaluationIngestor(_evaluation_coordinator(tmp_path, events, checkpoints))
+    result = {**_finished_evaluation(0.001), "finish_time_source": source}
+    ingestor.ingest([result, result])
+    summary = next(payload for event, payload in events if event == "eval/summary")
+    assert summary["finish_rate"] == 1
+    assert summary["race_clock_finishes"] == 0
+    assert summary["finish_time_mean_s"] is None
+    assert summary["sub_40_rate"] == 0
+    assert checkpoints == []
+
+
+def test_no_finish_profiles_report_peak_progress_separately_from_final(tmp_path: Path) -> None:
+    events: list[tuple[str, dict[str, Any]]] = []
+    ingestor = _EvaluationIngestor(_evaluation_coordinator(tmp_path, events, []))
+    first = {
+        **_failed_evaluation(),
+        "progress_pct": 0.1,
+        "peak_progress_pct": 0.5,
+        "start/reached_one_pct": 0,
+    }
+    second = {
+        **_failed_evaluation(),
+        "progress_pct": 2,
+        "peak_progress_pct": 12.5,
+        "start/reached_one_pct": 1,
+        "start/first_progress_s": 0.1,
+    }
+    ingestor.ingest([first, second])
+    summary = next(payload for event, payload in events if event == "eval/summary")
+    assert summary["failure_progress_median_pct"] == pytest.approx(1.05)
+    assert summary["peak_progress_median_pct"] == pytest.approx(6.5)
+    assert summary["peak_progress_p90_pct"] == pytest.approx(11.3)
+    assert summary["start_reached_one_pct_rate"] == 0.5
+    assert summary["first_progress_median_s"] == 0.1
+    assert summary["first_progress_timed_trials"] == 1
 
 
 def _evaluation_stop_coordinator() -> Coordinator:

@@ -29,6 +29,7 @@ class EvaluationCandidate:
     median_time_s: float
     mean_time_s: float
     policy_version: int
+    race_clock_complete: bool = False
     max_step_race_time_ms: float = 0.0
     step_race_time_measurements_valid: bool = False
     step_race_time_measurement_count: int = 0
@@ -60,10 +61,11 @@ def candidate_from_stats(stats: Mapping[str, float]) -> EvaluationCandidate:
         finish_rate=float(stats["finish_rate"]),
         finished_trials=int(stats["finished_trials"]),
         trials=int(stats["trials"]),
-        best_time_s=float(stats["finish_time_best_s"]),
-        median_time_s=float(stats["finish_time_median_s"]),
-        mean_time_s=float(stats["finish_time_mean_s"]),
+        best_time_s=float(stats["finish_time_best_s"] or 0.0),
+        median_time_s=float(stats["finish_time_median_s"] or 0.0),
+        mean_time_s=float(stats["finish_time_mean_s"] or 0.0),
         policy_version=int(stats["policy_version"]),
+        race_clock_complete=stats.get("race_clock_complete") == 1.0,
         max_step_race_time_ms=float(stats["step_race_time_ms_max"]),
         step_race_time_measurements_valid=(
             float(stats.get("step_race_time_measurements_valid", 0.0)) == 1.0
@@ -123,7 +125,7 @@ def _promotion_for_kind(
 def _leader_promotions(
     coordinator: Coordinator, candidate: EvaluationCandidate, *, allow_recovery: bool = False
 ) -> _LeaderPromotions:
-    if coordinator._recovering and not allow_recovery:
+    if not candidate.race_clock_complete or (coordinator._recovering and not allow_recovery):
         return _LeaderPromotions(None, None)
     reliable = _reliable_rank(coordinator, candidate)
     fastest = _fastest_rank(candidate)
@@ -155,9 +157,13 @@ def _maximum_step_target(coordinator: Coordinator) -> float | None:
 
 
 def _reliable_qualified(coordinator: Coordinator, candidate: EvaluationCandidate) -> bool:
-    if candidate.finished_trials < 1 or any(
-        not isfinite(value) or value <= 0.0
-        for value in (candidate.best_time_s, candidate.median_time_s, candidate.mean_time_s)
+    if (
+        not candidate.race_clock_complete
+        or candidate.finished_trials < 1
+        or any(
+            not isfinite(value) or value <= 0.0
+            for value in (candidate.best_time_s, candidate.median_time_s, candidate.mean_time_s)
+        )
     ):
         return False
     if candidate.finish_rate < _required_finish_rate(coordinator):
@@ -279,6 +285,7 @@ def _candidate_metrics(candidate: EvaluationCandidate) -> dict[str, float | int]
         "finish_time_best_s": candidate.best_time_s,
         "finish_time_median_s": candidate.median_time_s,
         "finish_time_mean_s": candidate.mean_time_s,
+        "race_clock_complete": float(candidate.race_clock_complete),
         "policy_version": candidate.policy_version,
         "step_race_time_ms_max": candidate.max_step_race_time_ms,
         "step_race_time_measurements_valid": float(candidate.step_race_time_measurements_valid),

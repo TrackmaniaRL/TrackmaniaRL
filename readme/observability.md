@@ -98,6 +98,42 @@ signal because it can hide stalls and non-finite spikes.
 The frequency below describes remote W&B projection. The complete neutral
 payload, including per-progress-bin diagnostics, remains in local JSONL.
 
+### Starts and unfinished runs
+
+Compare training and frozen-policy evaluation separately. In the first 50
+decisions of each episode, `start/gas_only_fraction`, `start/brake_only_fraction`,
+`start/both_fraction` and `start/coast_fraction` partition commands with both
+pedals recorded. An intensity of at least 0.5 counts as pressed. A brake tap
+counts as braking and also appears in `start/brake_tap_fraction`. Check
+`start/pedal_samples` before interpreting a short or interrupted start.
+
+The discrete value policy reports `start/greedy_fraction`,
+`start/neighbor_fraction`, `start/global_fraction` and `start/held_fraction`
+over `start/selection_samples`. These count the selected branch before action
+stabilization. A neighbor changes the steering bin by at most one while keeping
+the pedal mode. A global draw can still choose the greedy action. Missing
+selector evidence stays null, including for continuous policies.
+
+`start/first_progress_step` counts decisions through the first positive
+`progress_pct` in the episode. `start/first_progress_s` is the race-clock
+reading at that decision, if available. `start/reached_one_pct` records whether
+the car reached 1% progress within the first 50 decisions. This is a diagnostic
+threshold, independent of the reward and termination rules.
+
+Track `peak_progress_pct` alongside final `progress_pct` and termination.
+Frozen-policy batches summarize the distribution of per-trial peaks with
+`peak_progress_median_pct` and `peak_progress_p90_pct` (linear interpolation),
+plus departure rate and median time to first progress. Check the corresponding
+`*_trials` counts. A legacy trial with only final progress supplies no peak.
+W&B prefixes these episode metrics with `episode/` and replaces inner slashes
+with underscores.
+
+DNFs have no logged finish time. A batch with no finishes or incomplete race
+clock evidence reports null finish times. Check `race_clock_finishes` against
+`finished_trials`. Time-based early stopping and both evaluated policy leader
+files require a positive matching race clock for every finish. Legacy records
+without `finish_time_source` can still describe completion rates.
+
 ### Evaluation and episodes
 
 | Metric | Unit and frequency | Interpretation and decision |

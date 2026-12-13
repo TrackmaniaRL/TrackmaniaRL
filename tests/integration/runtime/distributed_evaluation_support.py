@@ -229,6 +229,8 @@ def _evaluation_summary(case: _EvaluationCase) -> dict[str, Any]:
     summary = {
         "finished": finished,
         "finish_time_s": case.finish_time_s,
+        "race_time_s": case.finish_time_s,
+        "finish_time_source": "race_clock" if finished else None,
         "policy_version": 41,
         "q_margin/start_mean": 0.5,
         "control/gas_fraction": 0.75,
