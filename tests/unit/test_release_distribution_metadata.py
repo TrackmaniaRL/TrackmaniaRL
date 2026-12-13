@@ -25,7 +25,7 @@ def test_wheel_rejects_repository_only_openplanet_plugins(
     with zipfile.ZipFile(wheel, "w") as package:
         for name in check_distribution._wheel_required_members("2.0.0"):
             package.writestr(name, "placeholder")
-        package.writestr("openplanet/SAC_GetData/TrackmaniaRL_Connect.as", "")
+        package.writestr("openplanet/TrackmaniaRLConnect/Main.as", "")
     monkeypatch.setattr(check_distribution, "validate_archive_privacy", lambda _: None)
     with pytest.raises(RuntimeError, match="repository-only Openplanet plugins"):
         check_distribution._validate_wheel(wheel, "2.0.0")

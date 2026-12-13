@@ -226,11 +226,11 @@ void Physical005Save() {
     report["records"] = rows;
     @g_Physical005Report = report;
     string path = IO::FromStorageFolder("headless-physical-probe005-" + Time::Now + ".json");
-    if (IO::FileExists(path)) { print("PhysicalProbe005 output collision; nothing overwritten"); return; }
+    if (IO::FileExists(path)) { print("TrackmaniaRL Input Copy Monitor output collision; nothing overwritten"); return; }
     Json::ToFile(path, report, true);
     g_Physical005OutputPath = path;
     g_Physical005Saved = true;
-    print("PhysicalProbe005 saved " + path);
+    print("TrackmaniaRL Input Copy Monitor saved " + path);
 }
 
 void Physical005Arm() {
@@ -418,7 +418,7 @@ void Main() {
         return;
     }
     g_Physical005Status = "Idle; explicit loopback arm with nonce required";
-    print("PhysicalProbe005 idle on loopback19178; no hook installed");
+    print("TrackmaniaRL Input Copy Monitor idle on 127.0.0.1:19178; no hook installed");
     while (!g_Physical005Shutdown) {
         yield();
         try {

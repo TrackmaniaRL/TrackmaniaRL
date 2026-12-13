@@ -19,7 +19,7 @@ An importable implementation module is not automatically a supported extension p
 The [configuration reference](configuration.md) defines accepted configuration
 fields. The [support matrix](../docs/support-status.md) describes supported
 combinations. Package versions, RunSpec versions and checkpoint schema versions
-are separate contracts; consult the [changelog](../CHANGELOG.md) before upgrading.
+are separate contracts.
 Exact resume additionally checks run and architecture fingerprints.
 
 ## Extension boundaries
@@ -32,8 +32,7 @@ reward and encoder. Custom components do not require changes to the library.
 `trackmaniarl.commands`, underscore-prefixed helpers and runtime implementation
 modules are internal. Import public names through the facades above when available.
 Experiment runners under `trackmaniarl.experiments` can change between
-releases. Use `trackmaniarl.evaluation` for metrics and see the
-[upgrade notes](recovery.md#updating-an-existing-project) for import changes.
+releases. Use `trackmaniarl.evaluation` for metrics.
 
 ## Resource ownership
 

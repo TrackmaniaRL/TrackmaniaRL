@@ -11,8 +11,8 @@ ROOT = Path(__file__).parents[3] / "benchmarks/full_qr/openplanet"
 @pytest.mark.parametrize(
     ("folder", "tag", "name", "stolen"),
     [
-        ("PhysicalProbe", "PHYSICAL005", "Physical005", 7),
-        ("InputConsumer", "CONSUMER007", "Consumer007", 8),
+        ("InputCopyMonitor", "PHYSICAL005", "Physical005", 7),
+        ("InputConsumptionMonitor", "CONSUMER007", "Consumer007", 8),
     ],
 )
 def test_probe_fails_closed_before_hook_and_restores_verified_snapshot(  # noqa: PLR0913

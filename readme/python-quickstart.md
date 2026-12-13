@@ -99,11 +99,6 @@ If a process stops after evaluation completes but before the receipt is saved,
 the evaluation may be repeated. This does not guarantee durability across a
 power failure.
 
-Older checkpoints do not record this evaluation phase; their pending evaluation
-cannot be reconstructed reliably. New checkpoints contain an additional field
-that older library versions do not accept. Checkpoints from a different library
-version can also be rejected when the run's source fingerprint differs.
-
 Local evaluations with checkpoint-aware evaluators use a separate full snapshot
 in `evaluation-checkpoints/`, so later recovery saves cannot change its bytes.
 These snapshots can be as large as a full training checkpoint. By default,

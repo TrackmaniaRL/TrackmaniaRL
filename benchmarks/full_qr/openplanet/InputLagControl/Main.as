@@ -301,10 +301,10 @@ void OnDestroy() { Profile004Shutdown("plugin-destroy"); }
 void Main() {
     @g_Profile004Server = Net::Socket();
     if (!g_Profile004Server.Listen("127.0.0.1", PROFILE004_PORT)) {
-        print("HeadlessInputProfile004: loopback port unavailable; no settings changed");
+        print("TrackmaniaRL Input Lag Control: loopback port unavailable; no settings changed");
         return;
     }
-    print("HeadlessInputProfile004: ready on loopback19177; idle, no settings changed");
+    print("TrackmaniaRL Input Lag Control: ready on 127.0.0.1:19177; idle, no settings changed");
     while (!g_Profile004Shutdown) {
         yield();
         try {

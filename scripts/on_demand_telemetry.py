@@ -2,7 +2,7 @@
 
 This transport eliminates producer-pushed socket queues. Producer host timestamps
 remain separate from the race clock and do not qualify simulation phase or input
-consumption. The matching source-only plugin must be installed independently.
+consumption. Enable on-demand telemetry in the development build of TrackmaniaRL Connect.
 """
 
 from __future__ import annotations
@@ -27,16 +27,16 @@ PAYLOAD_BYTES = 33 * 4
 MAX_HEADER_BYTES = 4096
 
 
-class Telemetry006ProtocolError(ValueError):
+class OnDemandTelemetryProtocolError(ValueError):
     """A response failed the diagnostic wire contract."""
 
 
-class Telemetry006UnavailableError(RuntimeError):
+class OnDemandTelemetryUnavailableError(RuntimeError):
     """The producer explicitly had no complete current observation."""
 
 
 @dataclass(frozen=True, kw_only=True)
-class Telemetry006Config:
+class OnDemandTelemetryConfig:
     port: int = 19179
     timeout_s: float = 2.0
 
@@ -51,7 +51,7 @@ class Telemetry006Config:
             raise ValueError("finite positive timeout of at most 5 seconds required")
 
 
-class Telemetry006Client:
+class OnDemandTelemetryClient:
     """One newly requested TelemetryFrame per read, with retained raw evidence.
 
     ``read``, ``read_next`` and ``read_latest`` have identical fresh-request
@@ -59,13 +59,13 @@ class Telemetry006Client:
     ``last_metadata`` contains the raw producer header, host request/receive
     perf_counter_ns and payload SHA-256. ``last_packet`` is the exact binary
     payload. Neither field is silently replaced with a previous valid sample.
-    Explicit unavailability raises Telemetry006UnavailableError without fabricating a
+    Explicit unavailability raises OnDemandTelemetryUnavailableError without fabricating a
     frame. Protocol, timeout and EOF failures close the connection; no request is
     silently replayed. The next explicit read may create a fresh connection.
     """
 
-    def __init__(self, config: Telemetry006Config | None = None) -> None:
-        self.config = config or Telemetry006Config()
+    def __init__(self, config: OnDemandTelemetryConfig | None = None) -> None:
+        self.config = config or OnDemandTelemetryConfig()
         self.host, self.port, self.timeout_s = "127.0.0.1", self.config.port, self.config.timeout_s
         self._socket: socket.socket | None = None
         self._buffer = bytearray()
@@ -92,15 +92,17 @@ class Telemetry006Client:
     def _header(self, deadline: float) -> dict[str, Any]:
         while b"\n" not in self._buffer:
             if len(self._buffer) > MAX_HEADER_BYTES:
-                raise Telemetry006ProtocolError("fresh telemetry header exceeds its byte budget")
+                raise OnDemandTelemetryProtocolError(
+                    "fresh telemetry header exceeds its byte budget"
+                )
             self._receive_more(deadline)
         line, _, remaining = self._buffer.partition(b"\n")
         if len(line) > MAX_HEADER_BYTES:
-            raise Telemetry006ProtocolError("fresh telemetry header exceeds its byte budget")
+            raise OnDemandTelemetryProtocolError("fresh telemetry header exceeds its byte budget")
         self._buffer = bytearray(remaining)
         value = json.loads(line)
         if not isinstance(value, dict):
-            raise Telemetry006ProtocolError("fresh telemetry response must be an object")
+            raise OnDemandTelemetryProtocolError("fresh telemetry response must be an object")
         expected = {
             "protocol": PROTOCOL,
             "collector_version": COLLECTOR_VERSION,
@@ -112,17 +114,21 @@ class Telemetry006Client:
             "atomic_snapshot_claimed": False,
         }
         if any(key not in value or value[key] != item for key, item in expected.items()):
-            raise Telemetry006ProtocolError("fresh telemetry producer contract mismatch")
+            raise OnDemandTelemetryProtocolError("fresh telemetry producer contract mismatch")
         for key in (
             "simulation_phase_qualified",
             "applied_input_acknowledgement",
             "atomic_snapshot_claimed",
         ):
             if value[key] is not False:
-                raise Telemetry006ProtocolError("unqualified phase/acknowledgement flags required")
+                raise OnDemandTelemetryProtocolError(
+                    "unqualified phase/acknowledgement flags required"
+                )
         for key in ("sequence", "payload_bytes", "field_count"):
             if type(value.get(key)) is not int or value[key] < 0:
-                raise Telemetry006ProtocolError("integral nonnegative response counters required")
+                raise OnDemandTelemetryProtocolError(
+                    "integral nonnegative response counters required"
+                )
         return value
 
     def connect(self) -> None:
@@ -143,7 +149,7 @@ class Telemetry006Client:
                 or hello["field_count"] != 0
                 or self._buffer
             ):
-                raise Telemetry006ProtocolError("fresh idle-producer hello required")
+                raise OnDemandTelemetryProtocolError("fresh idle-producer hello required")
             self.hello = hello
         except BaseException:
             self.close()
@@ -157,7 +163,7 @@ class Telemetry006Client:
         deadline = time.monotonic() + self.timeout_s
         try:
             if self._buffer:
-                raise Telemetry006ProtocolError("unsolicited telemetry response bytes")
+                raise OnDemandTelemetryProtocolError("unsolicited telemetry response bytes")
             self._sequence += 1
             request = {
                 "protocol": PROTOCOL,
@@ -171,31 +177,37 @@ class Telemetry006Client:
             self._socket.sendall(encoded)
             header = self._header(deadline)
             if header.get("nonce") != self._nonce or header["sequence"] != self._sequence:
-                raise Telemetry006ProtocolError("fresh telemetry nonce or sequence mismatch")
+                raise OnDemandTelemetryProtocolError("fresh telemetry nonce or sequence mismatch")
             for key in ("producer_begin_Time_Now_raw", "producer_end_Time_Now_raw"):
                 if type(header.get(key)) is not int or header[key] < 0:
-                    raise Telemetry006ProtocolError("actual integral producer timestamps required")
+                    raise OnDemandTelemetryProtocolError(
+                        "actual integral producer timestamps required"
+                    )
             if header["producer_end_Time_Now_raw"] < header["producer_begin_Time_Now_raw"]:
-                raise Telemetry006ProtocolError("producer interval is reversed")
+                raise OnDemandTelemetryProtocolError("producer interval is reversed")
             self.last_metadata = {
                 "producer": header,
                 "host_request_perf_counter_ns": host_request,
             }
             if header.get("status") == "unavailable":
                 if header["payload_bytes"] != 0 or header["field_count"] != 0 or self._buffer:
-                    raise Telemetry006ProtocolError("unavailable response must contain no payload")
+                    raise OnDemandTelemetryProtocolError(
+                        "unavailable response must contain no payload"
+                    )
                 self.last_metadata["host_received_perf_counter_ns"] = time.perf_counter_ns()
-                raise Telemetry006UnavailableError(str(header.get("error", "snapshot-unavailable")))
+                raise OnDemandTelemetryUnavailableError(
+                    str(header.get("error", "snapshot-unavailable"))
+                )
             if (
                 header.get("status") != "ok"
                 or header["payload_bytes"] != PAYLOAD_BYTES
                 or header["field_count"] != 33
             ):
-                raise Telemetry006ProtocolError("complete raw33 success response required")
+                raise OnDemandTelemetryProtocolError("complete raw33 success response required")
             while len(self._buffer) < PAYLOAD_BYTES:
                 self._receive_more(deadline)
             if len(self._buffer) != PAYLOAD_BYTES:
-                raise Telemetry006ProtocolError(
+                raise OnDemandTelemetryProtocolError(
                     "unsolicited bytes after the requested raw33 payload"
                 )
             packet = bytes(self._buffer)
@@ -212,7 +224,7 @@ class Telemetry006Client:
                 payload_sha256=hashlib.sha256(packet).hexdigest(),
             )
             return frame
-        except Telemetry006UnavailableError:
+        except OnDemandTelemetryUnavailableError:
             raise
         except BaseException:
             self.close()

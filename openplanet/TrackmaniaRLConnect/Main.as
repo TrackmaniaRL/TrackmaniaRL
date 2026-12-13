@@ -1,7 +1,5 @@
-// Developer reference snapshot of TrackmaniaRL Connect / SAC_GetData 2.4.0.
-// Normal users install the signed plugin through Openplanet's Plugin Manager.
-// It serves protocol 2 on 127.0.0.1:9000 (33 float32 values) and 9001 (JSONL).
-
+// TrackmaniaRL Connect (Openplanet site ID 421, SAC_GetData).
+// The streaming and session endpoints run independently of optional diagnostics.
 const uint TELEMETRY_PORT = 9000;
 const uint SESSION_PORT = 9001;
 const string PROTOCOL_VERSION = "2";
@@ -10,27 +8,10 @@ const uint MAX_COMMAND_BYTES = 16 * 1024;
 Net::Socket@ g_telemetryServer;
 Net::Socket@ g_sessionServer;
 
-void OnDestroy() {
+void OnDestroyed() {
+    StopOnDemand();
     if (g_telemetryServer !is null) g_telemetryServer.Close();
     if (g_sessionServer !is null) g_sessionServer.Close();
-}
-
-void AppendBool(MemoryBuffer@ buf, bool value) { buf.Write(value ? 1.0f : 0.0f); }
-void AppendFloat(MemoryBuffer@ buf, float value) { buf.Write(value); }
-void AppendInt(MemoryBuffer@ buf, int32 value) { buf.Write(float(value)); }
-void AppendVec3(MemoryBuffer@ buf, vec3 value) {
-    buf.Write(value.x); buf.Write(value.y); buf.Write(value.z);
-}
-
-float RaceTimeMs(CSmScriptPlayer@ player) {
-    if (player is null || player.StartTime <= 0) return 0.0f;
-    CTrackMania@ app = cast<CTrackMania>(GetApp());
-    if (app is null) return 0.0f;
-    CSmArenaRulesMode@ rules = cast<CSmArenaRulesMode>(app.PlaygroundScript);
-    int64 now = rules is null
-        ? int64(app.Network.PlaygroundClientScriptAPI.GameTime)
-        : int64(rules.Now);
-    return now > player.StartTime ? float(now - player.StartTime) : 0.0f;
 }
 
 string ActiveMapUid() {
@@ -46,7 +27,9 @@ bool IsReadyToDrive() {
     if (app is null) return false;
     CSmArenaClient@ playground = cast<CSmArenaClient>(app.CurrentPlayground);
     if (playground is null || playground.GameTerminals.Length == 0) return false;
-    auto player = cast<CSmPlayer>(playground.GameTerminals[0].GUIPlayer);
+    auto terminal = playground.GameTerminals[0];
+    if (terminal is null) return false;
+    auto player = cast<CSmPlayer>(terminal.GUIPlayer);
     return player !is null && cast<CSmScriptPlayer>(player.ScriptAPI) !is null
         && VehicleState::ViewingPlayerState() !is null;
 }
@@ -117,35 +100,10 @@ void Main() {
         MemoryBuffer@ buf = MemoryBuffer(0);
         while (!sock.IsHungUp()) {
             if (!sock.IsReady()) { yield(); continue; }
-            CTrackMania@ app = cast<CTrackMania>(GetApp());
-            CSmArenaClient@ playground = app is null ? null : cast<CSmArenaClient>(app.CurrentPlayground);
-            if (playground is null || playground.GameTerminals.Length == 0) { yield(); continue; }
-            auto terminal = playground.GameTerminals[0];
-            auto player = cast<CSmPlayer>(terminal.GUIPlayer);
-            CSmScriptPlayer@ api = player is null ? null : cast<CSmScriptPlayer>(player.ScriptAPI);
-            CSceneVehicleVisState@ vis = VehicleState::ViewingPlayerState();
-            if (api is null || vis is null) { yield(); continue; }
-
-            auto raceData = PlayerState::GetRaceData();
-            float raceTime = RaceTimeMs(api);
-            bool driving = raceTime > 0.0f;
-            bool finished = terminal.UISequence_Current == CGamePlaygroundUIConfig::EUISequence::Finish;
-            buf.Seek(0, 0);
-            AppendFloat(buf, driving ? float(raceData.dPlayerInfo.NumberOfCheckpointsPassed) : 0.0f);
-            AppendFloat(buf, driving ? float(raceData.dPlayerInfo.CurrentLapNumber) : 0.0f);
-            AppendBool(buf, finished);
-            AppendFloat(buf, raceTime);
-            AppendVec3(buf, api.Position); AppendVec3(buf, api.Velocity);
-            AppendVec3(buf, vis.Dir); AppendVec3(buf, vis.Up);
-            AppendFloat(buf, api.Speed); AppendFloat(buf, api.EngineRpm); AppendInt(buf, api.EngineCurGear);
-            AppendFloat(buf, vis.FLSlipCoef); AppendFloat(buf, vis.FRSlipCoef);
-            AppendFloat(buf, vis.RLSlipCoef); AppendFloat(buf, vis.RRSlipCoef);
-            AppendInt(buf, uint(vis.FLGroundContactMaterial)); AppendInt(buf, uint(vis.FRGroundContactMaterial));
-            AppendInt(buf, uint(vis.RLGroundContactMaterial)); AppendInt(buf, uint(vis.RRGroundContactMaterial));
-            AppendInt(buf, api.WheelsSkiddingCount); AppendInt(buf, api.FlyingDuration);
-            AppendFloat(buf, api.AdherenceCoef);
-            AppendFloat(buf, api.InputSteer); AppendFloat(buf, api.InputGasPedal); AppendBool(buf, api.InputIsBraking);
-            buf.Seek(0, 0);
+            bool ready = false;
+            try { ready = CaptureTelemetry(buf, null); }
+            catch { ready = false; }
+            if (!ready) { yield(); continue; }
             if (!sock.Write(buf)) break;
             yield();
         }

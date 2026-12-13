@@ -1,4 +1,4 @@
-# Temporary input profile 004
+# TrackmaniaRL Input Lag Control
 
 This independent plugin listens only on `127.0.0.1:19177`. Loading it starts an
 idle server and changes no settings. The supported profile is

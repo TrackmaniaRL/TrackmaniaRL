@@ -28,5 +28,4 @@ evaluation operations from the journal core. Validate these boundaries on longer
 native collection workloads and measure end-to-end impact before claiming a
 performance improvement.
 
-Preserve checkpoint and journal compatibility where supported, with migration
-coverage and tests for concurrent append, sampling, snapshots and recovery.
+Test concurrent appends, sampling, snapshots and recovery.

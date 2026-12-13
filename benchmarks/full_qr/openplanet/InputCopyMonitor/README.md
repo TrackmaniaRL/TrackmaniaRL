@@ -4,7 +4,7 @@
 > launchers and runtimes may not be available. Do not bypass source, hash or
 > qualification checks. For current usage, see the [native headless guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/main/readme/headless-full-qr.md).
 
-# Physical copy probe 005
+# TrackmaniaRL Input Copy Monitor
 
 This is source for an isolated, manually armed diagnostic. It was compiled and
 run in Openplanet1.29.14/git6fd4200f on the pinned client in the r4 diagnostic.

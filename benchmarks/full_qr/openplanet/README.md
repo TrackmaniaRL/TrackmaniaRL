@@ -1,23 +1,42 @@
-# Openplanet diagnostics for Full QR
+# Input diagnostics for Full QR
 
-For training with the game, install the signed
-[TrackmaniaRL Connect](https://openplanet.dev/plugin/sac_getdata) plugin
+For live training, install [TrackmaniaRL Connect](https://openplanet.dev/plugin/sac_getdata)
 through Plugin Manager and select [School Mode](https://openplanet.dev/docs/school-mode).
-[Connect source](../../../openplanet/SAC_GetData/README.md) lives in the repository.
-The native headless deployment runs without Openplanet.
+Native headless training runs without Openplanet.
 
-These five tools belong to specific measurements. You can run the standard
-training workflow without installing any of them.
+These tools are for local input timing experiments. Each has a separate
+manifest so that loading Connect alone leaves input settings and game code
+untouched.
 
-| Folder | What it measures or changes |
+| Plugin | Purpose |
 | --- | --- |
-| [PassiveProbe](PassiveProbe/Main.as) | Streams the 23 fields used by the V5 encoder and the finish flag. |
-| [Telemetry](Telemetry/README.md) | Samples the 33 Connect fields on request and records timing information. |
-| [InputProfile](InputProfile/README.md) | Temporarily changes the game's input lag settings for a comparison. |
-| [PhysicalProbe](PhysicalProbe/README.md) | Observes how a specific game build copies physical input. |
-| [InputConsumer](InputConsumer/README.md) | Checks when that build consumes input. |
+| [Input Lag Control](InputLagControl/README.md) | Temporarily sets artificial input lag to zero and restores the original values. |
+| [Input Copy Monitor](InputCopyMonitor/README.md) | Records when the game copies the local player's physical input. |
+| [Input Consumption Monitor](InputConsumptionMonitor/README.md) | Records when the game reads the copied input. |
 
-Each folder has its own manifest. Keep the original version and protocol
-identifiers when comparing measurements against archived results. The last
-two probes depend on a specific game build and modify running code during
-a measurement. Keep them out of the signed telemetry plugin.
+The two monitors modify code in a specific game build during a measurement.
+The collector IDs in their reports identify the original measurement protocols.
+
+## Reading telemetry
+
+The [Connect source](../../../openplanet/TrackmaniaRLConnect/README.md) includes
+[on-demand sampling](../../../openplanet/TrackmaniaRLConnect/OnDemandTelemetry.md)
+for timing comparisons. For a continuous feed, use the standard stream on
+port 9000. The V5 encoder reads 23 fields from each 33-field packet. The finish
+flag comes from the same packet.
+
+```python
+from trackmaniarl.trackmania.native_headless.full_qr.native_features import GRAPH_FIELDS
+from trackmaniarl.trackmania.telemetry import OpenPlanetClient
+
+client = OpenPlanetClient()
+try:
+    frame = client.read_next()
+    channels = frame.values[list(GRAPH_FIELDS)]
+    finished = bool(frame.values[2])
+finally:
+    client.close()
+```
+
+Check the map UID through the session channel on port 9001. That check and
+the telemetry read happen separately. The stream carries no per-frame map ID.

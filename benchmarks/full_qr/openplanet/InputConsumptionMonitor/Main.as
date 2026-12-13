@@ -244,11 +244,11 @@ void Consumer007Save() {
     report["records"] = rows;
     @g_Consumer007Report = report;
     string path = IO::FromStorageFolder("headless-input-consumer007-" + Time::Now + ".json");
-    if (IO::FileExists(path)) { print("InputConsumerProbe007 output collision; nothing overwritten"); return; }
+    if (IO::FileExists(path)) { print("TrackmaniaRL Input Consumption Monitor output collision; nothing overwritten"); return; }
     Json::ToFile(path, report, true);
     g_Consumer007OutputPath = path;
     g_Consumer007Saved = true;
-    print("InputConsumerProbe007 saved " + path);
+    print("TrackmaniaRL Input Consumption Monitor saved " + path);
 }
 
 void Consumer007Arm() {
@@ -435,7 +435,7 @@ void Main() {
         return;
     }
     g_Consumer007Status = "Idle; explicit loopback arm with nonce required";
-    print("InputConsumerProbe007 idle on loopback19180; no hook installed");
+    print("TrackmaniaRL Input Consumption Monitor idle on 127.0.0.1:19180; no hook installed");
     while (!g_Consumer007Shutdown) {
         yield();
         try {

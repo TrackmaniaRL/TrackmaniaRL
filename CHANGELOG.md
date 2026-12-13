@@ -7,7 +7,6 @@
 - Filter actions by their nearest neighbors during evaluation. If the policy
   mask excludes a held action, the agent releases it immediately.
 - Check episode metrics and saved benchmark files with `trackmaniarl.evaluation`.
-  Import metrics from this module in place of `trackmaniarl.experiments.evaluation`.
 - Report how often the controller measured collisions and how many episodes
   ended in a crash. Keyboard and recording controllers have no rumble sensor.
 - On Windows, retry SQLite WAL initialization within the existing deadline
@@ -15,14 +14,12 @@
 - Run Sub-37 and Full QR from `benchmarks.*` and render videos with
   `tools.activation_film`. Use `python -m benchmarks.single_map` to plan runs
   and generate reports. Git now ignores the root `experiments/` directory.
-
-- Install [TrackmaniaRL Connect](https://openplanet.dev/plugin/sac_getdata)
-  from Openplanet's Plugin Manager. New projects no longer include a copy
-  of the plugin source.
-- Read the [upgrade notes](readme/recovery.md#updating-an-existing-project)
-  before moving a run. Journal schema 1, old actor directories and earlier
-  normalizer formats no longer migrate automatically. Source snapshots use
-  manifest schema 2. SD-SAC always uses mean absolute replay priorities.
+- Generated projects link to [TrackmaniaRL Connect](https://openplanet.dev/plugin/sac_getdata)
+  in Plugin Manager. The development source adds optional on-demand sampling
+  alongside the standard telemetry stream.
+- SD-SAC uses mean absolute replay priorities. PPO checks normalizer formats
+  before restoring weights. Full distributed checkpoints require both evaluation
+  rankings.
 
 ## 1.5.0
 
@@ -43,8 +40,8 @@
 - Preserve actor rollouts and evaluation assignments across distributed
   interruptions, and migrate the journal transactionally with integrity checks.
 - Improve replay sampling, observation ownership, PPO state replication, and
-  training shutdown behavior; document migration and recovery limitations.
-- Expand setup, configuration, SDK, and recovery documentation.
+  training shutdown behavior.
+- Expand setup, configuration and SDK documentation.
 
 ## 1.3.0
 

@@ -4,7 +4,7 @@
 > launchers and runtimes may not be available. Do not bypass source, hash or
 > qualification checks. For current usage, see the [native headless guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/main/readme/headless-full-qr.md).
 
-# Physical input-consumer diagnostic 007
+# TrackmaniaRL Input Consumption Monitor
 
 This is an independently armed diagnostic source. Compilation, loading and a
 successful live measurement must be established by a separate runtime receipt.
@@ -129,7 +129,7 @@ the existing guarded runner. Its default 005 contract remains unchanged.
 The 007 driver requests neutral500ms, gas750ms, mildleft750ms using observed
 Connect race deltas, preserving any actual overshoot. Inputs, control issue
 times and literal observations remain separate. Controls are released and the
-environment is closed on failure. Optional 006 snapshots are retained at phase
+environment is closed on failure. Optional on-demand samples are retained at phase
 boundaries with exact payload hex and producer/host metadata; their additional
 request scheduling is part of the diagnostic, not an atomic cross-probe join.
 
@@ -140,11 +140,11 @@ matching plugins and acquiring the controller window:
 Set-Location <CHECKOUT>
 $env:PYTHONPATH = (Get-Location).Path
 $env:PYTHONDONTWRITEBYTECODE = "1"
-& <CHECKOUT>/.venv/Scripts/python.exe -m scripts.input_consumer_live <OUTPUT> --live --game-dir <GAME_DIR> --no-artificial-lag --fresh-telemetry006
+& <CHECKOUT>/.venv/Scripts/python.exe -m scripts.input_consumer_live <OUTPUT> --live --game-dir <GAME_DIR> --no-artificial-lag --on-demand-telemetry
 ```
 
-Use a fresh output directory. 004 must be loaded for the optional input-profile
-lease, and 006 for fresh telemetry. Outputs are `input-consumer007.json`,
+Use a fresh output directory. Input Lag Control handles the optional lease.
+For on-demand telemetry, enable the setting in the development build of Connect. Outputs are `input-consumer007.json`,
 `original-connect.json` (including separate `fresh006`) and `diagnostic.json`.
 Linux tests exercise mock sockets and pure validators, not a game or code hook.
 

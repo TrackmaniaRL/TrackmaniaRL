@@ -87,7 +87,10 @@ In Openplanet's **Plugin Manager**, install the signed
 (identifier `SAC_GetData`) and verify version **2.4.0**. Enable
 [School Mode](https://openplanet.dev/docs/school-mode) on Openplanet 1.26.0 or
 newer, which blocks online play and official leaderboard submissions while the
-plugin is active. Connect is the only Openplanet plugin you need for this setup.
+plugin is active. Connect is the only TrackmaniaRL plugin you need for this setup.
+
+The [development build](../openplanet/TrackmaniaRLConnect/README.md) also supports
+on-demand telemetry for timing experiments. Leave it off for training.
 Install it once per game installation. You can reuse it across Python projects.
 
 <p align="center">
@@ -221,7 +224,7 @@ The reference baseline is a 78-action dueling IQN (`13` steering levels × `2`
 gas levels × no brake, full brake, or timed brake tap), not TQC. With default
 feature settings, each observation contains 20 normalized telemetry values, a
 `[4, 60]` car-local boundary tensor and a 60-element validity mask, all derived
-from the documented 33-field `SAC_GetData` packet and the geometry
+from the documented 33-field Connect packet and the geometry
 asset. The four lidar channels are the lateral/forward coordinates of the left
 and right boundaries. The local frame comes from `api.Position` and `vis.Dir`.
 it does not require aim-yaw telemetry. TQC remains an optional example only.

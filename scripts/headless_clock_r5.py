@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.headless_clock_alignment import AlignmentError, Sample, align_clocks
-from scripts.headless_telemetry006 import COLLECTOR_VERSION, FIELD_SCHEMA, PROTOCOL
+from scripts.on_demand_telemetry import COLLECTOR_VERSION, FIELD_SCHEMA, PROTOCOL
 
 
 class ClockEvidenceError(ValueError):
@@ -56,7 +56,7 @@ def _packet(source: dict[str, Any]) -> dict[str, Any]:
         "producer_clock": "Openplanet.Time.Now/raw",
     }
     if any(producer.get(key) != value for key, value in expected.items()):
-        raise ClockEvidenceError("fresh006 producer header contract mismatch")
+        raise ClockEvidenceError("on-demand telemetry producer header contract mismatch")
     for flag in (
         "simulation_phase_qualified",
         "applied_input_acknowledgement",
@@ -70,7 +70,7 @@ def _packet(source: dict[str, Any]) -> dict[str, Any]:
         or len(nonce) != 32
         or any(c not in "0123456789abcdef" for c in nonce)
     ):
-        raise ClockEvidenceError("fresh006 exact connection nonce required")
+        raise ClockEvidenceError("on-demand telemetry exact connection nonce required")
     sequence = _integer(producer["sequence"], "sequence")
     if not sequence:
         raise ClockEvidenceError("sample sequence must be positive")
@@ -81,7 +81,7 @@ def _packet(source: dict[str, Any]) -> dict[str, Any]:
     if end < begin or received < request:
         raise ClockEvidenceError("producer/host interval regressed")
     if metadata["payload_sha256"] != hashlib.sha256(packet).hexdigest():
-        raise ClockEvidenceError("fresh006 payload SHA256 mismatch")
+        raise ClockEvidenceError("on-demand telemetry payload SHA256 mismatch")
     race = source["raw33"][3]
     if int(race) != race or race < 0:
         raise ClockEvidenceError("literal integral race milliseconds required")

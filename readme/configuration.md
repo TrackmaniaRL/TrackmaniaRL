@@ -16,8 +16,7 @@ naturally, the initial wait for the learner to drain has no fixed timeout; a
 stop file can request the bounded shutdown path. An actor failure or timeout
 requests an immediate emergency stop, and an unclean shutdown returns an error.
 An existing stop file is rejected before starting child processes; remove it
-before resuming. Check checkpoint completion before relying on it. See the
-[migration and recovery guide](recovery.md) for recovery and backup details.
+before resuming. Check checkpoint completion before relying on it.
 
 A RunSpec YAML file is the public runtime configuration boundary in 1.5.0.
 The generated choices are `run.yaml`, `run-sac.yaml`, `run-redq.yaml`,

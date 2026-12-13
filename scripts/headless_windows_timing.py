@@ -18,10 +18,10 @@ import numpy as np
 
 from scripts.headless_input_profile import InputProfileConfig, NoArtificialLagLease
 from scripts.headless_probe_paths import DiagnosticProbePaths
-from scripts.headless_telemetry006 import (
-    Telemetry006Client,
-    Telemetry006Config,
-    Telemetry006UnavailableError,
+from scripts.on_demand_telemetry import (
+    OnDemandTelemetryClient,
+    OnDemandTelemetryConfig,
+    OnDemandTelemetryUnavailableError,
 )
 from trackmaniarl.core.runtime import _instantiate
 from trackmaniarl.core.spec import RunSpec
@@ -44,10 +44,10 @@ def load(name: str, path: Path) -> ModuleType:
     return module
 
 
-class _FreshProbeClient(Telemetry006Client):
+class _FreshProbeClient(OnDemandTelemetryClient):
     """Wait for real reset data within the probe budget, retaining unavailable replies."""
 
-    def __init__(self, config: Telemetry006Config, budget: Any) -> None:
+    def __init__(self, config: OnDemandTelemetryConfig, budget: Any) -> None:
         super().__init__(config)
         self.budget = budget
         self.unavailable_samples: list[dict[str, Any]] = []
@@ -62,14 +62,14 @@ class _FreshProbeClient(Telemetry006Client):
                 frame = super().read()
                 self.budget.remaining()
                 return frame
-            except Telemetry006UnavailableError:
+            except OnDemandTelemetryUnavailableError:
                 self.unavailable_samples.append(dict(self.last_metadata or {}))
                 self.budget.pause(0.005)
 
 
 def _packet(raw: np.ndarray, client: Any) -> dict[str, Any]:
     result: dict[str, Any] = {"raw33": raw.tolist(), "host_ns": time.perf_counter_ns()}
-    if isinstance(client, Telemetry006Client):
+    if isinstance(client, OnDemandTelemetryClient):
         if client.last_metadata is None or client.last_packet is None:
             raise ValueError("fresh telemetry evidence required for each returned sample")
         if raw.astype("<f4", copy=False).tobytes() != client.last_packet:
@@ -86,7 +86,7 @@ def main() -> int:
     parser.add_argument("output", type=Path)
     parser.add_argument("tapes", type=Path)
     parser.add_argument("--no-artificial-lag", action="store_true")
-    parser.add_argument("--fresh-telemetry-port", type=int)
+    parser.add_argument("--on-demand-telemetry-port", type=int)
     args = parser.parse_args()
     if sys.platform != "win32":
         raise RuntimeError("live diagnostic requires Windows")
@@ -117,7 +117,7 @@ def main() -> int:
         "artificial_lag_profile_requested": args.no_artificial_lag,
         "host_timestamp_source": "perf_counter_ns",
         "telemetry_transport": (
-            "request-response006" if args.fresh_telemetry_port is not None else "Connect-stream"
+            "request-response006" if args.on_demand_telemetry_port is not None else "Connect-stream"
         ),
         "simulation_phase_qualified": False,
     }
@@ -186,11 +186,11 @@ def main() -> int:
             env.geometry.validate_map(evaluation.maps[0].map_path)
             env.client.close()
             budget = pre._Budget(begin + 120, (output / "STOP",))
-            if args.fresh_telemetry_port is None:
+            if args.on_demand_telemetry_port is None:
                 env.client = pre._PreflightTelemetryClient(OpenPlanetClientConfig(), budget)
             else:
                 env.client = _FreshProbeClient(
-                    Telemetry006Config(port=args.fresh_telemetry_port), budget
+                    OnDemandTelemetryConfig(port=args.on_demand_telemetry_port), budget
                 )
                 report["fresh_unavailable_replies"] = env.client.unavailable_samples
             for name, actions in {"neutral_dense": [], **tapes}.items():
