@@ -30,5 +30,5 @@ port conflict.
 
 `Main.as` handles the stream and session commands. `OnDemandTelemetry.as`
 handles timing requests. Both use the same packet writer in `Telemetry.as`.
-The [input diagnostics](../../benchmarks/full_qr/openplanet/README.md) are
+The [input diagnostics](../../benchmarks/headless_diagnostics/openplanet/README.md) are
 separate tools for benchmark developers.

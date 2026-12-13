@@ -8,8 +8,8 @@ from typing import Any
 import numpy as np
 import torch
 
-from benchmarks.sub37.policy import (
-    Sub37Policy,
+from benchmarks.tmrl_test_track.policy import (
+    TrackBenchmarkPolicy,
     reference_episodes,
     replay_columns,
 )
@@ -26,7 +26,7 @@ _, _ACTION_TABLE = build_brake_tap_action_table()
 
 
 def neighbor_config(*, majority_only: bool = False) -> NeighborFilterConfig:
-    """Use the historical Sub37 neighborhood in the scaled feature space below."""
+    """Find nearby replay states using the feature scales for the TMRL test track."""
     return NeighborFilterConfig(
         action_count=len(_ACTION_TABLE),
         neighbors=15,
@@ -69,7 +69,7 @@ def neighbor_votes(
     return NearestNeighborActionFilter(features, actions, config=neighbor_config()).votes(query)
 
 
-class NeighborPolicy(Sub37Policy):
+class NeighborPolicy(TrackBenchmarkPolicy):
     def configure_references(self, replay: Mapping[str, Any]) -> None:
         features, actions = reference_bank(replay)
         self.action_filter = NearestNeighborActionFilter(

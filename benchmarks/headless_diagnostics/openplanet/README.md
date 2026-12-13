@@ -1,4 +1,4 @@
-# Input diagnostics for Full QR
+# Compare input timing with the Windows game
 
 For live training, install [TrackmaniaRL Connect](https://openplanet.dev/plugin/sac_getdata)
 through Plugin Manager and select [School Mode](https://openplanet.dev/docs/school-mode).

@@ -13,8 +13,8 @@ include docs/*.md
 recursive-include docs/benchmarks *.md *.json
 include benchmarks/__init__.py benchmarks/README.md
 recursive-include benchmarks/single_map *.py *.md
-recursive-include benchmarks/sub37 *.py *.md
-recursive-include benchmarks/full_qr *.py *.md *.c *.rs *.as *.toml
+recursive-include benchmarks/tmrl_test_track *.py *.md
+recursive-include benchmarks/headless_diagnostics *.py *.md *.c *.rs *.as *.toml
 recursive-include openplanet *.as *.md *.toml
 recursive-include tools/activation_film *.py
 recursive-include docs/reviews *.md

@@ -1,11 +1,13 @@
-# Full QR engineering tools
+# Headless diagnostics
 
-The installed implementation lives in:
+Use these tools to compare timing, telemetry and input handling between the
+headless runtime and the Windows game. For training, use the installed Full QR
+profile.
 
-- `trackmaniarl.trackmania.native_headless.full_qr`: game frames, qualified
-  event sources, historical features/rewards, environment factory and retention;
-- `trackmaniarl.experiments.full_qr`: model execution, owned campaign processes,
-  wall-clock budgets and construction of a separate V8 source deployment.
+- `trackmaniarl.trackmania.native_headless.full_qr` reads game frames, builds
+  features and rewards, and creates the environment.
+- `trackmaniarl.experiments.full_qr` runs the model, manages campaign processes
+  and time budgets, and builds the V8 deployment.
 
 See [the full QR guide](../../readme/headless-full-qr.md) and
 [measured results](../../docs/benchmarks/full-qr-headless.md).

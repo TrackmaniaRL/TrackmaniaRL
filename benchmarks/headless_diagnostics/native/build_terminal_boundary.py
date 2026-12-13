@@ -30,7 +30,7 @@ def main() -> None:
         raise ValueError("a new build directory is required")
     shutil.copytree(root / "goal-build379/source", build / "source")
     modules = build / "source/tools/search/forkshim/src/post_observe"
-    source = checkout / "benchmarks/full_qr/native/terminal_boundary_observer.rs"
+    source = checkout / "benchmarks/headless_diagnostics/native/terminal_boundary_observer.rs"
     shutil.copyfile(source, modules / "terminal_boundary_observe.rs")
     for module in (
         "vehicle_observe",

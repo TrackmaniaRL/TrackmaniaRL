@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 import torch
 
-from benchmarks.sub37.policy import (
+from benchmarks.tmrl_test_track.policy import (
     EXPERIMENTS,
-    Sub37Policy,
+    TrackBenchmarkPolicy,
     build_envelope,
     reference_episodes,
 )
@@ -31,14 +31,14 @@ class _QuantileModel:
         return output
 
 
-def _policy(name: str) -> Sub37Policy:
+def _policy(name: str) -> TrackBenchmarkPolicy:
     base = SimpleNamespace(
         model=_QuantileModel(),
         device=torch.device("cpu"),
         action_selector=None,
         _mask=lambda values: values,
     )
-    policy = Sub37Policy(base, EXPERIMENTS[name], torch.ones(200, 78, dtype=torch.bool))
+    policy = TrackBenchmarkPolicy(base, EXPERIMENTS[name], torch.ones(200, 78, dtype=torch.bool))
     policy.current = {"envelope_changes": 0, "changed": 0}
     return policy
 

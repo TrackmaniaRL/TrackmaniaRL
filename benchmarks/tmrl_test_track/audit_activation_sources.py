@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from benchmarks.sub37.policy import replay_columns
+from benchmarks.tmrl_test_track.policy import replay_columns
 from trackmaniarl.core.builtins import TorchCheckpointCodec
 
 

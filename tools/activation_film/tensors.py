@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from benchmarks.sub37.audit_activation_sources import digest
+from benchmarks.tmrl_test_track.audit_activation_sources import digest
 from tools.activation_film import render as film
 
 

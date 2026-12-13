@@ -23,7 +23,8 @@ supported learner/replay/model combinations.
 | Graph IQN V1–V6, residual GRU, Mamba | Optional model families whose graph layers are required implementation dependencies, not public aliases |
 | W&B | Optional projection of authoritative local logs, no account required for default workflow |
 | Gemini/Optuna orchestration | Optional experiment scheduling, no speed or reliability guarantee |
-| `benchmarks/sub37/` | Repository-only single-map benchmark reproduction, never a default policy |
+| `benchmarks/tmrl_test_track/` | Reproduce the policy comparison on the TMRL test track from a source checkout |
+| `benchmarks/headless_diagnostics/` | Compare headless telemetry and timing against the Windows game using local captures |
 | [Camera IQN, nearest-neighbor filtering and artifact checks](../readme/driving-workflows.md) | Experimental. Tests use synthetic laps on one map. Live recording and driving still need validation. |
 | `scripts/` | Maintainer distribution checks, soak verification and analysis, not public Python API |
 

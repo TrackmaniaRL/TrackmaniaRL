@@ -21,7 +21,7 @@ or the policy mask rules out every action the neighbors support.
 
 Use the filter only during evaluation. It rejects training requests. Before
 you start, fix the reference data, feature scales, map and rules for when the
-filter applies. The [Sub-37 benchmark](../benchmarks/sub37/neighbors.py) uses
+filter applies. The [TMRL test track benchmark](../benchmarks/tmrl_test_track/neighbors.py) uses
 complete laps from one map.
 
 ## Train a camera policy from recorded laps

@@ -160,7 +160,7 @@ geometry and are dependencies of existing checkpoints and recovery fine-tuning.
 They are opt-in and have no generalization guarantee. Removing older graph
 classes would break the V6 inheritance chain, not merely remove an alias.
 
-The [Sub-37 benchmark](../benchmarks/sub37/README.md) runs from a source
+The [TMRL test track benchmark](../benchmarks/tmrl_test_track/README.md) runs from a source
 checkout. It supplies the masks, reference laps and distance threshold for one
 map. The wheel includes the reusable nearest-neighbor filter in
 `trackmaniarl.policies` and the metrics in `trackmaniarl.evaluation`.

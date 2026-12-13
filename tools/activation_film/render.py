@@ -15,7 +15,7 @@ import imageio_ffmpeg
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from benchmarks.sub37.audit_activation_sources import digest
+from benchmarks.tmrl_test_track.audit_activation_sources import digest
 
 W, H, FPS = 1920, 1080, 30
 INTRO, OUTRO = 1.6, 2.6

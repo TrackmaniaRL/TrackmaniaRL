@@ -1,8 +1,7 @@
-# Sub-37 result on the TMRL test track
+# TMRL test track benchmark
 
-This folder exists only to reproduce the 36.976667 s mean reported for the TMRL
-test track. It is not part of the installed library and is not a general solution
-for driving other maps.
+Compare policies on the TMRL test track and reproduce the 36.976667 s mean
+from the September 2026 benchmark.
 
 The successful `neighbors` variant wraps the existing V107I policy. Between 54%
 and 90% track progress it compares the current observation with complete laps in
@@ -23,7 +22,7 @@ The folder also keeps the variants that failed during screening. The normal
 From a source checkout, supply explicit paths:
 
 ```powershell
-uv run python -m benchmarks.sub37.runner benchmark --variant neighbors --trials 30 --config PATH_TO_MATCHING_CONFIG --checkpoint PATH_TO_V107I_CHECKPOINT
+uv run python -m benchmarks.tmrl_test_track.runner benchmark --variant neighbors --trials 30 --config PATH_TO_MATCHING_CONFIG --checkpoint PATH_TO_V107I_CHECKPOINT
 ```
 
 Required local assets: the V107I checkpoint with its original replay, the matching
@@ -37,6 +36,3 @@ their replay or changing their map invalidates this reproduction.
 It does not measure lap times. `export_media` exports the verified original video
 using fixed time windows, including all 30 attempts without internal edits.
 See [recording documentation](../../docs/recording.md) for the exact commands.
-
-These modules replace the old `scripts.sub37_experiments` and
-`trackmaniarl.experiments.sub37_*` paths. No compatibility aliases remain.

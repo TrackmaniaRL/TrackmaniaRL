@@ -16,10 +16,10 @@ from typing import Any
 import numpy as np
 import torch
 
-from benchmarks.sub37.audit_activation_sources import digest
-from benchmarks.sub37.neighbors import NeighborPolicy
-from benchmarks.sub37.policy import EXPERIMENTS, build_envelope
-from benchmarks.sub37.runner import experiment_spec
+from benchmarks.tmrl_test_track.audit_activation_sources import digest
+from benchmarks.tmrl_test_track.neighbors import NeighborPolicy
+from benchmarks.tmrl_test_track.policy import EXPERIMENTS, build_envelope
+from benchmarks.tmrl_test_track.runner import experiment_spec
 from trackmaniarl.commands.evaluation import _load_checkpoint
 from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.trackmania.actions import build_brake_tap_action_table

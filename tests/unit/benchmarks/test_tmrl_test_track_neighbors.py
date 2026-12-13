@@ -4,12 +4,12 @@ from types import SimpleNamespace
 
 import torch
 
-from benchmarks.sub37.neighbors import (
+from benchmarks.tmrl_test_track.neighbors import (
     NeighborPolicy,
     neighbor_config,
     neighbor_votes,
 )
-from benchmarks.sub37.policy import EXPERIMENTS
+from benchmarks.tmrl_test_track.policy import EXPERIMENTS
 from trackmaniarl.policies import NearestNeighborActionFilter
 
 

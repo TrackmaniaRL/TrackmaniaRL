@@ -11,7 +11,8 @@
   ended in a crash. Keyboard and recording controllers have no rumble sensor.
 - On Windows, retry SQLite WAL initialization within the existing deadline
   when a writer exits before the system releases the journal index.
-- Run Sub-37 and Full QR from `benchmarks.*` and render videos with
+- Run the TMRL test track benchmark from `benchmarks.tmrl_test_track`. Compare
+  game telemetry with `benchmarks.headless_diagnostics` and render videos with
   `tools.activation_film`. Use `python -m benchmarks.single_map` to plan runs
   and generate reports. Git now ignores the root `experiments/` directory.
 - Generated projects link to [TrackmaniaRL Connect](https://openplanet.dev/plugin/sac_getdata)

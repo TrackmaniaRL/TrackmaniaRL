@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from benchmarks.full_qr.windows_terminal import (
+from benchmarks.headless_diagnostics.windows_terminal import (
     WindowsPhysicsSample,
     WindowsPhysicsSampleChangedError,
     WindowsPhysicsUnavailableError,

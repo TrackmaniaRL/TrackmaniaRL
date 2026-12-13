@@ -323,7 +323,7 @@ From the repository root:
 $Run = 'my-trackmania-agent/artifacts/sub37-v108-benchmark-neighbors-20260907T234730538820'
 $Checkpoint = 'my-trackmania-agent/artifacts/sub37-iqn-gnn-simba-v107i-s17-incident-gated-recovery/checkpoints/fastest-eval-policy-00000348-at-update-00000433.pt'
 $Video = 'my-trackmania-agent/artifacts/v108-night-20260908-state-aware.mkv'
-uv run python -m benchmarks.sub37.audit_activation_sources "$Run" "$Checkpoint" "$Video"
+uv run python -m benchmarks.tmrl_test_track.audit_activation_sources "$Run" "$Checkpoint" "$Video"
 ```
 
 The completed local audit is `artifacts/activation-film/source-audit.json`.

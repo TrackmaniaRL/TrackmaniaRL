@@ -103,7 +103,7 @@ def build_envelope(replay: Mapping[str, Any]) -> torch.Tensor:
     return torch.from_numpy(widened)
 
 
-class Sub37Policy:
+class TrackBenchmarkPolicy:
     """Closed-loop policy with explicit, logged evaluation-only interventions."""
 
     def __init__(
@@ -113,7 +113,7 @@ class Sub37Policy:
         envelope: torch.Tensor,
     ) -> None:
         if base.model.action_count != 78:
-            raise ValueError("sub37 experiments require 78 actions")
+            raise ValueError("the TMRL test track benchmark requires 78 actions")
         selector = base.action_selector
         if selector is not None and (
             selector.minimum_action_hold_steps != 1 or selector.switch_q_margin != 0.0

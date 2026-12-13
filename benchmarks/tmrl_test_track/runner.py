@@ -1,6 +1,6 @@
-"""Reproducible offline screening and live benchmarks of sub37 hypotheses.
+"""Compare policies on the TMRL test track using replay data or live runs.
 
-Run as ``uv run python -m benchmarks.sub37.runner --help`` from the repository.
+Run as ``uv run python -m benchmarks.tmrl_test_track.runner --help`` from the repository.
 """
 
 from __future__ import annotations
@@ -17,10 +17,10 @@ from typing import Any
 import numpy as np
 import torch
 
-from benchmarks.sub37.neighbors import NeighborPolicy
-from benchmarks.sub37.policy import (
+from benchmarks.tmrl_test_track.neighbors import NeighborPolicy
+from benchmarks.tmrl_test_track.policy import (
     EXPERIMENTS,
-    Sub37Policy,
+    TrackBenchmarkPolicy,
     build_envelope,
     reference_episodes,
     replay_columns,
@@ -68,7 +68,7 @@ def experiment_spec(args: argparse.Namespace) -> RunSpec:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
     return spec.model_copy(
         update={
-            "run_id": f"sub37-v108-{args.mode}-{args.variant}-{stamp}",
+            "run_id": f"tmrl-test-track-v108-{args.mode}-{args.variant}-{stamp}",
             "evaluation": evaluation,
             "components": spec.components.model_copy(update={"additional_loggers": ()}),
         }
@@ -109,7 +109,7 @@ def envelope_holdout(replay: dict[str, Any]) -> dict[str, int]:
     return counts
 
 
-def offline_screen(policy: Sub37Policy, replay: dict[str, Any]) -> dict[str, Any]:
+def offline_screen(policy: TrackBenchmarkPolicy, replay: dict[str, Any]) -> dict[str, Any]:
     if type(policy.base.model.temporal).__name__ != "IdentityTemporalCore":
         raise ValueError("strided offline screening requires IdentityTemporalCore")
     columns = replay_columns(replay)
@@ -119,7 +119,7 @@ def offline_screen(policy: Sub37Policy, replay: dict[str, Any]) -> dict[str, Any
     # Equal sampling stride for every online episode, including failures.
     report: dict[str, Any] = {}
     for name, experiment in EXPERIMENTS.items():
-        wrapper_type = NeighborPolicy if "neighbors" in name else Sub37Policy
+        wrapper_type = NeighborPolicy if "neighbors" in name else TrackBenchmarkPolicy
         policy = wrapper_type(policy.base, experiment, policy.envelope)
         if isinstance(policy, NeighborPolicy):
             policy.configure_references(replay)
@@ -151,7 +151,7 @@ def offline_screen(policy: Sub37Policy, replay: dict[str, Any]) -> dict[str, Any
     }
 
 
-def benchmark(run: Any, policy: Sub37Policy) -> None:
+def benchmark(run: Any, policy: TrackBenchmarkPolicy) -> None:
     enable_trial_progress(run, policy)
     enable_clock_diagnostics(run)
     try:
@@ -168,7 +168,7 @@ def benchmark(run: Any, policy: Sub37Policy) -> None:
     _apply_benchmark_gate(trials, metrics, run.spec.evaluation)
 
 
-def enable_trial_progress(run: Any, policy: Sub37Policy) -> None:
+def enable_trial_progress(run: Any, policy: TrackBenchmarkPolicy) -> None:
     evaluate_episode = run.evaluator._evaluate_episode
 
     def logged_episode(request: Any) -> Any:
@@ -214,7 +214,7 @@ def enable_clock_diagnostics(run: Any) -> None:
 
 def write_markdown(directory: Path, trials: list[dict[str, Any]]) -> None:
     lines = [
-        "# Sub37 experimental benchmark",
+        "# TMRL test track benchmark",
         "",
         "All attempts, in recorded order.",
         "",
@@ -256,7 +256,7 @@ def main() -> None:
         _load_checkpoint(run, args.checkpoint)
         checkpoint = run.checkpoint_codec.load(args.checkpoint)
         replay = checkpoint["replay_store"]
-        policy_type = NeighborPolicy if "neighbors" in args.variant else Sub37Policy
+        policy_type = NeighborPolicy if "neighbors" in args.variant else TrackBenchmarkPolicy
         policy = policy_type(
             run.learner.policy(), EXPERIMENTS[args.variant], build_envelope(replay)
         )

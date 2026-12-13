@@ -8,8 +8,8 @@ Run the scripts directly from source. You don't need an extra for benchmarks.
 | Directory | Use |
 | --- | --- |
 | [single_map](single_map/) | Plan independent training runs and compare their results on one map at a time |
-| [sub37](sub37/README.md) | Reproduce the historical TMRL test track policy with matching replay and checkpoint files |
-| [full_qr](full_qr/README.md) | Inspect timing, telemetry and native tools for the Full QR profile |
+| [tmrl_test_track](tmrl_test_track/README.md) | Reproduce the historical TMRL test track policy with matching replay and checkpoint files |
+| [headless_diagnostics](headless_diagnostics/README.md) | Compare timing, telemetry and input handling between the headless runtime and the Windows game |
 
 Keep private campaign files and generated results under the ignored
 `experiments/` directory or in a separate project. The scripts for rendering
