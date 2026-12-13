@@ -35,6 +35,9 @@ from trackmaniarl.trackmania.demonstrations import resolve_demonstration_paths
 # drain and background-worker joins. Its internal sender and worker grace
 # periods are each 10 s, so the launcher's bound must exceed their sum.
 _ACTOR_SHUTDOWN_GRACE_S = 60.0
+_LEARNER_SHUTDOWN_GRACE_S = 120
+# Strict credit can represent many minutes of optimizer work after collection stops.
+_LEARNER_DRAIN_GRACE_S = 1_200
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,7 +270,8 @@ def _stop_local_processes_with_notice(processes: _LocalProcesses) -> None:
     running = any(process.is_alive() for process in (processes.actor, processes.learner))
     if running:
         print(
-            "Stopping the actor, then waiting up to 120s to drain updates and save...",
+            f"Stopping the actor, then waiting up to {_LEARNER_DRAIN_GRACE_S}s "
+            "to drain updates and save...",
             flush=True,
         )
     forced = _shutdown_local_processes(processes, drain=True)
@@ -292,12 +296,14 @@ def _shutdown_local_processes(processes: _LocalProcesses, *, drain: bool = False
     if not drain or processes.actor_shutdown is None:
         _signal_shutdown(processes.shutdown, processes.learner, processes.actor)
     _join_during_shutdown(processes.actor, timeout=_ACTOR_SHUTDOWN_GRACE_S)
+    timeout = _LEARNER_SHUTDOWN_GRACE_S
     if drain and processes.actor_shutdown is not None:
         if processes.actor.is_alive() or processes.actor.exitcode not in (0, None):
             processes.shutdown.set()
         elif processes.learner.is_alive():
             processes.shutdown.request_drain()
-    _join_during_shutdown(processes.learner, timeout=120)
+            timeout = _LEARNER_DRAIN_GRACE_S
+    _join_during_shutdown(processes.learner, timeout=timeout)
     forced = any(process.is_alive() for process in (processes.actor, processes.learner))
     for process in (processes.actor, processes.learner):
         if process.is_alive():

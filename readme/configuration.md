@@ -10,12 +10,12 @@ Local `train` and `resume` accept `--stop-file PATH`. Creating that file request
 normal shutdown without sending a console interrupt. Local asynchronous runs
 stop the actor first, then drain accepted journal rows and earned learner
 updates. A final checkpoint is saved only if `training.save_final_checkpoint`
-is enabled. On the stop-file shutdown path the actor has a 60s grace period,
-followed by a 120s bound for the learner to drain and exit. If the actor exits
-naturally, the initial wait for the learner to drain has no fixed timeout; a
-stop file can request the bounded shutdown path. An actor failure or timeout
-requests an immediate emergency stop, and an unclean shutdown returns an error.
-An existing stop file is rejected before starting child processes; remove it
+is enabled. A stop file or Ctrl+C allows 60 seconds for the actor to exit,
+then up to 1,200 seconds (20 minutes) to drain learner credit and save.
+A natural end to collection has no fixed drain timeout. A stop file can
+switch that wait to the bounded path. An actor failure or timeout requests
+an immediate emergency stop with a 120-second learner grace period.
+An unclean shutdown returns an error. Remove an existing stop file
 before resuming. Check checkpoint completion before relying on it.
 
 A RunSpec YAML file is the public runtime configuration boundary in 1.5.0.

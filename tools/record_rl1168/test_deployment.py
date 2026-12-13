@@ -73,15 +73,14 @@ print(binding['imported_package'])
     )
 
 
-def test_verified_deployment_precedes_competing_old_backend(tmp_path: Path) -> None:
+def test_only_verified_deployment_precedes_competing_old_backend(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     good, manifest, bad, digest = _fixture(tmp_path)
     result = _run(good, manifest, bad, digest)
     assert result.returncode == 0, result.stderr
     assert str(good / "trackmaniarl" / "__init__.py") in result.stdout
 
-
-def test_pinned_deployment_changes_fail_closed(tmp_path: Path, subtests: pytest.Subtests) -> None:
-    good, manifest, bad, digest = _fixture(tmp_path)
     target = good / "trackmaniarl" / "__init__.py"
     injected = target.with_name("injected.py")
     for mutation, path, replacement in (
