@@ -17,6 +17,7 @@ from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
 from trackmaniarl.trackmania.geometry import file_sha256
 from trackmaniarl.trackmania.imitation_learning import class_weights
+from trackmaniarl.trackmania.imitation_learning.camera.config import camera_identity
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import (
     load_episodes,
     sample_endpoints,
@@ -35,21 +36,25 @@ def train_camera_policy(config_path: Path, demos: Path, *, steps: int | None = N
         learner: Any = run.learner
         if learner.horizontal_flip_augmentation:
             raise ValueError("camera BC does not support horizontal_flip_augmentation")
-        prepare_run(run)
-        learner.setup(
-            {"seed": spec.seed, "run_dir": run.run_dir, "model_factory": run.model_factory}
-        )
-        record_run_attempt(run)
         if not isinstance(run.feature_pipeline, DrivingVisionFeaturePipeline):
             raise ValueError("camera BC requires DrivingVisionFeaturePipeline")
+        identity = camera_identity(spec)
+        allowed = torch.tensor(sorted(identity["deployment_action_ids"]))
         episodes = load_episodes(demos, run.feature_pipeline, recording_contract(config_path))
+        prepare_run(run)
+        learner.setup(run.learner_context())
+        print(f"Effective BC device: {learner.device}")
+        record_run_attempt(run)
         generator = np.random.default_rng(spec.seed)
         order = generator.permutation(len(episodes))
         validation_count = max(1, round(len(episodes) * 0.2))
         validation = [episodes[i] for i in order[:validation_count]]
         training = [episodes[i] for i in order[validation_count:]]
         manifest = {
-            "schema_version": "trackmaniarl-driving-dataset-v1",
+            "schema_version": "trackmaniarl-driving-dataset-v2",
+            "source_laps": {e.path.name: e.source_lap for e in episodes},
+            "label_estimator": episodes[0].estimator,
+            "camera_identity": identity,
             "training": [str(e.path.resolve()) for e in training],
             "validation": [str(e.path.resolve()) for e in validation],
             "sha256": {str(e.path.resolve()): file_sha256(e.path) for e in episodes},
@@ -86,11 +91,19 @@ def train_camera_policy(config_path: Path, demos: Path, *, steps: int | None = N
             numerator, denominator, correct, count = 0.0, 0.0, 0, 0
             per_action_correct, per_action_count = torch.zeros(78), torch.zeros(78)
             switch_correct, switch_count = 0, 0
+            lap_hits = [0] * len(validation)
             for offset in range(0, len(validation_points), batch_size):
                 observations, labels = sequence_batch(
                     validation, validation_points[offset : offset + batch_size], length
                 )
                 report = learner.evaluate_batch(observations, labels, weights)
+                choices = allowed[report.logits[:, allowed].argmax(dim=-1)]
+                for (lap, _), hit in zip(
+                    validation_points[offset : offset + batch_size],
+                    (choices == labels).tolist(),
+                    strict=True,
+                ):
+                    lap_hits[lap] += int(hit)
                 numerator += report.loss_numerator
                 denominator += report.loss_denominator
                 correct += report.correct
@@ -114,6 +127,11 @@ def train_camera_policy(config_path: Path, demos: Path, *, steps: int | None = N
                 {
                     "loss": loss,
                     "accuracy": correct / count,
+                    "masked_accuracy": sum(lap_hits) / count,
+                    "masked_accuracy_by_lap": {
+                        e.source_lap: hits / len(e.actions)
+                        for e, hits in zip(validation, lap_hits, strict=True)
+                    },
                     "balanced_accuracy": balanced,
                     "steering_switch_accuracy": switch_correct / max(1, switch_count),
                     "steering_switch_count": switch_count,
@@ -127,6 +145,8 @@ def train_camera_policy(config_path: Path, demos: Path, *, steps: int | None = N
                 run.checkpoint_codec.save(
                     {
                         "schema_version": "trackmaniarl-bc-policy-v2",
+                        "camera_identity": identity,
+                        "label_estimator": episodes[0].estimator,
                         "learner": learner.state_dict(),
                     },
                     best_path,

@@ -13,6 +13,7 @@ from trackmaniarl.core.builtins import TorchCheckpointCodec
 from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.models.heads import ImplicitQuantileHead
+from trackmaniarl.trackmania.imitation_learning.camera.config import camera_identity
 
 
 def initialize_iqn_head(head: Any, state: dict[str, torch.Tensor]) -> None:
@@ -64,7 +65,13 @@ def export_iqn_checkpoint(
     if not all(torch.isfinite(value).all() for value in state.values()):
         raise ValueError("BC checkpoint contains non-finite model tensors")
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    run = resolve_run(RunSpec.model_validate(config), base_dir=config_path.parent)
+    spec = RunSpec.model_validate(config)
+    identity = camera_identity(spec)
+    if checkpoint.get("camera_identity") != identity:
+        raise ValueError(
+            "camera preprocessing, capture, map or action contract differs or is missing"
+        )
+    run = resolve_run(spec, base_dir=config_path.parent)
     try:
         if getattr(getattr(run.environment_factory, "config", None), "compact_action_ids", None):
             raise ValueError("driving BC export requires the canonical environment action space")
@@ -101,7 +108,15 @@ def export_iqn_checkpoint(
             cleanup.callback(output.unlink, missing_ok=True)
             with target_config.open("x", encoding="utf-8") as stream:
                 cleanup.callback(target_config.unlink, missing_ok=True)
-                codec.save({"learner": learner.state_dict()}, output)
+                codec.save(
+                    {
+                        "learner": learner.state_dict(),
+                        "camera_identity": identity,
+                        "label_estimator": checkpoint.get("label_estimator"),
+                        "dataset_fingerprint": source.get("dataset_fingerprint"),
+                    },
+                    output,
+                )
                 yaml.safe_dump(config, stream, sort_keys=False)
             cleanup.pop_all()
     finally:

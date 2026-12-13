@@ -12,6 +12,7 @@ import numpy as np
 import torch
 
 from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
+from trackmaniarl.trackmania.imitation_learning.camera.labels import LABEL_VERSION, check_windows
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,8 @@ class DrivingEpisode:
     images: torch.Tensor
     vehicle: torch.Tensor
     actions: torch.Tensor
+    source_lap: str
+    estimator: str
 
 
 def load_episodes(
@@ -32,11 +35,6 @@ def load_episodes(
     for path in sorted(directory.glob("*.npz")):
         data = load_recording(path, contract)
         frames, telemetry, actions = data["frames"], data["telemetry"], data["actions"]
-        identity = hashlib.sha256(np.ascontiguousarray(frames))
-        identity.update(np.ascontiguousarray(actions, dtype=np.int64))
-        if identity.hexdigest() in seen:
-            raise ValueError(f"{path}: duplicate episode would contaminate validation")
-        seen.add(identity.hexdigest())
         pipeline.reset_episode()
         try:
             observations = [
@@ -47,9 +45,21 @@ def load_episodes(
             pipeline.reset_episode()
         images = torch.stack([item["images"] for item in observations])
         vehicle = torch.stack([item["vehicle"] for item in observations])
-        episodes.append(
-            DrivingEpisode(path, images, vehicle, torch.from_numpy(actions.astype(np.int64)))
-        )
+        labels = torch.from_numpy(actions.astype(np.int64))
+        digest = hashlib.sha256()
+        for tensor in (images, vehicle, labels):
+            digest.update(tensor.contiguous().numpy())
+        effective = digest.hexdigest()
+        source = str(data.get("source_lap_id", effective))
+        estimator = str(data.get("label_estimator", "legacy-packet-mean-v1"))
+        if source in seen or effective in seen:
+            raise ValueError(
+                f"{path}: duplicate source lap or effective episode after preprocessing"
+            )
+        seen.update((source, effective))
+        if episodes and estimator != episodes[0].estimator:
+            raise ValueError("separate recordings with different camera label estimators")
+        episodes.append(DrivingEpisode(path, images, vehicle, labels, source, estimator))
     if len(episodes) < 2:
         raise ValueError("record at least two distinct complete laps for an episode-level split")
     return episodes
@@ -59,6 +69,15 @@ def load_recording(path: Path, contract: dict[str, Any]) -> dict[str, Any]:
     """Read each compressed column once and validate it for both BC and replay."""
     required = {"frames", "telemetry", "actions", "timestamps_ms", "finish_time_s"}
     with np.load(path, allow_pickle=False) as archive:
+        timing = {
+            "source_lap_id",
+            "label_estimator",
+            "control_packets",
+            "packet_offsets",
+            "coverage",
+        }
+        if "label_estimator" in archive.files:
+            required.update(timing)
         if set(archive.files) != required | {"metadata"}:
             raise ValueError(f"{path}: expected a driving demonstration archive")
         if json.loads(str(archive["metadata"].item())) != contract:
@@ -94,6 +113,10 @@ def load_recording(path: Path, contract: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("demo telemetry and image timestamps must agree")
     finish = float(data["finish_time_s"].item())
     validate_lap(times, finish, interval)
+    if "label_estimator" in data:
+        if data["label_estimator"].item() != LABEL_VERSION or not str(data["source_lap_id"].item()):
+            raise ValueError("unknown label estimator or missing source lap")
+        check_windows(data, interval)
     return data
 
 

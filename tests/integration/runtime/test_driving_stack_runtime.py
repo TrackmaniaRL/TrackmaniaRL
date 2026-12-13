@@ -13,7 +13,10 @@ from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.models.composite import BatchLayout
 from trackmaniarl.models.contracts import ValuePhase
-from trackmaniarl.trackmania.imitation_learning.camera.config import behavior_cloning_config
+from trackmaniarl.trackmania.imitation_learning.camera.config import (
+    behavior_cloning_config,
+    camera_identity,
+)
 from trackmaniarl.trackmania.imitation_learning.camera.export import export_iqn_checkpoint
 from trackmaniarl.trackmania.imitation_learning.camera.models import (
     DrivingStackBehaviorCloningModel,
@@ -76,7 +79,11 @@ def test_stack_iqn_replay_target_history_update_and_restore(tmp_path: Path) -> N
             torch.testing.assert_close(current[row, -1], outputs[index][0])
             torch.testing.assert_close(target[row, -1], outputs[endpoint][0])
         model.train()
+        previous = [p.detach().clone() for p in model.encoder.parameters()]
         metrics, _ = run.learner.update(batch)
+        assert any(
+            not torch.equal(p, q) for p, q in zip(previous, model.encoder.parameters(), strict=True)
+        )
         assert np.isfinite(metrics["loss/total"])
         assert any(
             p.grad is not None and p.grad.abs().sum() > 0 for p in model.encoder.parameters()
@@ -102,6 +109,7 @@ def test_stack_bc_export_preserves_policy_preferences(tmp_path: Path) -> None:
     codec.save(
         {
             "schema_version": "trackmaniarl-bc-policy-v2",
+            "camera_identity": camera_identity(RunSpec.model_validate(config)),
             "learner": {
                 "schema_version": "trackmaniarl-bc-checkpoint-v2",
                 "policy_action_ids": source.action_ids,
@@ -111,6 +119,11 @@ def test_stack_bc_export_preserves_policy_preferences(tmp_path: Path) -> None:
         checkpoint,
     )
     path = tmp_path / "stack.yaml"
+    config["components"]["feature_pipeline"]["kwargs"]["config"]["mask_bottom_fraction"] = 0.2
+    path.write_text(yaml.safe_dump(config))
+    with pytest.raises(ValueError, match="preprocessing"):
+        export_iqn_checkpoint(path, checkpoint)
+    del config["components"]["feature_pipeline"]["kwargs"]["config"]["mask_bottom_fraction"]
     path.write_text(yaml.safe_dump(config))
     _, warm = export_iqn_checkpoint(path, checkpoint, preserve_exploration=True)
     assert RunSpec.from_yaml(warm).distributed.epsilon_start == 0.02
@@ -129,6 +142,7 @@ def test_stack_bc_export_preserves_policy_preferences(tmp_path: Path) -> None:
             values = model.head.evaluate_all(features, support).mean(-2)
         torch.testing.assert_close(values, 0.1 * (logits - logits.mean(-1, keepdim=True)))
         bc = behavior_cloning_config(config)
+        assert bc["components"]["learner"]["kwargs"]["execution"]["device"] == "cpu"
         assert bc["training"]["sequence_length"] == 4
         assert bc["components"]["model_factory"]["class_path"].endswith(
             ":DrivingStackBehaviorCloningModelFactory"

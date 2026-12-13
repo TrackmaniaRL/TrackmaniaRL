@@ -157,7 +157,10 @@ def test_bc_sequences_do_not_cross_laps_and_duplicates_are_rejected(tmp_path: Pa
     assert observations["images"].dtype == torch.uint8
     torch.testing.assert_close(observations["images"][0, 0], observations["images"][0, -1])
     assert labels.tolist() == [40, 40]
-    (demos / "copy.npz").write_bytes((demos / "lap-0.npz").read_bytes())
+    with np.load(demos / "lap-0.npz") as archive:
+        data = dict(archive)
+    data["frames"][:, -3:] = 255
+    np.savez(demos / "copy.npz", **data)
     with pytest.raises(ValueError, match="duplicate"):
         load_episodes(demos, pipeline, contract)
 
@@ -235,7 +238,12 @@ def test_camera_demos_replay_real_pairs_with_bootstrap_and_imitation(tmp_path: P
     run = resolve_run(RunSpec.model_validate(rl))
     try:
         run.learner.setup({"seed": 0, "model_factory": run.model_factory})
+        before = [p.detach().clone() for p in run.learner.model.encoder.parameters()]
         metrics, _ = run.learner.update(batch)
+        assert any(
+            not torch.equal(p, q)
+            for p, q in zip(before, run.learner.model.encoder.parameters(), strict=True)
+        )
         assert np.isfinite(metrics["loss/total"])
         assert metrics["loss/objectives"] > 0
     finally:

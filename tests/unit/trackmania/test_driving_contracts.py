@@ -22,6 +22,7 @@ from trackmaniarl.models.temporal import IdentityTemporalCore
 from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
 from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import validate_lap
+from trackmaniarl.trackmania.imitation_learning.camera.labels import window_label
 from trackmaniarl.trackmania.imitation_learning.camera.recording import _record_episode
 from trackmaniarl.trackmania.imitation_learning.camera.replay import (
     DrivingReplayContext,
@@ -68,10 +69,20 @@ class _RecordedLap:
     read_next = read
 
 
+def test_control_labels_weight_time_and_require_coverage() -> None:
+    for ticks in ((0, 1, 10, 20, 30, 41), (0, 1, 41, 43, 46, 49)):
+        packets = np.array([[t, 1, 0, -1 if t < 41 else 1] for t in ticks])
+        assert window_label(packets, 50) == (15, 1.0)
+    with pytest.raises(ValueError, match="coverage"):
+        window_label(np.array([[0, 1, 0, -1], [1, 1, 0, 1]]), 50)
+
+
 def test_recording_keeps_decision_packet_separate_from_action_labels() -> None:
     data = _record_episode(_RecordedLap(), _Frames(), 50)
     assert data["frames"].shape == (64, 90, 160, 3)
-    np.testing.assert_array_equal(data["actions"], [3, 75] * 32)
+    # Right for the first 25 ms and left for the next 25 ms average to neutral.
+    np.testing.assert_array_equal(data["actions"], [39, 75] * 32)
+    np.testing.assert_array_equal(data["coverage"], np.ones(64))
     np.testing.assert_array_equal(data["telemetry"][:, 30:33], [[1, 1, 0]] * 64)
     times = data["timestamps_ms"]
     with pytest.raises(ValueError, match="complete lap"):

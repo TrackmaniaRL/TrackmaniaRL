@@ -36,6 +36,7 @@ class BehaviorCloningValidationBatch:
     intervention_count: int
     student_disagreement_correct: int
     student_disagreement_count: int
+    logits: torch.Tensor
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,6 +254,7 @@ def validation_batch(inputs: ValidationInputs) -> BehaviorCloningValidationBatch
         float(summary.weights.sum()),
         *summary.intervention,
         *summary.disagreement,
+        inputs.batch.logits.detach().cpu(),
     )
 
 
