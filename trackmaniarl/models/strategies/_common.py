@@ -29,11 +29,18 @@ def quantile_huber_loss(
 ) -> torch.Tensor:
     """Return one quantile-Huber loss per leading feature position."""
 
+    return quantile_huber_pairs(predictions, targets, fractions).mean(dim=(-2, -1))
+
+
+def quantile_huber_pairs(
+    predictions: torch.Tensor, targets: torch.Tensor, fractions: torch.Tensor
+) -> torch.Tensor:
+    """Return one loss per prediction and target before integration."""
     delta = targets.unsqueeze(-2) - predictions.unsqueeze(-1)
     absolute = delta.abs()
     huber = torch.where(absolute <= 1.0, 0.5 * delta.square(), absolute - 0.5)
     weights = torch.abs(fractions.unsqueeze(-1) - (delta.detach() < 0).float())
-    return (weights * huber).mean(dim=(-2, -1))
+    return weights * huber
 
 
 def weighted_expectation(

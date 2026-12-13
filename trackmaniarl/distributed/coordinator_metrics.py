@@ -24,9 +24,12 @@ class _MetricWindow:
     journal: JournalStatistics
 
 
-def emit_metrics_if_ready(coordinator: Coordinator) -> None:
+def emit_metrics_if_ready(coordinator: Coordinator, *, final: bool = False) -> None:
     interval = coordinator.run.spec.training.metrics_interval_updates
-    if coordinator.counters.updates % interval != 0:
+    if final:
+        if not (coordinator._metrics.values or coordinator._metrics.maximums):
+            return
+    elif coordinator.counters.updates % interval != 0:
         return
     window = _metric_window(coordinator)
     payload = _metric_payload(coordinator, window)
@@ -56,6 +59,10 @@ def _metric_payload(coordinator: Coordinator, window: _MetricWindow) -> dict[str
         **_throughput_metrics(coordinator, window),
         **_journal_metrics(window.journal),
         "episodes": coordinator.counters.episodes,
+        **coordinator.counters.recent_finish_metrics(),
+        "window_updates": coordinator.counters.updates - coordinator._last_metric_updates,
+        "total_transitions": coordinator.counters.transitions,
+        "metric_segment_id": coordinator._metric_segment_id,
         "finish_rate": coordinator.counters.finishes / max(1, coordinator.counters.episodes),
         "per_beta": coordinator.run.spec.training.replay_beta(coordinator.counters.transitions),
         "timing/logging_s": coordinator._last_logging_s,

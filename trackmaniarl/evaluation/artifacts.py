@@ -42,6 +42,7 @@ class TrainingEvidence(BaseModel):
     transitions: int = Field(ge=0)
     evaluated_policy_version: int | None = Field(default=None, ge=0)
     run_fingerprint: str = Field(min_length=1)
+    training_completed: StrictBool = False
 
     @property
     def policy_updates(self) -> int:
@@ -185,11 +186,14 @@ def _verify_manifest(run: BenchmarkRun, paths: dict[str, Path], payload: dict[st
         raise ValueError("benchmark evaluation asset or plugin protocol differs")
 
 
-def _check_training(run: BenchmarkRun, training: Any, final_budget: int | None) -> list[str]:
+def _check_training(
+    run: BenchmarkRun, training: Any, requirements: tuple[int | None, str | None]
+) -> list[str]:
+    final_budget, planned_fingerprint = requirements
     missing: list[str] = []
     if run.training_seed is None:
         missing.append("training_seed")
-    if training is None and final_budget is not None:
+    if training is None and (final_budget is not None or planned_fingerprint is not None):
         raise ValueError("final checkpoint requires training evidence")
     if training is None or run.training_run_id is None:
         missing.append("training_lineage")
@@ -201,8 +205,12 @@ def _check_training(run: BenchmarkRun, training: Any, final_budget: int | None) 
             raise ValueError(
                 "registered training identity or seed differs from evaluated checkpoint"
             )
+        if planned_fingerprint is not None and evidence.run_fingerprint != planned_fingerprint:
+            raise ValueError("training fingerprint differs from the planned condition")
         if final_budget is not None and (
-            evidence.transitions < final_budget or evidence.policy_updates != evidence.updates
+            not evidence.training_completed
+            or evidence.transitions < final_budget
+            or evidence.policy_updates != evidence.updates
         ):
             raise ValueError("final checkpoint differs from planned training budget or policy")
         if evidence.policy_updates == 0:
@@ -250,8 +258,12 @@ def _check_provenance(run: BenchmarkRun, root: Path, payload: dict[str, Any]) ->
     return missing
 
 
-def load_benchmark_trials(
-    run: BenchmarkRun, root: Path, *, final_budget: int | None = None
+def load_benchmark_trials(  # noqa: PLR0913 - independent optional checks on a public API
+    run: BenchmarkRun,
+    root: Path,
+    *,
+    final_budget: int | None = None,
+    planned_fingerprint: str | None = None,
 ) -> tuple[list[BenchmarkTrial], list[str]]:
     """Return all trials and the names of missing provenance records.
 
@@ -262,7 +274,9 @@ def load_benchmark_trials(
     path = run.evaluation.verify(root)
     payload = json.loads(path.read_text("utf-8"))
     missing = _check_evaluation_binding(run, payload)
-    missing.extend(_check_training(run, payload.get("training"), final_budget))
+    missing.extend(
+        _check_training(run, payload.get("training"), (final_budget, planned_fingerprint))
+    )
     missing.extend(_check_provenance(run, root, payload))
     trials = [BenchmarkTrial.model_validate(row) for row in payload["trials"]]
     if len({(t.map_id, t.map_uid) for t in trials}) > 1:

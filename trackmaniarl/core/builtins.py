@@ -90,6 +90,44 @@ class SmokeLearner:
         self._updates = int(state["updates"])
 
 
+def _repair_jsonl_tail(path: Path) -> None:
+    """Preserve complete records and quarantine only an interrupted final write."""
+    if not path.exists():
+        return
+    with path.open("r+b") as stream:
+        end = stream.seek(0, os.SEEK_END)
+        if not end:
+            return
+        offset = end
+        while offset:
+            start = max(0, offset - 8192)
+            stream.seek(start)
+            newline = stream.read(offset - start).rfind(b"\n")
+            if newline >= 0:
+                offset = start + newline + 1
+                break
+            offset = start
+        if offset == end:
+            return
+        stream.seek(offset)
+        tail = stream.read()
+        try:
+            complete = isinstance(json.loads(tail.decode("utf-8")), dict)
+        except (ValueError, RecursionError):
+            complete = False
+        if complete:
+            stream.write(b"\n")
+        else:
+            backup = path.with_suffix(f".{uuid4().hex}.partial")
+            with backup.open("xb") as output:
+                output.write(tail)
+                output.flush()
+                os.fsync(output.fileno())
+            stream.truncate(offset)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
 class JsonlRunLogger:
     """Always-on local run logger; remote adapters remain optional components."""
 
@@ -117,6 +155,7 @@ class JsonlRunLogger:
         line = json.dumps(item, default=str, sort_keys=True) + "\n"
         with self._write_lock:
             if self._file is None:
+                _repair_jsonl_tail(self._path)
                 self._file = self._path.open("a", encoding="utf-8")
             self._file.write(line)
             self._file.flush()
@@ -133,6 +172,10 @@ class CompositeRunLogger:
 
     def __init__(self, *loggers: Any) -> None:
         self._loggers = tuple(loggers)
+
+    def local_history(self) -> JsonlRunLogger | None:
+        """Return the local event sink for idempotent WAL backfill."""
+        return next((item for item in self._loggers if isinstance(item, JsonlRunLogger)), None)
 
     def log(self, event: str, payload: Mapping[str, Any], *, step: int | None = None) -> None:
         for logger in self._loggers:

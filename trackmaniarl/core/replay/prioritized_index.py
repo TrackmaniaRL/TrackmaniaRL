@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from trackmaniarl.core.data import BatchRequest, TransitionId
 from trackmaniarl.core.replay.store import _IncrementalReplayStore
-from trackmaniarl.core.replay.store_support import _ReplayChange
+from trackmaniarl.core.replay.store_support import _ReplayChange, has_episode_id
 from trackmaniarl.core.replay.structures import _SumTree
 
 if TYPE_CHECKING:
@@ -80,10 +81,30 @@ def _reset_trees(sampler: PrioritizedSampler, capacity: int) -> None:
     sampler._non_expert_uniform_tree = _SumTree(capacity)
 
 
+def validate_mass(sampler: PrioritizedSampler, value: float, size: int) -> None:
+    try:
+        mass = value**sampler.alpha
+    except OverflowError as exc:
+        raise ValueError("PER priority produces an overflowing sampling weight") from exc
+    if not mass > 0 or not isfinite(mass * sampler.elite_priority_boost * max(1, size)):
+        raise ValueError("PER priority must yield a positive finite sampling weight")
+
+
 def _resize_slot_arrays(sampler: PrioritizedSampler, capacity: int) -> None:
     if sampler._slot_ids.shape != (capacity,):
+        validate_mass(sampler, sampler._maximum_priority, capacity)
+        if sampler._slot_ids.size > capacity:
+            raise ValueError("PER checkpoint exceeds configured replay capacity")
+        active = sampler._slot_ids >= 0
+        ids = sampler._slot_ids[active]
+        positions = ids % capacity
+        if len(np.unique(positions)) != len(positions):
+            raise ValueError("PER checkpoint contains incompatible transition IDs")
+        values = sampler._priorities[active]
         sampler._slot_ids = np.full(capacity, -1, dtype=np.int64)
         sampler._priorities = np.zeros(capacity, dtype=np.float64)
+        sampler._slot_ids[positions] = ids
+        sampler._priorities[positions] = values
     if sampler._elite_slots.shape != (capacity,):
         sampler._elite_slots = np.zeros(capacity, dtype=np.bool_)
     if sampler._expert_slots.shape != (capacity,):
@@ -158,6 +179,8 @@ def _eligible_candidate(request: _SynchronizationRequest, candidate: TransitionI
 
 
 def _eligible_history(request: _SynchronizationRequest, candidate: TransitionId) -> bool:
+    if request.sequence_length > 1 and not has_episode_id(request.store, candidate):
+        return False
     history = request.store.history_ids(candidate, request.sequence_length)
     if len(set(history)) == request.sequence_length:
         return True

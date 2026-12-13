@@ -40,7 +40,7 @@ components:
         decision_interval_ms: 50
         nearest_forward_points: 100
         nearest_backward_points: 40
-        limit_progress_by_kinematics: false
+        limit_progress_by_kinematics: true
         crash_distance: 15
         slow_progress_window_steps: 120
         no_progress_steps: 100

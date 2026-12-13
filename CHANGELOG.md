@@ -2,6 +2,22 @@
 
 ## 1.5.0 (unreleased)
 
+- Initialize all nine RL families from compatible [BC encoders](readme/bc-transfer.md).
+  Select critic branches or discrete action preferences explicitly. Generate
+  telemetry, LiDAR, image and paired profiles for every family, plus LiDAR BC.
+  Generated LiDAR and fusion variants now mask current control inputs.
+- Retry scaled gradients before advancing the optimizer on overflow. Check
+  both FQF optimizers together. Reject impossible motion and avoid crediting
+  lateral movement toward a later section of a folded track.
+- Keep an initial recovery checkpoint when final saving is disabled and
+  validate journal payloads against their receipts during recovery.
+- Validate complete BC transfers and reject duplicate held-out inputs. Publish
+  recording archives without overwrites. Preserve pending updates, finish
+  history and recovery evidence across interruptions.
+- Bind planned benchmark conditions to training fingerprints and completed
+  learning. Leave unavailable time statistics empty. Report full-episode
+  pedal overlap separately from the launch window.
+
 - Train, evaluate, resume and export a composed DQN on CPU with the public
   [Python API](readme/python-quickstart.md). The starter learns a three-cue
   task and supports replacing the encoder. Choose CPU or CUDA at project creation.

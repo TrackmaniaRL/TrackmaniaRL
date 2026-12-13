@@ -151,6 +151,10 @@ def _validated_targets(
 
 
 class _CommonUpdater(ValueUpdater):
+    def _ragged_successor_count(self, batch: TrainingBatch) -> int:
+        assert isinstance(self.learner, CommonLearner)
+        return validate_batch(batch, self.learner.common_contract).numel()
+
     def _forward_step(self, step: _BatchStep) -> _ForwardStep:
         learner = self.learner
         assert isinstance(learner, CommonLearner)
@@ -240,7 +244,6 @@ class CommonLearner(DiscreteValueLearner):
         )
 
     def update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
-        validate_batch(batch, self.common_contract)
         return _CommonUpdater(self).update(batch)
 
     def state_dict(self) -> Mapping[str, Any]:

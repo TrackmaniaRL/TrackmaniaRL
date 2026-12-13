@@ -175,6 +175,7 @@ class _EvaluationIngestor:
         self.coordinator = coordinator
         self.journal_row = 0
         self.coordinator.journal = SimpleNamespace(
+            identity="test-journal",
             evaluation_row_accepted=lambda _row: True,
             stage_evaluation_promotion=lambda _row, _evidence: None,
             complete_evaluation_promotion=lambda _row: None,

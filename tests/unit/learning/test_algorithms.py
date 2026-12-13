@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,6 +15,7 @@ from tests.unit.learning._algorithm_fixtures import (
     ContinuousPpoModel,
     DiscreteSacModel,
     RedqModel,
+    _assert_batch_guards,
     _assert_policy_batches_single_chw_image,
     _assert_update,
     _batch,
@@ -28,13 +30,22 @@ from trackmaniarl.algorithms import (
     StableDiscreteSoftActorCritic,
     TruncatedQuantileCritic,
 )
-from trackmaniarl.algorithms.truncated_quantile_critic import _truncate_quantile_mixture
+from trackmaniarl.algorithms.sac_support import continuous_batch
+from trackmaniarl.algorithms.truncated_quantile_critic import (
+    _truncate_quantile_mixture,
+    quantile_huber_loss,
+)
 from trackmaniarl.core.data import TrainingBatch
 
 
 def _assert_dense_continuous_updates() -> None:
     batch = _batch(BatchKind.CONTINUOUS)
-    _assert_update(SoftActorCritic(ContinuousModel()), _batch(BatchKind.CONTINUOUS))
+    model = ContinuousModel()
+    critics = (model.q1, model.q2)
+    before = [deepcopy(q.state_dict()) for q in critics]
+    _assert_update(SoftActorCritic(model), _batch(BatchKind.CONTINUOUS))
+    for critic, initial in zip(critics, before, strict=True):
+        assert any(not torch.equal(p, initial[name]) for name, p in critic.named_parameters())
     _assert_update(
         RandomizedEnsembleSAC(RedqModel(), policy_update_interval=1),
         batch,
@@ -61,7 +72,22 @@ def _assert_structured_continuous_updates() -> None:
     _assert_update(TruncatedQuantileCritic(model), batch)
 
 
-def test_continuous_learners_update_with_supported_observation_structures() -> None:
+def test_continuous_learners_update_with_supported_observation_structures(
+    subtests: pytest.Subtests,
+) -> None:
+    for learner in (
+        SoftActorCritic(ContinuousModel(), execution={"device": "cpu"}),
+        RandomizedEnsembleSAC(RedqModel(), execution={"device": "cpu"}),
+        TruncatedQuantileCritic(ContinuousModel(quantiles=5), execution={"device": "cpu"}),
+        StableDiscreteSoftActorCritic(DiscreteSacModel(), execution={"device": "cpu"}),
+    ):
+        with subtests.test(guard=type(learner).__name__):
+            kind = (
+                BatchKind.DISCRETE
+                if isinstance(learner, StableDiscreteSoftActorCritic)
+                else BatchKind.CONTINUOUS
+            )
+            _assert_batch_guards(learner, _batch(kind, 2))
     _assert_dense_continuous_updates()
     _assert_structured_continuous_updates()
     _assert_policy_batches_single_chw_image()
@@ -162,6 +188,23 @@ def _assert_tqc_update(case: _TqcCase) -> None:
 
 
 def test_tqc_updates_across_target_quantile_shapes() -> None:
+    predictions = torch.tensor([[0.0, 2.0]], requires_grad=True)
+    loss = quantile_huber_loss(predictions, torch.ones(1, 1))
+    torch.testing.assert_close(loss, torch.tensor([0.125]))
+    (gradient,) = torch.autograd.grad(loss, predictions)
+    torch.testing.assert_close(gradient, torch.tensor([[-0.125, 0.125]]))
+    for invalid in (True, 1.1, torch.inf, torch.nan):
+        options: dict[str, Any] = {"top_quantiles_to_drop_per_critic": invalid}
+        with pytest.raises(ValueError, match="integer"):
+            TruncatedQuantileCritic(**options)
+    for cls in (SoftActorCritic, TruncatedQuantileCritic):
+        for key in ("target_entropy", "entropy_coefficient", "learning_rate", "target_tau"):
+            for value in (True, torch.inf, torch.nan):
+                options = {key: value}
+                with pytest.raises(ValueError, match=key):
+                    cls(**options)
+        with pytest.raises(ValueError, match="float32"):
+            cls(entropy_coefficient=1e-50)
     for case in _TQC_CASES:
         _assert_tqc_update(case)
 
@@ -207,6 +250,16 @@ def _assert_quantile_drop(critic_count: int, quantile_count: int, drop_count: in
 
 
 def test_tqc_drops_the_configured_number_of_quantiles_per_critic() -> None:
+    # Both highest quantiles belong to the same critic. Per-critic sorting
+    # or global descending order would retain at least one of them.
+    batch = continuous_batch(_batch(BatchKind.CONTINUOUS, 1))
+    critics = (
+        lambda _obs, _actions: torch.tensor([[9.0, 1.0, 8.0]]),
+        lambda _obs, _actions: torch.tensor([[3.0, 4.0, 2.0]]),
+    )
+    mixture = TruncatedQuantileCritic._sorted_target_quantiles(batch, batch.actions, critics)
+    actual = _truncate_quantile_mixture(mixture, critic_count=2, top_quantiles_to_drop_per_critic=1)
+    torch.testing.assert_close(actual, torch.tensor([[1.0, 2.0, 3.0, 4.0]]))
     for case in ((2, 5, 0), (2, 5, 2), (3, 7, 3)):
         _assert_quantile_drop(*case)
 

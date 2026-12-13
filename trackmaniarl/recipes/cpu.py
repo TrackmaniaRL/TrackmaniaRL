@@ -9,6 +9,7 @@ from torch import nn
 
 from trackmaniarl.core.builtins import TensorFeaturePipeline
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest, Policy
+from trackmaniarl.core.runtime import import_symbol
 from trackmaniarl.core.spec import RunSpec
 
 
@@ -80,8 +81,20 @@ def cpu_dqn(
 ) -> RunSpec:
     """Build the synchronous one-step DQN recipe with an importable encoder class."""
     width = getattr(encoder, "output_dim", None)
-    if type(width) is not int or width < 1 or encoder.__qualname__ != encoder.__name__:
+    if (
+        not isinstance(encoder, type)
+        or not issubclass(encoder, nn.Module)
+        or type(width) is not int
+        or width < 1
+    ):
         raise ValueError("use a top-level encoder class with a positive integer output_dim")
+    path = f"{encoder.__module__}:{encoder.__name__}"
+    if (
+        encoder.__module__ in {"__main__", "__mp_main__"}
+        or encoder.__qualname__ != encoder.__name__
+        or import_symbol(path) is not encoder
+    ):
+        raise ValueError("use an importable top-level encoder class, e.g. my_agent.encoder:Encoder")
     prefix = "trackmaniarl.recipes.cpu:"
     return RunSpec.model_validate(
         {
@@ -114,7 +127,7 @@ def cpu_dqn(
                 "model_factory": {
                     "class_path": "trackmaniarl.models.factory:CompositeValueModelFactory",
                     "kwargs": {
-                        "encoder": {"class_path": f"{encoder.__module__}:{encoder.__name__}"},
+                        "encoder": {"class_path": path},
                         "temporal": {
                             "class_path": "trackmaniarl.models.temporal:IdentityTemporalCore",
                             "kwargs": {"input_dim": width},

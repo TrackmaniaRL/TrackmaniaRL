@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,17 +24,36 @@ class DrivingEpisode:
     actions: torch.Tensor
     source_lap: str
     estimator: str
+    max_gap_ms: float = 0.0
+
+
+def require_deployable_labels(episode: DrivingEpisode, allowed: torch.Tensor) -> None:
+    excluded = torch.unique(episode.actions[~torch.isin(episode.actions, allowed)])
+    if len(excluded):
+        raise ValueError(
+            f"{episode.path}: actions excluded by deployment mask: {excluded.tolist()}"
+        )
 
 
 def load_episodes(
     directory: Path, pipeline: DrivingVisionFeaturePipeline, contract: dict[str, Any]
 ) -> list[DrivingEpisode]:
-    episodes: list[DrivingEpisode] = []
+    episodes = list(iter_episodes(sorted(directory.glob("*.npz")), pipeline, contract))
+    if len(episodes) < 2:
+        raise ValueError("record at least two distinct complete laps for an episode-level split")
+    return episodes
+
+
+def iter_episodes(
+    paths: Iterable[Path], pipeline: DrivingVisionFeaturePipeline, contract: dict[str, Any]
+) -> Iterator[DrivingEpisode]:
+    """Apply identical label, source and effective-input checks for BC and replay."""
+    estimator_kind: str | None = None
     seen_sources: set[str] = set()
     seen_inputs: set[str] = set()
     if pipeline.config.control_history != "measured":
         raise ValueError("human demonstrations require measured control history")
-    for path in sorted(directory.glob("*.npz")):
+    for path in paths:
         data = load_recording(path, contract)
         frames, telemetry, actions = data["frames"], data["telemetry"], data["actions"]
         pipeline.reset_episode()
@@ -61,12 +81,18 @@ def load_episodes(
             )
         seen_sources.add(source)
         seen_inputs.add(effective)
-        if episodes and estimator != episodes[0].estimator:
+        if estimator_kind is not None and estimator != estimator_kind:
             raise ValueError("separate recordings with different camera label estimators")
-        episodes.append(DrivingEpisode(path, images, vehicle, labels, source, estimator))
-    if len(episodes) < 2:
-        raise ValueError("record at least two distinct complete laps for an episode-level split")
-    return episodes
+        estimator_kind = estimator
+        yield DrivingEpisode(
+            path,
+            images,
+            vehicle,
+            labels,
+            source,
+            estimator,
+            float(np.max(np.diff(data["timestamps_ms"].astype(np.float64)))),
+        )
 
 
 def load_recording(path: Path, contract: dict[str, Any]) -> dict[str, Any]:
@@ -115,6 +141,8 @@ def load_recording(path: Path, contract: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("demo timestamps do not match the decision cadence")
     if (times < 0).any() or not np.array_equal(times, telemetry[:, 3]):
         raise ValueError("demo telemetry and image timestamps must agree")
+    if data["finish_time_s"].ndim or data["finish_time_s"].dtype.kind not in "fiu":
+        raise ValueError("invalid camera finish time")
     finish = float(data["finish_time_s"].item())
     validate_lap(times, finish, interval)
     if "label_estimator" in data:

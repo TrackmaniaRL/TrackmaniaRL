@@ -138,7 +138,7 @@ def ppo_spec(tmp_path: Path) -> RunSpec:
     )
 
 
-def assert_sensor_training(spec: RunSpec, branches: tuple[str, ...]) -> None:
+def assert_sensor_training(spec: RunSpec, branches: tuple[str, ...]) -> Path:
     """Check that validation leaves this learner fresh and resume spends pending credit."""
     run = resolve_run(spec)
     with closing(run.logger):
@@ -149,9 +149,9 @@ def assert_sensor_training(spec: RunSpec, branches: tuple[str, ...]) -> None:
         result = trainer.train()
         assert result.transitions == 8
         assert result.updates >= 2
-        gradients = {
-            n: p.grad for n, p in run.learner.model.named_parameters() if p.grad is not None
-        }
+        model = getattr(run.learner, "model", None)
+        assert isinstance(model, torch.nn.Module)
+        gradients = {n: p.grad for n, p in model.named_parameters() if p.grad is not None}
         assert gradients
         assert all(torch.isfinite(g).all() for g in gradients.values())
         for branch in branches:
@@ -166,6 +166,9 @@ def assert_sensor_training(spec: RunSpec, branches: tuple[str, ...]) -> None:
         assert continued.transitions == result.transitions
         assert continued.updates == result.updates
         if not trainer.on_policy:
+            restored_model = getattr(resumed.learner, "model", None)
+            assert isinstance(restored_model, torch.nn.Module)
             torch.testing.assert_close(
-                resumed.learner.model.state_dict(), run.learner.model.state_dict(), rtol=0, atol=0
+                restored_model.state_dict(), model.state_dict(), rtol=0, atol=0
             )
+    return run.run_dir

@@ -115,7 +115,7 @@ def _accumulate_horizon(context: _StoredHorizon) -> _StoredReturn:
     for offset in range(context.request.n_step):
         candidate = _stored_candidate(context, current_id, offset)
         if candidate is None:
-            break
+            raise RuntimeError(f"Transition {context.transition_id} has no complete n-step horizon")
         result.add(context.store, candidate, context.request.gamma)
         if result.terminated or result.truncated:
             break

@@ -198,7 +198,7 @@ def _transition(spec: _TransitionSpec) -> Transition:
         truncated=False,
         episode_id=f"{spec.actor}/{spec.session}/episode",
         step=spec.step,
-        info={"policy_version": 7, "actor_epsilon": 0.1},
+        info={"policy_version": 0, "actor_epsilon": 0.1},
     )
 
 

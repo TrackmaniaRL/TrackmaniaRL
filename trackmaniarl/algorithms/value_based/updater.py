@@ -91,21 +91,33 @@ class ValueUpdater:
         forward = self._forward_step(batch)
         return forward, self._loss_step(forward)
 
+    def _ragged_successor_count(self, batch: TrainingBatch) -> int | None:
+        """Only explicit ragged adapters may validate and select a NEXT subset."""
+        return None
+
     def _batch_step(self, batch: TrainingBatch) -> _BatchStep:
         model = self.learner.model
         assert isinstance(model, CompositeValueModel)
-        if batch.metadata.get("_trackmaniarl_transfer_event") is None:
+        prefetched = batch.metadata.get("_trackmaniarl_transfer_event") is not None
+        if prefetched:
+            # Await transfer before an adapter inspects any of the device tensors.
+            batch = self.learner._batch(batch)
+        ragged_rows = self._ragged_successor_count(batch)
+        if not prefetched:
             validate_actions(batch.actions, model.action_count)
-        batch = self.learner._batch(batch)
-        view = ValueBatchView.from_batch(batch)
+            batch = self.learner._batch(batch)
+        view = ValueBatchView.from_batch(batch, ragged_rows=ragged_rows)
         if view.time_steps < getattr(model.temporal, "minimum_sequence_length", 1):
             raise ValueError("Recurrent training requires sequence_length >= 2")
         positions = view.training_positions(self.learner.burn_in)
+        valid = view.position_masks(positions)
+        if not bool(valid.any(dim=1).all()):
+            raise ValueError("each sequence must contain an unmasked training position")
         return _BatchStep(
-            batch,
+            view.batch,
             view,
             positions,
-            view.position_masks(positions),
+            valid,
             view.position_actions(positions),
         )
 
@@ -170,8 +182,14 @@ class ValueUpdater:
     def _value_loss(self, forward: _ForwardStep) -> torch.Tensor:
         learner = self.learner
         batch = forward.batch
-        losses = learner.model.strategy.regression_loss(
-            forward.predictions.float(), forward.targets.float(), forward.current_support
+        strategy = learner.model.strategy
+        extra = (
+            {"target_support": forward.target_support}
+            if getattr(strategy, "requires_target_support", False)
+            else {}
+        )
+        losses = strategy.regression_loss(
+            forward.predictions.float(), forward.targets.float(), forward.current_support, **extra
         )
         per_sample = (losses * batch.valid).sum(dim=1) / batch.valid.sum(dim=1).clamp_min(1)
         importance = self._importance_weights(batch.batch)

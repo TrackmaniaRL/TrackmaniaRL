@@ -63,7 +63,10 @@ def prune_checkpoint_family(
         raise ValueError("saved checkpoint is outside the configured checkpoint directory")
     family, pattern = _checkpoint_family(saved.name)
     candidates = _family_candidates(directory, pattern)
-    removed = tuple(path for _, path in candidates[:-keep])
+    # The writer's durable snapshot anchors WAL pruning. An older milestone
+    # or a promotion with a tied timestamp can sort below a previous save.
+    others = [path for _, path in candidates if path != saved]
+    removed = tuple(others[: max(0, len(others) + 1 - keep)])
     for path in removed:
         path.unlink()
     return CheckpointRetentionResult(family, removed)

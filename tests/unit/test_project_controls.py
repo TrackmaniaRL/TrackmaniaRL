@@ -44,6 +44,11 @@ def test_keyboard_project_uses_digital_controls_for_every_profile(tmp_path: Path
         "run-graph-qr-v1.yaml",
         "run-graph-iqn-v1.yaml",
         "run-bc-vision.yaml",
+        "run-bc-lidar.yaml",
+        "run-q.yaml",
+        "run-qr.yaml",
+        "run-iqn.yaml",
+        "run-fqf.yaml",
         "run-ppo-lidar-vision.yaml",
     } <= {path.name for path in profiles}
     for path in profiles:

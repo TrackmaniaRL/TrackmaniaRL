@@ -63,9 +63,46 @@ def submit(
     with coordinator._submission_decode_lock:
         value = coordinator._request(message, context)
         _validate_submission(coordinator, value, context)
-    submission = _submission(coordinator, value)
-    if _hard_lagged(submission) and not _previously_accepted(submission, message, context):
-        return _reject_hard_lag(submission, context)
+    identity = (str(value["session_id"]), int(value["sequence"]))
+    with coordinator._admission:
+        coordinator._admission.wait_for(lambda: identity not in coordinator._active_submissions)
+        submission = _submission(coordinator, value)
+        if coordinator._admission_closed:
+            return _closed_response(submission, message, context)
+        coordinator._active_submissions.add(identity)
+    try:
+        return _admit(submission, message, context)
+    finally:
+        with coordinator._admission:
+            coordinator._active_submissions.remove(identity)
+            coordinator._admission.notify_all()
+
+
+def _closed_response(
+    submission: _Submission, message: BytesValue, context: grpc.ServicerContext[Any, Any]
+) -> BytesValue:
+    duplicate = _previously_accepted(submission, message, context)
+    payload = {
+        **_hard_lag_payload(submission),
+        "accepted": duplicate,
+        "duplicate": duplicate,
+        "reason": "duplicate" if duplicate else "admission_closed",
+        "force_refresh": False,
+        "stop": True,
+    }
+    return submission.coordinator._response(payload, context)
+
+
+def _admit(
+    submission: _Submission, message: BytesValue, context: grpc.ServicerContext[Any, Any]
+) -> BytesValue:
+    coordinator = submission.coordinator
+    value = submission.value
+    if not _previously_accepted(submission, message, context):
+        rejection = _policy_rejection(submission)
+        if rejection:
+            return _reject_policy(submission, context, rejection)
+        _validate_version(submission, context)
     evaluations = value["evaluations"]
     identified_result = bool(evaluations and evaluations[0].get("evaluation_assignment_id"))
     with coordinator._lock:
@@ -117,9 +154,48 @@ def _submission(coordinator: Coordinator, value: Mapping[str, Any]) -> _Submissi
     return _Submission(coordinator, value, lag, stop)
 
 
-def _hard_lagged(submission: _Submission) -> bool:
+def _policy_rejection(submission: _Submission) -> str | None:
     maximum = submission.coordinator.run.spec.distributed.hard_policy_lag_updates
-    return bool(submission.value["transitions"]) and submission.lag > maximum
+    transitions = submission.value["transitions"]
+    episodes = submission.value["episodes"]
+    if not transitions and not episodes:
+        return None
+    coordinator = submission.coordinator
+    future = int(submission.value["policy_version"]) > max(
+        coordinator.counters.updates, coordinator.counters.policy_version
+    )
+    stale = any(
+        item["info"].get("policy_generation", coordinator._policy_generation)
+        != coordinator._policy_generation
+        for item in transitions
+    )
+    if stale or any(
+        item.get("policy_generation", coordinator._policy_generation)
+        != coordinator._policy_generation
+        for item in episodes
+    ):
+        return "stale_policy_generation"
+    if future:
+        return "future_policy_version"
+    return "hard_policy_lag" if transitions and submission.lag > maximum else None
+
+
+def _validate_version(submission: _Submission, context: grpc.ServicerContext[Any, Any]) -> None:
+    versions = [
+        item["info"]["policy_version"]
+        for item in submission.value["transitions"]
+        if "policy_version" in item["info"]
+    ]
+    if not versions:
+        return
+    coordinator = submission.coordinator
+    if (
+        any(type(version) is not int or version < 0 for version in versions)
+        or min(versions) != submission.value["policy_version"]
+        or max(versions) > max(coordinator.counters.updates, coordinator.counters.policy_version)
+    ):
+        context.abort(grpc.StatusCode.INVALID_ARGUMENT, "inconsistent rollout policy versions")
+        raise AssertionError("gRPC abort returned")
 
 
 def _previously_accepted(
@@ -130,23 +206,26 @@ def _previously_accepted(
             str(submission.value["session_id"]), int(submission.value["sequence"]), message.value
         )
     except JournalPayloadConflictError as exc:
+        submission.coordinator._log_rollout_rejected(
+            submission.value, _RolloutRejection("payload_conflict")
+        )
         context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(exc))
         raise AssertionError("gRPC abort returned") from exc
 
 
-def _reject_hard_lag(
-    submission: _Submission, context: grpc.ServicerContext[Any, Any]
+def _reject_policy(
+    submission: _Submission, context: grpc.ServicerContext[Any, Any], reason: str
 ) -> BytesValue:
     coordinator = submission.coordinator
     maximum = coordinator.run.spec.distributed.hard_policy_lag_updates
     coordinator._log_rollout_rejected(
         submission.value,
         _RolloutRejection(
-            "hard_policy_lag",
+            reason,
             {"policy_lag_updates": submission.lag, "hard_policy_lag_updates": maximum},
         ),
     )
-    return coordinator._response(_hard_lag_payload(submission), context)
+    return coordinator._response({**_hard_lag_payload(submission), "reason": reason}, context)
 
 
 def _hard_lag_payload(submission: _Submission) -> dict[str, object]:
@@ -185,6 +264,15 @@ def _append_journal(
                 "evaluation policy snapshot does not match the assigned policy",
             )
             raise AssertionError("gRPC abort returned")
+    keys = None
+    if value["transitions"] and not _previously_accepted(submission, message, context):
+        try:
+            keys = coordinator._replay_admission.reserve(
+                coordinator.run.replay_store, value["transitions"]
+            )
+        except (TypeError, ValueError, OverflowError) as exc:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"invalid replay row: {exc}")
+            raise AssertionError("gRPC abort returned") from exc
     try:
         if assignment_id:
             assignment_row = int(previous["assigned_row_id"]) if previous is not None else 0
@@ -196,10 +284,12 @@ def _append_journal(
             )
         return coordinator.journal.append(value["session_id"], value["sequence"], message.value)
     except JournalPayloadConflictError as exc:
+        coordinator._replay_admission.cancel(keys)
         coordinator._log_rollout_rejected(value, _RolloutRejection("payload_conflict"))
         context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(exc))
         raise AssertionError("gRPC abort returned") from exc
     except Exception as exc:
+        coordinator._replay_admission.cancel(keys)
         coordinator._log_wal_error("append", exc)
         raise
 

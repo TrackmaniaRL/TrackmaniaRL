@@ -73,6 +73,7 @@ class _ValidationReplay:
     run: ResolvedRun
     policy: Any
     transition_count: int
+    demo_count: int
 
 
 def _populate_validation_replay(run: ResolvedRun, request: BatchRequest) -> None:
@@ -82,9 +83,28 @@ def _populate_validation_replay(run: ResolvedRun, request: BatchRequest) -> None
         if getattr(run.learner, "on_policy", False)
         else max(8, 2 * (request.batch_size + request.sequence_length + request.n_step - 2))
     )
-    context = _ValidationReplay(run, run.learner.policy(), count)
+    capacity = getattr(run.replay_store, "capacity", None)
+    if isinstance(capacity, int):
+        count = min(count, capacity)
+    context = _ValidationReplay(
+        run, run.learner.policy(), count, _validation_demos(run, request, count)
+    )
     for step in range(count):
         run.replay_store.append(_validation_transition(context, step))
+
+
+def _validation_demos(run: ResolvedRun, request: BatchRequest, count: int) -> int:
+    from trackmaniarl.core.replay import DemoMixSampler, PrioritizedSampler
+
+    sampler = run.sampler
+    if isinstance(sampler, DemoMixSampler):
+        minimum, _ = sampler._bounds(request.batch_size)
+        return minimum
+    if isinstance(sampler, PrioritizedSampler) and round(
+        request.batch_size * sampler._expert_fraction_at(request.transition_count)
+    ):
+        return min(count, max(request.sequence_length, count // 2))
+    return 0
 
 
 def _validation_transition(context: _ValidationReplay, step: int) -> Transition:
@@ -116,13 +136,12 @@ def _validation_action(policy: Any, observation: Any) -> tuple[Any, dict[str, An
 def _validation_info(
     context: _ValidationReplay, step: int, policy_info: dict[str, Any]
 ) -> dict[str, Any]:
-    is_demo = (
-        not getattr(context.run.learner, "on_policy", False)
-        and step < context.transition_count // 2
-    )
+    is_demo = step < context.demo_count
+    threshold = getattr(context.run.sampler, "expert_demo_time_s", None)
+    demo_pace = min(1.0, threshold * 0.5) if threshold is not None else 1.0
     return {
         "is_demo": is_demo,
-        "sampling/projected_lap_time_s": 1.0 if is_demo else float("inf"),
+        "sampling/projected_lap_time_s": demo_pace if is_demo else float("inf"),
         **policy_info,
     }
 

@@ -1,3 +1,4 @@
+import random
 import unittest
 from unittest.mock import patch
 
@@ -9,8 +10,17 @@ from tools.record_rl1168.model import build_model
 
 
 class LearnerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.addCleanup(random.setstate, random.getstate())
+        self.addCleanup(np.random.set_state, np.random.get_state())
+        self.addCleanup(torch.set_rng_state, torch.get_rng_state())
+        torch.set_rng_state(torch.Generator(device="cpu").manual_seed(1168).get_state())
+        threads = torch.get_num_threads()
+        if threads > 1:
+            self.addCleanup(torch.set_num_threads, threads)
+            torch.set_num_threads(1)
+
     def test_zero_retention_is_pure_td_even_with_demonstrations(self):
-        torch.set_num_threads(2)
         learner = Learner(
             {"state": build_model().state_dict(), "BC_updates": 0},
             device="cpu",
@@ -28,8 +38,6 @@ class LearnerTests(unittest.TestCase):
         assert learner.learner.update_count == 1
 
     def test_joint_retention_has_only_one_adam_step(self):
-        torch.set_num_threads(2)
-        torch.manual_seed(1168)
         learner = Learner({"state": build_model().state_dict(), "BC_updates": 0}, device="cpu")
         x = torch.randn(160, 47)
         y = torch.arange(160) % 68
@@ -79,8 +87,6 @@ class LearnerTests(unittest.TestCase):
         assert learner.accepted_RL_updates == 32
 
     def test_rewards_update_full_encoder_and_control_head(self):
-        torch.set_num_threads(2)
-        torch.manual_seed(1168)
         learner = Learner({"state": build_model().state_dict(), "BC_updates": 0}, device="cpu")
         random = np.random.default_rng(1168)
         learner.begin_episode()

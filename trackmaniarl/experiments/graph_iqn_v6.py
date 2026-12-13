@@ -14,6 +14,7 @@ from math import isfinite
 import torch
 from torch.nn import functional as F
 
+from trackmaniarl.algorithms._torch import backward_checked
 from trackmaniarl.algorithms.value_based import DiscreteValueLearner
 from trackmaniarl.experiments.graph_iqn_v4 import TrackGnnSimbaEncoderV4
 from trackmaniarl.experiments.graph_iqn_v5 import (
@@ -187,11 +188,9 @@ class IncidentRecoveryOnlyDiscreteValueLearner(DiscreteValueLearner):
     def _optimize_recovery_loss(self, loss: torch.Tensor) -> None:
         if self.scaler is None:
             raise RuntimeError("learner setup() must be called before recovery fine-tuning")
-        self.optimizer.zero_grad(set_to_none=True)
-        self.scaler.scale(loss).backward()
-        self.scaler.unscale_(self.optimizer)
+        backward_checked(self.scaler, (loss, self.optimizer))
         trainable = [parameter for parameter in self.model.parameters() if parameter.requires_grad]
-        torch.nn.utils.clip_grad_norm_(trainable, self.gradient_clip_norm)
+        torch.nn.utils.clip_grad_norm_(trainable, self.gradient_clip_norm, error_if_nonfinite=True)
         self.scaler.step(self.optimizer)
         self.scaler.update()
 

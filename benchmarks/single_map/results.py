@@ -52,7 +52,15 @@ def _failure_reason(trial: BenchmarkTrial) -> str:
 def _summarize(
     run: RegisteredRun, trials: list[BenchmarkTrial], missing: list[str]
 ) -> dict[str, Any]:
-    times = [trial.finish_time_s for trial in trials if trial.finish_time_s is not None]
+    finishes = sum(trial.finished for trial in trials)
+    clock_complete = all(
+        not trial.finished or trial.finish_time_source == "race_clock" for trial in trials
+    )
+    times = [
+        trial.finish_time_s
+        for trial in trials
+        if clock_complete and trial.finish_time_s is not None
+    ]
     costs = [
         trial.finish_time_s / run.timeout_s
         if trial.finished and trial.finish_time_s is not None
@@ -77,11 +85,11 @@ def _summarize(
         if len(peaks) == len(trials)
         else None,
         "trials": len(trials),
-        "finishes": len(times),
-        "finish_rate": len(times) / len(trials),
-        "finish_rate_trial_wilson95": wilson_interval(len(times), len(trials)),
+        "finishes": finishes,
+        "finish_rate": finishes / len(trials),
+        "finish_rate_trial_wilson95": wilson_interval(finishes, len(trials)),
         "timeout_s": run.timeout_s,
-        "normalized_cost": mean(costs),
+        "normalized_cost": mean(costs) if clock_complete else None,
         "best_finish_s": min(times) if times else None,
         "median_finish_s": median(times) if times else None,
         "mean_finish_s": mean(times) if times else None,
@@ -150,7 +158,9 @@ def _seed_groups(rows: list[dict[str, Any]], *, confirmatory: bool) -> list[dict
                 "independent_training_seeds": len(seeds) if known else None,
                 "registered_evaluations": len(group),
                 "finish_rate_seed_mean": mean(r["finish_rate"] for r in group),
-                "normalized_cost_seed_mean": mean(r["normalized_cost"] for r in group),
+                "normalized_cost_seed_mean": mean(r["normalized_cost"] for r in group)
+                if all(r["normalized_cost"] is not None for r in group)
+                else None,
                 "normalized_cost_seed_bootstrap95": interval,
                 "uncertainty_note": "Descriptive only; fewer than five seeds is unstable."
                 if interval
@@ -177,6 +187,7 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
     registry = ResultRegistry.model_validate_json(path.read_text("utf-8"))
     _check_map_identities(registry.runs)
     final_budgets: dict[str, int] = {}
+    fingerprints: dict[str, str] = {}
     if registry.plan is not None:
         plan = json.loads(registry.plan.verify(path.parent).read_text("utf-8"))
         expected = {item["run_id"]: item for item in plan["runs"]}
@@ -191,6 +202,10 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
             raise ValueError("study differs from planned runs or declared checkpoint rule")
         for run in registry.runs:
             entry = expected[run.planned_run_id or ""]
+            identity = entry.get("training_fingerprint")
+            if not isinstance(identity, str) or not identity:
+                raise ValueError("plan lacks a training fingerprint, regenerate the training plan")
+            fingerprints[run.run_id] = identity
             if registry.checkpoint_rule == "final":
                 budget = entry.get("training_transitions")
                 if type(budget) is not int or budget <= 0:
@@ -219,18 +234,28 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
     seen: set[str] = set()
     artifacts: set[str] = set()
     checkpoint_seeds: dict[str, int] = {}
+    planned_training_ids: set[str] = set()
     strict = registry.evidence == "confirmatory"
     for run in registry.runs:
         if run.run_id in seen or run.evaluation.sha256 in artifacts:
             raise ValueError("duplicate run or evaluation artifact in registry")
         seen.add(run.run_id)
         artifacts.add(run.evaluation.sha256)
+        if registry.plan is not None and run.training_run_id is not None:
+            if run.training_run_id in planned_training_ids:
+                raise ValueError("one training run cannot satisfy multiple planned conditions")
+            planned_training_ids.add(run.training_run_id)
         if run.checkpoint is not None and run.training_seed is not None:
+            if registry.plan is not None and run.checkpoint.sha256 in checkpoint_seeds:
+                raise ValueError("one checkpoint cannot satisfy multiple planned conditions")
             previous_seed = checkpoint_seeds.setdefault(run.checkpoint.sha256, run.training_seed)
             if previous_seed != run.training_seed:
                 raise ValueError("the same checkpoint cannot represent independent training seeds")
         trials, missing = load_benchmark_trials(
-            run, path.parent, final_budget=final_budgets.get(run.run_id)
+            run,
+            path.parent,
+            final_budget=final_budgets.get(run.run_id),
+            planned_fingerprint=fingerprints.get(run.run_id),
         )
         missing = [*run.provenance_gaps, *missing]
         if strict and missing:

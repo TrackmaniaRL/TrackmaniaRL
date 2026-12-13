@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from trackmaniarl.distributed import coordinator_delivery
+from trackmaniarl.distributed.trial_status import trial_status
 
 if TYPE_CHECKING:
     from trackmaniarl.distributed.coordinator import Coordinator
@@ -12,8 +13,10 @@ if TYPE_CHECKING:
 def ingest_episode_summaries(
     coordinator: Coordinator, value: Mapping[str, Any], row_id: int
 ) -> None:
-    for summary in value["episodes"]:
-        _ingest_episode_summary(coordinator, value, summary, row_id)
+    for position, summary in enumerate(value["episodes"]):
+        _ingest_episode_summary(
+            coordinator, value, {**summary, "journal_position": position}, row_id
+        )
 
 
 def _ingest_episode_summary(  # noqa: PLR0913
@@ -21,9 +24,24 @@ def _ingest_episode_summary(  # noqa: PLR0913
 ) -> None:
     coordinator.counters.episodes += 1
     labeled = _record_episode_outcome(coordinator, summary)
-    if not coordinator._recovering:
-        logged = {**summary, "replay/labeled_transitions": labeled}
-        coordinator._log_episode(value, logged)
+    status = trial_status(summary)
+    if status == "completed":
+        coordinator.counters.valid_episodes += 1
+        coordinator.counters.valid_finishes += int(bool(summary["finished"]))
+    elif status == "cancelled":
+        coordinator.counters.cancelled_episodes += 1
+    else:
+        coordinator.counters.interrupted_episodes += 1
+    recent = coordinator.counters.recent_finishes
+    recent.append(bool(summary["finished"]))
+    del recent[:-100]
+    logged = {
+        **summary,
+        "trial_status": status,
+        "replay/labeled_transitions": labeled,
+        "journal_row_id": row_id,
+    }
+    coordinator._log_episode(value, logged)
     _schedule_training_evaluation(coordinator, value, row_id)
 
 

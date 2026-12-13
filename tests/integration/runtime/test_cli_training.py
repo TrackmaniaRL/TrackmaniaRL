@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -7,6 +8,7 @@ import pytest
 from trackmaniarl.cli import entrypoint
 from trackmaniarl.commands.common import _resumed_attempt_spec
 from trackmaniarl.commands.smoke import _smoke_training
+from trackmaniarl.core.attempts import reserve_attempt
 from trackmaniarl.core.spec import RunSpec, TrainingSpec
 
 
@@ -52,6 +54,9 @@ def test_resume_recovers_numbered_sibling_for_a_descriptive_run_id(tmp_path: Pat
         SimpleNamespace(checkpoint=checkpoint, resume=None, reset_replay=False),
     )
 
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = list(pool.map(lambda _: reserve_attempt(spec, config.parent), range(2)))
+    assert {attempt.run_id for attempt in attempts} == {spec.run_id, f"{spec.run_id}-2"}
     assert resumed.run_id == "trackmania-v102d-completion-1"
     assert resumed.components.learner.kwargs["model_initialization_checkpoint"] == "historic.pt"
 

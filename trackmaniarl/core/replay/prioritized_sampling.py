@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -180,26 +180,37 @@ def _batch_build(
         sample.transition_ids if sequence is None else sequence.flattened,
         sample.request,
         importance_weights=sample.weights,
-        metadata=_sample_metadata(
-            sample, "prioritized" if sequence is None else "prioritized_sequence"
-        ),
+        metadata=_sample_metadata(sample, sequence),
         bootstrap_stride=1 if sequence is None else sample.request.sequence_length,
     )
 
 
 def _sample_metadata(
-    sample: _IncrementalSample, kind: Literal["prioritized", "prioritized_sequence"]
+    sample: _IncrementalSample, sequence: _SequenceMaterialization | None
 ) -> dict[str, object]:
     metadata: dict[str, object] = {
-        "sampling": kind,
+        "sampling": "prioritized" if sequence is None else "prioritized_sequence",
         "beta": sample.beta,
-        "demo_flags": sample.demo_flags,
         **sample.sampling,
     }
-    if kind == "prioritized_sequence":
-        metadata.update(_sequence_metadata(sample.request, sample.transition_ids))
-    if sample.sampler.expert_demo_time_s is not None:
-        metadata["expert_demo_flags"] = sample.expert_flags
+    limit = sample.sampler.expert_demo_time_s
+    if sequence is None:
+        metadata["demo_flags"] = sample.demo_flags
+        if limit is not None:
+            metadata["expert_demo_flags"] = sample.expert_flags
+        return metadata
+    # The loss consumes one flag per time position, including padded positions
+    # (masked separately). Sampling quotas concern only the final anchors.
+    metadata.update(_sequence_metadata(sample.request, sample.transition_ids))
+    metadata["anchor_demo_flags"] = sample.demo_flags
+    if limit is not None:
+        metadata["anchor_expert_demo_flags"] = sample.expert_flags
+        metadata["expert_demo_flags"] = tuple(
+            flag and sample.store.sampling_pace_s(item) <= limit
+            for item, flag in zip(
+                sequence.flattened, sample.store.demo_flags(sequence.flattened), strict=True
+            )
+        )
     return metadata
 
 

@@ -326,6 +326,10 @@ workers. If the probe fails on exFAT, move the indicated destination to a
 writable Linux filesystem such as ext4. The probe removes its temporary names
 and leaves existing traces intact.
 
+The probe logs how long it takes to create, link and check a file. A sample of
+10 ms or more triggers a warning. On WSL, compare the mounted volume with
+local Linux storage. A single slow sample does not stop training.
+
 Each actor receives private trace/work state and a fresh archive subdirectory.
 Archives must be outside runtime/session roots. Retention prunes only that
 actor's closed, verified archives; it never deletes live traces, old campaigns,

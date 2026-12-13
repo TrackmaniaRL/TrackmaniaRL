@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pytest
@@ -13,6 +14,7 @@ from tests.unit.learning._imitation_fixtures import (
     _recovery_save_request,
     _RecoveryPipeline,
 )
+from trackmaniarl.core.contracts import FeaturePipeline
 from trackmaniarl.trackmania.imitation_learning import (
     INTERVENTION_KEY,
     SAMPLE_WEIGHT_KEY,
@@ -34,7 +36,7 @@ def _load_request(
 ) -> RecoveryLoadRequest:
     return RecoveryLoadRequest(
         [path],
-        _RecoveryPipeline(),
+        cast(FeaturePipeline, _RecoveryPipeline()),
         _ACTION_IDS,
         contract or _recovery_contract(),
         frozenset({"b" * 64}),
@@ -84,6 +86,16 @@ def test_weighted_round_trip_preserves_dagger_metadata(tmp_path: Path) -> None:
     assert [bool(item[INTERVENTION_KEY]) for item in observations] == [False, True, True]
     assert [float(item[STATE_ERROR_KEY]) for item in observations] == pytest.approx([0.1, 0.8, 1.4])
     _assert_archive_provenance(path)
+    original = path.read_bytes()
+    with pytest.raises(FileExistsError):
+        _conditioned_recovery(path)
+    assert path.read_bytes() == original
+    assert not list(tmp_path.glob("*.tmp"))
+    wrong_teacher = replace(
+        _load_request(path), expected_source_demonstration_sha256=frozenset({"d" * 64})
+    )
+    with pytest.raises(ValueError, match="recovery source demonstration"):
+        load_behavior_cloning_recovery(wrong_teacher)
 
 
 def test_populates_previous_action_for_conditioned_model(tmp_path: Path) -> None:

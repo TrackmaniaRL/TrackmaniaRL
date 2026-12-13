@@ -154,6 +154,14 @@ def classification_loss_terms(
     losses = _classification_losses(batch, configuration, steering)
     multipliers = _loss_multipliers(batch, configuration)
     denominator = (batch.class_weights[batch.targets] * multipliers).sum().clamp_min(1e-8)
+    if configuration.focal_gamma:
+        # Keep the normalizer independent of the model. At saturation the
+        # exact modulation is zero, with zero derivative even for gamma < 1.
+        log_pt = batch.logits.log_softmax(dim=-1).gather(1, batch.targets[:, None]).squeeze(1)
+        error = -log_pt.expm1()
+        safe_error = torch.where(error > 0, error, torch.ones_like(error))
+        factor = torch.where(error > 0, safe_error.pow(configuration.focal_gamma), 0.0)
+        losses = losses * factor
     return (losses * multipliers).sum(), denominator
 
 
@@ -182,10 +190,6 @@ def _loss_multipliers(batch: ClassificationBatch, configuration: LossConfigurati
         torch.full_like(multipliers, configuration.action_transition_weight),
         torch.ones_like(multipliers),
     )
-    if configuration.focal_gamma:
-        probabilities = batch.logits.softmax(dim=-1)
-        target_probability = probabilities.gather(1, batch.targets[:, None]).squeeze(1)
-        multipliers *= (1.0 - target_probability).pow(configuration.focal_gamma)
     return multipliers
 
 

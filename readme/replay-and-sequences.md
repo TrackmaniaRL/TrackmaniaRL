@@ -153,7 +153,9 @@ These parameters affect sampling. Rewards stay unchanged.
 | `expert_fraction_anneal_transitions` | `null` | Number of collected online transitions over which the forced fraction changes linearly from `expert_fraction` to `expert_fraction_final`. |
 
 Elite boosting composes with `uniform_mix`. When expert stratification is
-active, reported sampling probabilities include the selected stratum fraction.
+active, each stratum mixes its own proportional and uniform draws. The reported
+sampling probability includes the selected stratum fraction on both incremental
+and fallback stores.
 As soon as the rounded quota reaches zero, ordinary PER resumes across all
 eligible rows, including protected demonstrations. A quota equal to the full
 batch excludes non-experts from the sampling support.
@@ -162,7 +164,12 @@ batch excludes non-experts from the sampling support.
 It selects as many eligible demonstrations as possible up to
 `floor(max_demo_fraction * batch_size)` and requires at least
 `ceil(min_demo_fraction * batch_size)`. Missing required demonstrations fail
-startup. An incomplete online pool keeps collection active.
+startup. An incomplete online pool keeps collection active. With the built-in
+store, eligibility is cached by store, revision and horizon. A restore rebuilds
+the pools in FIFO ID order so the RNG sees the same sequence of candidates.
+For runs that will overwrite protected rows, reserve more than twice the
+demonstration count in replay capacity. The online budget is checked before
+collection.
 Use PER's expert stratum when priority learning and a fixed expert proportion
 are both required.
 
@@ -183,6 +190,14 @@ can repeat the first observation on the left only when the earliest linked
 row is step zero. Eviction never creates a new episode start. The
 `(batch, time)` masks mark padded positions false. Bootstrap histories have
 their own `next_observation_masks` after shifting by the actual horizon.
+
+For sequence PER, `metadata["demo_flags"]` and the optional
+`metadata["expert_demo_flags"]` follow the flattened batch-major transition
+order (batch size × sequence length). Apply the learning mask and burn-in
+before computing a demonstration loss. For one flag per sampled sequence use
+`anchor_demo_flags` and `anchor_expert_demo_flags` instead. Each anchor refers
+to the final position, which determines the sampling quota and receives
+priority feedback.
 
 For capacity planning, 100,000 grayscale 160 × 90 frames plus 23 float32
 vehicle fields require about 1.35 GiB for observation columns alone. Leave room

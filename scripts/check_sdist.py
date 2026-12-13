@@ -9,6 +9,12 @@ import tarfile
 import tempfile
 from collections import Counter
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
+    from .check_distribution import _normalize_checkout_line_endings
+else:
+    from check_distribution import _normalize_checkout_line_endings
 
 
 def _pytest(root: Path, temp: Path, *args: str) -> str:
@@ -46,6 +52,21 @@ def _collect(root: Path, temp: Path) -> Counter[str]:
     return nodes
 
 
+def _compare_test_sources(checkout: Path, unpacked: Path) -> None:
+    def paths(root: Path) -> set[Path]:
+        return {path.relative_to(root) for path in (root / "tests").rglob("*.py")}
+
+    expected = paths(checkout)
+    actual = paths(unpacked)
+    if expected != actual:
+        raise RuntimeError(f"sdist test files mismatch: {sorted(expected ^ actual)}")
+    for relative in sorted(expected):
+        source = _normalize_checkout_line_endings((checkout / relative).read_bytes())
+        artifact = _normalize_checkout_line_endings((unpacked / relative).read_bytes())
+        if source != artifact:
+            raise RuntimeError(f"sdist test content differs from checkout: {relative}")
+
+
 def main(archive: Path) -> None:
     checkout = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as work:
@@ -54,6 +75,7 @@ def main(archive: Path) -> None:
         with tarfile.open(archive, "r:gz") as package:
             package.extractall(source, filter="data")
         (unpacked,) = source.iterdir()
+        _compare_test_sources(checkout, unpacked)
         expected = _collect(checkout, temp / "checkout-tests")
         actual = _collect(unpacked, temp / "archive-tests")
         if expected != actual:

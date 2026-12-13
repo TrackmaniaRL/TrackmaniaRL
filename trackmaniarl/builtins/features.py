@@ -59,7 +59,7 @@ class GymnasiumObservationCollator:
         if isinstance(space, spaces.Dict):
             return self._collate_dict(space, values, path)
         if isinstance(space, spaces.Tuple):
-            return self._collate_tuple(space, values, path)
+            return self._collate_tuple(space.spaces, values, path)
         if isinstance(space, spaces.Box):
             return self._collate_box(space, values, path)
         if isinstance(space, spaces.Discrete):
@@ -84,20 +84,18 @@ class GymnasiumObservationCollator:
         }
 
     def _collate_tuple(
-        self, space: spaces.Tuple, values: Sequence[Any], path: str
+        self, children: Sequence[gymnasium.Space[Any]], values: Sequence[Any], path: str
     ) -> tuple[PyTree, ...]:
-        valid = all(
-            isinstance(value, tuple) and len(value) == len(space.spaces) for value in values
-        )
+        valid = all(isinstance(value, tuple) and len(value) == len(children) for value in values)
         if not valid:
-            raise ValueError(f"{path} must match Tuple length {len(space.spaces)}")
+            raise ValueError(f"{path} must match Tuple length {len(children)}")
         return tuple(
             self._collate(
                 child,
                 [cast(tuple[Any, ...], value)[index] for value in values],
                 f"{path}[{index}]",
             )
-            for index, child in enumerate(space.spaces)
+            for index, child in enumerate(children)
         )
 
     @staticmethod

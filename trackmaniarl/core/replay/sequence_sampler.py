@@ -265,7 +265,7 @@ def _linked_history(store: ReplayStore) -> _LinkedHistory | None:
 
 def _uncached_window_starts(candidates: _WindowCandidates) -> list[int]:
     if len(candidates.ordered) < candidates.length:
-        raise RuntimeError(f"Need at least {candidates.length} transitions for sequence sampling")
+        return []
     linked = _linked_history(candidates.store)
     if linked is not None:
         return _linked_window_starts(candidates, linked)

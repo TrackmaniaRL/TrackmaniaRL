@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from math import isfinite
 from typing import Any, TypedDict, Unpack, cast
 
 from trackmaniarl.algorithms.execution import TorchExecutionConfig
@@ -79,7 +80,18 @@ def _validate_optimizer(configuration: LearnerConfiguration) -> None:
         configuration.focal_gamma < 0.0,
         configuration.steering_auxiliary_loss_weight < 0.0,
     )
-    if any(values):
+    if any(values) or not all(
+        isfinite(x)
+        for x in (
+            configuration.learning_rate,
+            configuration.min_learning_rate,
+            configuration.weight_decay,
+            configuration.gradient_clip_norm,
+            configuration.action_transition_weight,
+            configuration.focal_gamma,
+            configuration.steering_auxiliary_loss_weight,
+        )
+    ):
         raise ValueError("behavior cloning optimizer parameters are invalid")
     if not 0.0 <= configuration.label_smoothing < 1.0:
         raise ValueError("label_smoothing must be in [0, 1)")
@@ -92,7 +104,10 @@ def _validate_schedule(configuration: LearnerConfiguration) -> None:
         configuration.early_stopping_patience,
         configuration.lr_scheduler_patience,
     )
-    if min(counts) < 1 or not 0.0 < configuration.lr_scheduler_factor < 1.0:
+    if (
+        any(type(count) is not int or count < 1 for count in counts)
+        or not 0.0 < configuration.lr_scheduler_factor < 1.0
+    ):
         raise ValueError("behavior cloning schedule parameters must be positive")
 
 

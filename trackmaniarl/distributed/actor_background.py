@@ -189,7 +189,14 @@ def _handle_learner_signals(runtime: BackgroundRuntime, response: Mapping[str, A
 
 def _handle_rejected_rollout(runtime: BackgroundRuntime, submitted: SubmittedRollout) -> bool:
     response = submitted.response
-    if response["reason"] != "hard_policy_lag":
+    if response["reason"] == "admission_closed":
+        # No ACK was issued. Preserve this spool file for a later retry.
+        return True
+    if response["reason"] not in {
+        "hard_policy_lag",
+        "stale_policy_generation",
+        "future_policy_version",
+    }:
         raise ValueError(f"unsupported rollout rejection: {response['reason']!r}")
     runtime._discard_spooled(submitted.path, submitted.size)
     runtime.force_refresh.set()
@@ -229,9 +236,13 @@ def policy_loop(runtime: BackgroundRuntime) -> None:
 
 
 def refresh_policy(runtime: BackgroundRuntime) -> None:
-    _, _, current = runtime._policy()
+    reference = runtime._policy_ref
+    if reference is None:
+        raise RuntimeError("actor policy is not initialized")
+    _, _, current, generation = reference.snapshot()
     response = runtime.client.call(
-        "Policy", {**runtime._request_base(), "current_version": current}
+        "Policy",
+        {**runtime._request_base(), "current_version": current, "policy_generation": generation},
     )
     if runtime.spec.distributed.strict_update_budget:
         if response.get("collect_allowed", True):
@@ -243,12 +254,15 @@ def refresh_policy(runtime: BackgroundRuntime) -> None:
         runtime.stop.set()
     epsilon = float(response["epsilon"])
     version = int(response["policy_version"])
+    new_generation = response.get("policy_generation", "")
+    if not isinstance(new_generation, str) or (
+        (generation != new_generation or version != current) and not response["snapshot"]
+    ):
+        raise ValueError("policy generation or version changed without a snapshot")
     policy = _refreshed_policy(runtime, response["snapshot"])
     if isinstance(policy, ExploratoryPolicy):
         policy.set_exploration_epsilon(epsilon)
-    if runtime._policy_ref is None:
-        raise RuntimeError("actor policy is not initialized")
-    runtime._policy_ref.replace(policy, epsilon, version)
+    reference.replace(policy, epsilon, version, new_generation)
 
 
 def _refreshed_policy(runtime: BackgroundRuntime, snapshot: Any) -> ReplicablePolicy:

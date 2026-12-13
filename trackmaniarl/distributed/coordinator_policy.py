@@ -33,6 +33,7 @@ def has_active_actor(coordinator: Coordinator) -> bool:
 def can_update(coordinator: Coordinator) -> bool:
     return not coordinator._external_stop_requested() and (
         has_active_actor(coordinator)
+        or coordinator._recovered_credit
         or coordinator.counters.transitions >= coordinator.run.spec.training.total_transitions
         or drain_requested(coordinator)
     )

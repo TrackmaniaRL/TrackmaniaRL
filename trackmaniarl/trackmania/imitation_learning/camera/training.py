@@ -20,6 +20,7 @@ from trackmaniarl.trackmania.imitation_learning import class_weights
 from trackmaniarl.trackmania.imitation_learning.camera.config import camera_identity
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import (
     load_episodes,
+    require_deployable_labels,
     sample_endpoints,
     sequence_batch,
 )
@@ -41,6 +42,8 @@ def train_camera_policy(config_path: Path, demos: Path, *, steps: int | None = N
         identity = camera_identity(spec)
         allowed = torch.tensor(sorted(identity["deployment_action_ids"]))
         episodes = load_episodes(demos, run.feature_pipeline, recording_contract(config_path))
+        for episode in episodes:
+            require_deployable_labels(episode, allowed)
         prepare_run(run)
         learner.setup(run.learner_context())
         print(f"Effective BC device: {learner.device}")
@@ -54,6 +57,10 @@ def train_camera_policy(config_path: Path, demos: Path, *, steps: int | None = N
             "schema_version": "trackmaniarl-driving-dataset-v2",
             "source_laps": {e.path.name: e.source_lap for e in episodes},
             "label_estimator": episodes[0].estimator,
+            "max_observation_gap_ms": max(e.max_gap_ms for e in episodes),
+            "max_unlabelled_tail_ms": max(
+                0.0, max(e.max_gap_ms for e in episodes) - float(identity["interval_ms"])
+            ),
             "camera_identity": identity,
             "training": [str(e.path.resolve()) for e in training],
             "validation": [str(e.path.resolve()) for e in validation],

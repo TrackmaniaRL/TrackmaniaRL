@@ -69,8 +69,12 @@ def test_backend_refuses_symlinked_module(manifest_context, tmp_path):
     original.unlink()
     try:
         original.symlink_to(target)
-    except OSError:
-        pytest.skip("creating symbolic links is not available")
+    except NotImplementedError:
+        pytest.skip("this filesystem cannot create symbolic links")
+    except OSError as error:
+        if getattr(error, "winerror", None) == 1314:
+            pytest.skip("Windows symbolic links require Developer Mode or an elevated test account")
+        raise
     with pytest.raises(ValueError, match="canonical regular file"):
         verify_backend(plan)
 

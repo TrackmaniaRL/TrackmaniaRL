@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from trackmaniarl.trackmania.actions import BRAKE_TAP_DURATION_S, BRAKE_TAP_SENTINEL
+from trackmaniarl.trackmania.keyboard_control import KeyboardController
 from trackmaniarl.trackmania.reward_info import reward_result_info
 from trackmaniarl.trackmania.reward_types import RewardResult, TransitionInput
 from trackmaniarl.trackmania.telemetry import TelemetryFrame
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 class _AppliedAction:
     control: np.ndarray
     duration_ms: float
+    policy_command: np.ndarray
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,31 +71,29 @@ def step(
 def _apply_action(
     environment: OpenPlanetEnvironment, action: Any, clock: Callable[[], float]
 ) -> _AppliedAction:
-    if isinstance(action, (int, np.integer)):
-        return _apply_discrete_action(environment, int(action), clock)
-    return _apply_continuous_action(environment, action, clock)
-
-
-def _apply_discrete_action(
-    environment: OpenPlanetEnvironment, index: int, clock: Callable[[], float]
-) -> _AppliedAction:
-    if not 0 <= index < environment._action_count:
-        raise ValueError(f"TrackMania discrete action must be in [0, {environment._action_count})")
-    control = environment._action_table[index]
+    discrete = isinstance(action, (int, np.integer))
+    if discrete:
+        index = int(action)
+        if not 0 <= index < environment._action_count:
+            raise ValueError(
+                f"TrackMania discrete action must be in [0, {environment._action_count})"
+            )
+        control = environment._action_table[index]
+    else:
+        control = np.asarray(action, dtype=np.float32).reshape(-1)
+        if control.shape != (3,):
+            raise ValueError("TrackMania action must be index or [gas, brake, steer]")
+    controller = environment.controller
     started = clock()
-    environment.controller.apply_discrete(control)
-    return _AppliedAction(control, (clock() - started) * 1_000.0)
-
-
-def _apply_continuous_action(
-    environment: OpenPlanetEnvironment, action: Any, clock: Callable[[], float]
-) -> _AppliedAction:
-    control = np.asarray(action, dtype=np.float32).reshape(-1)
-    if control.shape != (3,):
-        raise ValueError("TrackMania action must be index or [gas, brake, steer]")
-    started = clock()
-    environment.controller.apply(control)
-    return _AppliedAction(control, (clock() - started) * 1_000.0)
+    if discrete:
+        controller.apply_discrete(control)
+    else:
+        controller.apply(control)
+    elapsed = clock() - started
+    issued = control
+    if isinstance(controller, KeyboardController):
+        issued = controller.issued_control(control, discrete=discrete)
+    return _AppliedAction(issued, elapsed * 1_000.0, control)
 
 
 def _read_step_telemetry(
@@ -183,6 +183,7 @@ def _applied_brake(control: np.ndarray, step_race_time_ms: float) -> float:
 def _step_info(environment: OpenPlanetEnvironment, report: _StepReport) -> dict[str, Any]:
     return {
         **_timing_info(environment, report),
+        "control/policy_command": report.applied.policy_command.tolist(),
         **_control_info(report.applied.control, report.outcome),
         **_reward_info(environment, report.outcome),
     }

@@ -341,10 +341,25 @@ weight above one emphasizes demonstration positions where the steering bin
 changes, while one preserves uniform weighting. The policy anchor requires a
 custom batch producer for `policy_anchor_q_values`.
 
+#### FQF regression rules
+
+The generated FQF configuration uses `LearnedFractionStrategy` and averages
+quantile-Huber losses over all pairs (`uniform-pairs-v1`). To run the experimental
+`weighted-target-v1` variant, change the strategy class path to
+`trackmaniarl.models.strategies:TargetWeightedFractionStrategy` and keep its existing
+arguments. Each predicted quantile integrates losses using the detached target
+interval masses. The prediction axis retains an arithmetic mean. Replay priorities
+and the fraction proposal objective keep their existing definitions.
+
+Use separate runs for the two strategies. The execution manifest records the rule
+and checkpoint fingerprints distinguish the classes. Neither rule establishes
+equivalence to a historical experiment labeled FQF*.
+
 ### SAC, REDQ, TQC and stable discrete SAC
 
 Use `training.n_step: 1` and `training.sequence_length: 1` for all four.
-Base SD-SAC is supported. REDQ remains under verification. Its actor interval
+Base SD-SAC is supported. REDQ has reported map finishes and remains a research
+implementation pending independent benchmark verification. Its actor interval
 counts critic updates. Divide actual `actor_updates` and `critic_updates`
 separately by accepted transitions to measure achieved update rates.
 See the [learner matrix](algorithms.md) before choosing a variant.
@@ -370,6 +385,16 @@ See the [learner matrix](algorithms.md) before choosing a variant.
 | SD-SAC: `entropy_penalty_reference` | `target_policy` | Entropy anchor uses target actor, or `behavior` for stored replay entropies. Historical behavior entropy may differ greatly from the current target. |
 | SD-SAC: `terminal_value_loss_coefficient` | `0` | Explicit experimental regression to known true-terminal rewards, normalized over terminal samples. This reweights sparse terminals; coefficient 1 adds about 256 times the ordinary per-row gradient when one terminal occurs in a batch of 256. It is not a proven driving correction. Truncations are excluded. |
 | all: `execution` | null | Torch device, precision and determinism policy described below. |
+
+For a controlled SD-SAC comparison, start with the generated telemetry RunSpec.
+Its default target is `0.98 * ln(action_count)`, about 4.269575 nats for 78 actions.
+The entropy bonus in the backup uses the current alpha and replay uses PER.
+The generated `run-sd-sac-comparison-v1.yaml` experiment sets `components.learner.kwargs.target_entropy`
+to `0.8` nats and `components.learner.kwargs.backup_entropy_coefficient` to `0.01`.
+It uses `trackmaniarl.core.replay:UniformSampler` without the PER beta schedule
+and has its own run ID.
+These three settings describe a comparison only. Historical runs require their
+original resolved configuration, checkpoints and evaluation records.
 
 SAC-family feature pipelines may collate observations and next observations as
 one tensor or as a homogeneous tensor PyTree (for example, a mapping of image
@@ -438,6 +463,15 @@ Built-in learner `kwargs.execution` accepts `device` (`auto`, `cuda`, `rocm`,
 and `deterministic`. Defaults are auto/auto with deterministic execution. Each
 initialized process segment appends its resolved backend, precision and scaler
 to `manifest-attempts.jsonl`. `manifest.json` remains the config identity.
+
+With gradient scaling enabled, a non-finite gradient triggers a retry of the
+same backward pass at a lower scale. The learner checks both FQF parameter
+groups before stepping either optimizer. After eight failed attempts it raises
+`FloatingPointError`. No update is counted for a rejected first step. Later
+phases such as a SAC actor step can fail after an earlier optimizer has already
+advanced. Discard that in-memory learner and resume a complete checkpoint
+after diagnosing a persistent overflow. Retries retain the current forward
+graph and can increase peak memory.
 
 Optional `AdaptiveGradientClipper` is applied after AMP unscaling and
 before `optimizer.step`. Its EMA/warmup state is checkpointed. Its constructor

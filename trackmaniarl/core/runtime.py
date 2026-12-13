@@ -7,6 +7,7 @@ import inspect
 import random
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ from trackmaniarl.core.contracts import (
     RunLogger,
     Sampler,
 )
+from trackmaniarl.core.resolved_config import resolved_config
 from trackmaniarl.core.spec import ComponentSpec, EvaluationMapSpec, RunSpec
 
 
@@ -43,7 +45,8 @@ def import_symbol(path: str) -> Any:
 
 def _instantiate(spec: ComponentSpec, **injected: Any) -> Any:
     factory = import_symbol(spec.class_path)
-    kwargs = dict(spec.kwargs)
+    # Constructors may normalize their inputs in place. Keep the manifest separate.
+    kwargs = deepcopy(spec.kwargs)
     try:
         parameters: dict[str, inspect.Parameter] = dict(inspect.signature(factory).parameters)
     except (TypeError, ValueError):
@@ -196,21 +199,43 @@ class ResolvedRun:
 
     def learner_context(self, *, restoring_checkpoint: bool = False) -> dict[str, Any]:
         """Build the same initialization context for every training runtime."""
-        return {
-            "seed": self.spec.training_seed,
-            "run_dir": self.run_dir,
-            "model_factory": self.model_factory,
-            "feature_pipeline": self.feature_pipeline,
-            "total_transitions": self.spec.training.total_transitions,
-            "restoring_checkpoint": restoring_checkpoint,
-        }
+        context = learner_setup_context(
+            self.model_factory,
+            self.feature_pipeline,
+            seed=self.spec.training_seed,
+            total_transitions=self.spec.training.total_transitions,
+            restoring_checkpoint=restoring_checkpoint,
+        )
+        context["run_dir"] = self.run_dir
+        return context
+
+
+def learner_setup_context(  # noqa: PLR0913 - explicit shared setup fields
+    model_factory: ModelFactory | None,
+    pipeline: FeaturePipeline,
+    *,
+    seed: int,
+    total_transitions: int | None,
+    restoring_checkpoint: bool,
+) -> dict[str, Any]:
+    """The portable part of learner setup, shared by training and inference."""
+    context: dict[str, Any] = {
+        "seed": seed,
+        "model_factory": model_factory,
+        "feature_pipeline": pipeline,
+        "restoring_checkpoint": restoring_checkpoint,
+    }
+    # Legacy policy bundles omitted this field.
+    if total_transitions is not None:
+        context["total_transitions"] = total_transitions
+    return context
 
 
 def resolve_run(spec: RunSpec, *, base_dir: str | Path = ".") -> ResolvedRun:
     project_dir = Path(base_dir).resolve()
     with ExitStack() as resources:
         resolver = _RunResolver(
-            _resolve_evaluation_paths(spec.model_copy(deep=True), project_dir),
+            _resolve_evaluation_paths(resolved_config(spec), project_dir),
             project_dir,
             resources,
         )
@@ -274,6 +299,8 @@ class _RunResolver:
 
     def _instantiate_learner(self) -> Any:
         component = self.spec.components.learner
+        if "warm_start_metadata" in component.kwargs:
+            raise ValueError("warm_start_metadata is computed from the resolved feature pipeline")
         metadata = getattr(self.pipeline, "warm_start_metadata", None)
         initializing = component.kwargs.get("model_initialization_checkpoint") is not None
         return _instantiate(
@@ -406,12 +433,12 @@ def prepare_run(run: ResolvedRun) -> None:
     ensure_run_manifest(run)
 
 
-def record_run_attempt(run: ResolvedRun) -> None:
+def record_run_attempt(run: ResolvedRun, *, training_seed: int | None = None) -> None:
     """Record environment details after learner initialization has resolved execution."""
 
     from trackmaniarl.observability.artifacts import record_run_attempt as record
 
-    record(run)
+    record(run, training_seed=training_seed)
 
 
 def validate_resolved_run(run: ResolvedRun) -> dict[str, float]:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import numpy as np
@@ -9,11 +10,13 @@ import pytest
 import torch
 import yaml
 
+from trackmaniarl.algorithms import DiscreteValueLearner
 from trackmaniarl.core.builtins import TorchCheckpointCodec
 from trackmaniarl.core.data import BatchRequest
 from trackmaniarl.core.replay import InMemoryReplayStore, PrioritizedSampler
 from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.models.composite import CompositeValueModel
 from trackmaniarl.models.contracts import ValuePhase
 from trackmaniarl.models.loading import WarmStartOptions, warm_start_composite_model
 from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
@@ -21,9 +24,11 @@ from trackmaniarl.trackmania.imitation_learning import class_weights
 from trackmaniarl.trackmania.imitation_learning.camera.config import behavior_cloning_config
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import (
     load_episodes,
+    load_recording,
     sequence_batch,
 )
 from trackmaniarl.trackmania.imitation_learning.camera.export import export_iqn_checkpoint
+from trackmaniarl.trackmania.imitation_learning.camera.labels import LABEL_VERSION, window_label
 from trackmaniarl.trackmania.imitation_learning.camera.models import DrivingBehaviorCloningModel
 from trackmaniarl.trackmania.imitation_learning.camera.recording import recording_contract
 from trackmaniarl.trackmania.imitation_learning.camera.training import train_camera_policy
@@ -106,6 +111,7 @@ def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> No
     try:
         run.learner.setup({"seed": 0, "model_factory": run.model_factory})
         run.learner.load_state_dict(checkpoint["learner"])
+        assert isinstance(run.feature_pipeline, DrivingVisionFeaturePipeline)
         observation = run.feature_pipeline.transform_observation(
             run.feature_pipeline.synthetic_observation()
         )
@@ -115,13 +121,28 @@ def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> No
     config = yaml.safe_load(CONFIG_FIXTURE.read_text(encoding="utf-8"))
     config.pop("evaluation")
     config["components"].pop("evaluator")
+    config["components"]["learner"]["kwargs"]["execution"] = {
+        "device": "cpu",
+        "precision": "float32",
+    }
     config["distributed"]["epsilon_decay_updates"] = 500
     config["artifacts_dir"] = str(tmp_path / "rl")
     target = resolve_run(RunSpec.model_validate(config))
     try:
+        assert target.model_factory is not None
+        assert isinstance(target.feature_pipeline, DrivingVisionFeaturePipeline)
         model = target.model_factory.build()
+        with pytest.raises(ValueError, match="requires metadata for camera_identity"):
+            warm_start_composite_model(
+                model, best, WarmStartOptions(submodules=("encoder", "temporal"))
+            )
         report = warm_start_composite_model(
-            model, best, WarmStartOptions(submodules=("encoder", "temporal"))
+            model,
+            best,
+            WarmStartOptions(
+                submodules=("encoder", "temporal"),
+                metadata=target.feature_pipeline.warm_start_metadata(target.spec),
+            ),
         )
         assert not report.missing
         assert not report.shape_mismatch
@@ -183,6 +204,74 @@ def test_bc_sequences_do_not_cross_laps_and_duplicates_are_rejected(
                 load_episodes(demos, pipeline, contract)
 
 
+def _timed_recording(path: Path, destination: Path, *, gap: bool) -> None:
+    with np.load(path, allow_pickle=False) as archive:
+        data = dict(archive)
+    telemetry = data["telemetry"]
+    if gap:
+        telemetry[1:, 3] += 10.0
+    data["timestamps_ms"] = telemetry[:, 3]
+    packets = np.repeat(telemetry[:, [3, 31, 32, 30]], 2, axis=0)
+    packets[1::2, 0] += 25
+    action, coverage = window_label(packets[:2], 50.0)
+    count = len(telemetry)
+    np.savez(
+        destination,
+        **{
+            **data,
+            "actions": np.full(count, action, dtype=np.int64),
+            "label_estimator": LABEL_VERSION,
+            "source_lap_id": "timed",
+            "packet_offsets": np.arange(0, 2 * count + 1, 2, dtype=np.int64),
+            "control_packets": packets,
+            "coverage": np.full(count, coverage),
+        },
+    )
+
+
+def _assert_camera_import_boundaries(config: Path, demos: Path) -> None:
+    spec = RunSpec.from_yaml(config)
+    assert spec.components.environment is not None
+    factory = VisionEnvironmentFactory(**spec.components.environment.kwargs)
+    pipeline = DrivingVisionFeaturePipeline()
+    contract = recording_contract(config)
+    original = demos / "lap-0.npz"
+    timed = config.with_name("timed.npz")
+    _timed_recording(original, timed, gap=False)
+    factory.validate_demonstration_set((timed,), pipeline, spec)
+    with pytest.raises(ValueError, match="different camera label estimators"):
+        factory.validate_demonstration_set((timed, demos / "lap-1.npz"), pipeline, spec)
+    masked = spec.model_copy(update={"metadata": {**spec.metadata, "deployment_action_ids": [41]}})
+    with pytest.raises(ValueError, match="actions excluded by deployment mask"):
+        factory.validate_demonstration_set((original,), pipeline, masked)
+    _timed_recording(original, timed, gap=True)
+    data = load_recording(timed, contract)
+    assert np.all(data["coverage"] == 1.0)
+    with pytest.raises(ValueError, match="exceeds labelled window"):
+        factory.validate_demonstration_set((timed,), pipeline, spec)
+    with pytest.raises(ValueError, match="exceeds labelled window"):
+        factory.load_demonstration(timed, pipeline)
+    _assert_raw_controls_rejected(timed, contract)
+
+
+def _assert_raw_controls_rejected(path: Path, contract: dict[str, Any]) -> None:
+    with np.load(path, allow_pickle=False) as archive:
+        data = dict(archive)
+    broken = path.with_name("malformed.npz")
+    packets = data["control_packets"].copy()
+    packets[1, 2] = -0.5
+    for field, value, message in (
+        ("packet_offsets", data["packet_offsets"].astype(np.float32), "control windows"),
+        ("control_packets", packets, "invalid measured camera controls"),
+        ("actions", data["actions"].astype(np.float32) + 0.4, "integer array"),
+        ("telemetry", data["telemetry"].astype(str), "finite fields"),
+        ("finish_time_s", np.array([3.25]), "finish time"),
+    ):
+        np.savez(broken, **{**data, field: value})
+        with pytest.raises(ValueError, match=message):
+            load_recording(broken, contract)
+
+
 def test_recording_configuration_rejects_issued_or_window_capture(tmp_path: Path) -> None:
     path = _prepare_config(tmp_path)
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -224,6 +313,7 @@ def test_camera_demos_replay_real_pairs_with_bootstrap_and_imitation(tmp_path: P
     config = yaml.safe_load(config_path.read_text())
     factory = VisionEnvironmentFactory(**config["components"]["environment"]["kwargs"])
     pipeline = DrivingVisionFeaturePipeline()
+    _assert_camera_import_boundaries(config_path, demos)
     transitions = factory.load_demonstration(demos / "lap-0.npz", pipeline)
     assert len(transitions) == 63  # The last image has no measured successor.
     assert transitions[-1].truncated
@@ -255,6 +345,8 @@ def test_camera_demos_replay_real_pairs_with_bootstrap_and_imitation(tmp_path: P
     run = resolve_run(RunSpec.model_validate(rl))
     try:
         run.learner.setup({"seed": 0, "model_factory": run.model_factory})
+        assert isinstance(run.learner, DiscreteValueLearner)
+        assert isinstance(run.learner.model, CompositeValueModel)
         before = [p.detach().clone() for p in run.learner.model.encoder.parameters()]
         metrics, _ = run.learner.update(batch)
         assert any(

@@ -33,6 +33,7 @@ from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.project.scaffold_run_templates import (
     _trackmania_actor_critic_config,
+    _trackmania_sd_sac_comparison,
     _trackmania_sensor_config,
     _trackmania_vision_config,
 )
@@ -63,6 +64,7 @@ class _UnitLogDensity(nn.Module):
 def test_soft_templates_and_resolver_require_one_step(
     subtests: pytest.Subtests, tmp_path: Path
 ) -> None:
+    _check_sd_sac_comparison(tmp_path)
     for name in _SOFT_LEARNERS:
         profiles = {
             "telemetry": _trackmania_actor_critic_config(name),
@@ -78,6 +80,30 @@ def test_soft_templates_and_resolver_require_one_step(
                     config["training"]["n_step"] = 3
                     with pytest.raises(ValueError, match=r"training\.n_step=1"):
                         resolve_run(RunSpec.model_validate(config), base_dir=tmp_path)
+
+
+def _check_sd_sac_comparison(tmp_path: Path) -> None:
+    config = yaml.safe_load(_trackmania_actor_critic_config("sd-sac"))
+    components = config["components"]
+    assert components["sampler"]["class_path"].endswith(":PrioritizedSampler")
+    assert _learner("sd-sac")._desired_entropy(78) == pytest.approx(4.269575)
+    config = yaml.safe_load(_trackmania_sd_sac_comparison())
+    components = config["components"]
+    assert not {"beta", "per_beta_final", "per_beta_anneal_transitions"}.intersection(
+        config["training"]
+    )
+    components["learner"]["kwargs"]["execution"] = _CPU
+    components.pop("environment")
+    components.pop("evaluator")
+    config.pop("evaluation")
+    run = resolve_run(RunSpec.model_validate(config), base_dir=tmp_path)
+    try:
+        assert isinstance(run.sampler, UniformSampler)
+        assert isinstance(run.learner, StableDiscreteSoftActorCritic)
+        assert run.learner._desired_entropy(78) == 0.8
+        assert run.learner.backup_entropy_coefficient == 0.01
+    finally:
+        run.logger.close()
 
 
 def test_soft_target_includes_entropy_and_rejects_long_returns(subtests: pytest.Subtests) -> None:

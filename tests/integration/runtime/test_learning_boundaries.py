@@ -147,13 +147,16 @@ def _assert_fixed_policy(spec: RunSpec, *, interrupt: bool) -> None:
     try:
         actor_collection._run_training_episode(context, state)
     except TimeoutError as exc:
-        actor_collection._handle_training_interruption(context, state.version, exc)
+        actor_collection._handle_training_interruption(context, state, exc)
     else:
         actor_collection._finish_training_episode(context, state)
     assert actions == [7] * (2 if interrupt else 3)
     assert [request.policy_version for request in requests] == actions
     assert all(request.transitions[0].info["policy_version"] == 7 for request in requests)
     assert requests[-1].transitions[-1].truncated is interrupt
+    assert requests[-1].summaries[-1]["trial_status"] == (
+        "interrupted" if interrupt else "completed"
+    )
     following = actor_collection._start_training_episode(context, 1)
     assert following is not None
     assert following.version == 8
@@ -274,6 +277,7 @@ def test_interrupt_keeps_coherent_baseline_and_replays_wal_once(
     path = coordinator.run.run_dir / "checkpoints" / "distributed-update-00000000.pt"
     previous = coordinator.run.checkpoint_codec.load(path)
     assert previous["distributed"]["transitions"] == 0
+    assert previous["training_completed"] is False
     assert not previous["learner"]["critic_optimizer"]["state"]
     resumed = _coordinator(spec, path)
     assert resumed.journal.has_rows()
@@ -284,6 +288,7 @@ def test_interrupt_keeps_coherent_baseline_and_replays_wal_once(
     assert result.updates == result.transitions == 4
     assert restored["training_run_id"] == previous["training_run_id"]
     assert restored["training_seed"] == 31
+    assert restored["training_completed"] is True
     assert restored["distributed"]["journal_applied_frontier"] == 1
     for name in ("actor_optimizer", "critic_optimizer"):
         moments = restored["learner"][name]["state"]
@@ -380,6 +385,13 @@ def test_credit_roundoff_warmup_and_non_strict_cap(tmp_path: Path) -> None:
     settings = spec.distributed.model_copy(update={"strict_update_budget": False})
     capped = spec.model_copy(update={"distributed": settings})
     assert update_credit(capped, 0.0, range(42)) == 2
+    for count, rate, target in ((10_000, 0.03, 300), (100_000, 0.00001, 1)):
+        strict = _settings(tmp_path, warmup_transitions=0, updates_per_transition=rate)
+        credit = 0.0
+        for offset in range(count):
+            credit = update_credit(strict, credit, range(offset, offset + 1))
+        assert credit == update_credit(strict, 0.0, range(count)) == target
+        assert update_credit(strict, credit - 1, range(count, count * 2)) == 2 * target - 1
 
 
 def test_collection_only_budget_warns_and_logs_without_inventing_updates(

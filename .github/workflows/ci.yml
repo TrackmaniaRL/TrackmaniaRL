@@ -120,7 +120,9 @@ jobs:
         run: uv build
 
       - name: Verify distribution contents
-        run: uv run --isolated --no-project python scripts/check_distribution.py --release-commit "${{ github.sha }}"
+        run: |
+          uv run --isolated --no-project python scripts/check_distribution.py --release-commit "${{ github.sha }}"
+          (cd dist && sha256sum -- *.whl > SHA256SUMS)
 
       - name: Verify wheel import and CLI
         run: uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with ./dist/*.whl python scripts/smoke_installed.py
@@ -142,6 +144,9 @@ jobs:
 
       - name: Verify generated project resolves the released wheel
         run: |
-          agent_dir="$(mktemp -d)/agent"
-          uv run --isolated --no-project --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with ./dist/*.whl trackmaniarl init "$agent_dir"
+          wheel="$(realpath dist/*.whl)"
+          cd "$(mktemp -d)"
+          agent_dir="$PWD/agent"
+          uv run --isolated --no-project --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with "$wheel" trackmaniarl init "$agent_dir"
           uv lock --directory "$agent_dir" --find-links "$GITHUB_WORKSPACE/dist"
+          uv run --isolated --no-project --no-config python "$GITHUB_WORKSPACE/scripts/check_starter_lock.py" "$agent_dir" "$wheel"

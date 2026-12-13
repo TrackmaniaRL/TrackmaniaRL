@@ -84,19 +84,25 @@ def _default_settings(**overrides: int | float) -> _FineTuneSettings:
     return _settings(_settings_namespace(**overrides))
 
 
-def test_recovery_actions_map_canonical_ids_into_compact_model_space() -> None:
-    config = TrackmaniaEnvironmentConfig(
-        geometry_path=Path("geometry.npz"),
-        expected_map_uid="map",
-        compact_action_ids=(3, 39, 75),
-    )
-
-    actions = _model_actions(np.asarray([75, 3, 39]), config, action_count=3)
-
-    np.testing.assert_array_equal(actions, np.asarray([2, 0, 1]))
-    config = config.model_copy(update={"compact_action_ids": (3, 75)})
-    with pytest.raises(ValueError, match="excluded"):
-        _model_actions(np.asarray([39]), config, action_count=2)
+def test_recovery_actions_map_canonical_ids_into_compact_model_space(
+    subtests: pytest.Subtests,
+) -> None:
+    with subtests.test(case="map compact indices"):
+        config = TrackmaniaEnvironmentConfig(
+            geometry_path=Path("geometry.npz"),
+            expected_map_uid="map",
+            compact_action_ids=(3, 39, 75),
+        )
+        actions = _model_actions(np.asarray([75, 3, 39]), config, action_count=3)
+        np.testing.assert_array_equal(actions, np.asarray([2, 0, 1]))
+    with subtests.test(case="reject excluded action"):
+        config = TrackmaniaEnvironmentConfig(
+            geometry_path=Path("geometry.npz"),
+            expected_map_uid="map",
+            compact_action_ids=(3, 75),
+        )
+        with pytest.raises(ValueError, match="excluded"):
+            _model_actions(np.asarray([39]), config, action_count=2)
 
 
 def test_recovery_build_splits_and_records_only_usable_episode_paths(

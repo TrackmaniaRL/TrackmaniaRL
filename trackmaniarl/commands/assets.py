@@ -7,6 +7,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import numpy as np
 
@@ -164,9 +165,11 @@ def _save_session_demonstrations(
     output: Path, demonstrations: list[Demonstration], max_gap_s: float
 ) -> None:
     kept = reject_outliers(demonstrations, max_gap_s=max_gap_s)
+    session = uuid4().hex
     for rank, demonstration in enumerate(kept, start=1):
         path = save_demonstration(
-            output / f"demo-{rank:02d}-{demonstration.finish_time_s:.3f}s", demonstration
+            output / f"demo-{rank:02d}-{demonstration.finish_time_s:.3f}s-{session}.npz",
+            demonstration,
         )
         print(f"Saved demonstration: {path} ({len(demonstration.actions)} transitions)")
     discarded = len(demonstrations) - len(kept)

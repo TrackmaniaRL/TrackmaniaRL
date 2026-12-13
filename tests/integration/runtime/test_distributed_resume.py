@@ -14,6 +14,7 @@ from google.protobuf.wrappers_pb2 import BytesValue
 from tests.integration.runtime.distributed_runtime_support import (
     _DISTRIBUTED_TOKEN,
     _ephemeral_port,
+    _Logger,
     _resolved_run,
     _RestoreSpy,
     _SlowLearner,
@@ -88,6 +89,7 @@ def _restore_run(parts: _RestoreParts) -> SimpleNamespace:
             evaluation=None,
         ),
         run_dir=parts.tmp_path / "weights-only",
+        logger=_Logger(),
         learner=parts.learner,
         replay_store=parts.replay,
         sampler=parts.sampler,
@@ -118,6 +120,7 @@ def test_restore_preserves_evaluation_stop_progress(tmp_path: Path) -> None:
         assert case.coordinator._evaluation_stop_reason is None
         saved = coordinator_checkpoint._distributed_state(case.coordinator)
         assert saved["consecutive_evaluation_passes"] == 1
+        assert case.coordinator.run.logger.events == ["train/resumed"]
     finally:
         case.coordinator._close_runtime()
 

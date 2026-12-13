@@ -19,6 +19,8 @@ def minimum_replay_size(training: TrainingSpec, *, padded: bool = False) -> int:
 
 def validate_replay(run: ResolvedRun, transitions: int) -> None:
     training = run.spec.training
+    if isinstance(run.replay_store, InMemoryReplayStore):
+        run.replay_store.validate_online_capacity(max(0, training.total_transitions - transitions))
     if (
         training.total_transitions <= training.warmup_transitions
         and not training.offline_pretrain_updates

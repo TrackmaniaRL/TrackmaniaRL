@@ -5,6 +5,7 @@ from typing import Any, cast
 
 import numpy as np
 
+from trackmaniarl.trackmania._archive import save_new_archive
 from trackmaniarl.trackmania.imitation_learning._data_types import (
     INTERVENTION_KEY,
     RECOVERY_DATASET_FORMAT,
@@ -35,9 +36,7 @@ def save_behavior_cloning_recovery(request: _RecoverySaveRequest) -> Path:
     _validate_recovery_arrays(request.arrays)
     _validate_recovery_metadata(request.metadata, request.arrays)
     target = _recovery_path(request.path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(target, **_recovery_archive_values(request))
-    return target
+    return save_new_archive(target, _recovery_archive_values(request))
 
 
 def _recovery_path(path: str | Path) -> Path:

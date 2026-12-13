@@ -47,14 +47,12 @@ def _previous_transition(
 ) -> TransitionId:
     if episode_code < 0 or transition.step is None:
         return _previous_unindexed(store, episode_code)
-    steps = store._episode_steps.setdefault(episode_code, {})
-    existing = store._episode_step(steps, transition.step)
-    if existing >= 0:
-        episode_id = store._episode_names[episode_code]
+    episode_id = store._episode_names[episode_code]
+    if store.contains_episode_step(episode_id, transition.step):
         raise ValueError(
             f"duplicate replay episode step: episode={episode_id!r}, step={transition.step}"
         )
-    return store._episode_step(steps, transition.step - 1)
+    return store._episode_step(store._episode_steps.get(episode_code, {}), int(transition.step) - 1)
 
 
 def _previous_unindexed(store: InMemoryReplayStore, episode_code: int) -> TransitionId:
@@ -83,7 +81,8 @@ def _register_episode_step(
     slot = registration.transition_id % store.capacity
     if store._terminated[slot] or store._truncated[slot]:
         store._episode_terminal_steps[registration.episode_code] = registration.step
-    store._release_completed_episode(registration.episode_code)
+    if not store._demo_flags[slot]:
+        store._release_completed_episode(registration.episode_code)
 
 
 def _episode_step(
@@ -101,11 +100,15 @@ def _release_completed_episode(store: InMemoryReplayStore, episode_code: int) ->
     if terminal_step is None:
         return
     steps = store._episode_steps[episode_code]
-    if len(steps) < terminal_step + 1:
+    if len(steps) != terminal_step + 1:
         return
-    if all(store._episode_step(steps, step) >= 0 for step in range(terminal_step + 1)):
+    # Protected steps may be moved independently of their neighbours on wrap.
+    # Completed ordinary episodes need only their terminal marker for deduplication.
+    if all(
+        step in steps and not store._demo_flags[steps[step] % store.capacity]
+        for step in range(terminal_step + 1)
+    ):
         store._episode_steps.pop(episode_code)
-        store._episode_terminal_steps.pop(episode_code)
 
 
 def _link_previous(store: InMemoryReplayStore, link: _TransitionLink) -> None:
@@ -127,8 +130,11 @@ def _link_previous(store: InMemoryReplayStore, link: _TransitionLink) -> None:
 
 
 def _can_link(store: InMemoryReplayStore, previous_slot: int, transition_slot: int) -> bool:
+    previous_step = int(store._steps[previous_slot])
+    current_step = int(store._steps[transition_slot])
     return not (
-        store._terminated[previous_slot]
+        (previous_step >= 0 and current_step >= 0 and current_step != previous_step + 1)
+        or store._terminated[previous_slot]
         or store._truncated[previous_slot]
         or store._episode_codes[previous_slot] != store._episode_codes[transition_slot]
     )

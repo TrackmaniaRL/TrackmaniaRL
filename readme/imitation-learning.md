@@ -315,8 +315,8 @@ interval, `frame_start` control alignment and a SHA-256 over the source
 demonstration's canonical metadata and arrays. DAgger archives also record the
 student-checkpoint file SHA-256 for audit attribution. `bc-train` compares the
 contract with the active feature geometry and parsed environment and requires
-the canonical source digest to match one of its `--demo` inputs, before
-building any observations. It cannot independently re-hash the historical
+the canonical source digest to match a training episode supplied via `--demo`.
+Held-out demonstrations cannot serve as recovery teachers. It cannot independently re-hash the historical
 student checkpoint unless that file is retained. Version 1 and 2 archives lack
 sufficient provenance and are rejected with an instruction to regenerate
 them. They are not silently upgraded.
@@ -370,12 +370,10 @@ move into IQN/FQF or another composed model. A categorical BC head is not a
 quantile head. Warm-start reports must show matched tensors, while RL resume
 still requires an exact 2.0 architecture fingerprint.
 
-The default BC-to-RL warm start transfers only `encoder` and `temporal` named
-submodules. It never copies the categorical action head into a scalar,
-quantile, fraction-proposal or actor-critic head. Use
-`trackmaniarl train run.yaml --model-initialization-checkpoint ...` for a named
-warm start. Use `resume` only for an exact checkpoint from the same immutable
-run contract.
+[Transfer BC to any of the nine RL families](bc-transfer.md) with
+`--model-initialization-checkpoint`. Value models default to the encoder
+and temporal core. Actor-critic models default to the actor encoder. The
+discrete action prior is opt-in. Use `resume` to continue an existing RL run.
 
 BC remains sensitive to expert quality, class imbalance and covariate shift.
 It does not optimize lap return or recovery trajectories directly. Use DAgger

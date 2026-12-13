@@ -263,6 +263,7 @@ def _trackmania_sensor_config(algorithm: str, *, fusion: bool = False) -> str:
         else _trackmania_vision_config(algorithm)
     )
     base = yaml.safe_load(_TRACKMANIA_CONFIG)["components"]
+    base["feature_pipeline"]["kwargs"]["config"]["mask_current_control_inputs"] = True
     components = config["components"]
     config["run_id"] = f"trackmania-{algorithm}-lidar" + ("-vision" if fusion else "")
     prefix = "trackmaniarl.trackmania.multimodal:"
@@ -324,4 +325,54 @@ def _trackmania_bc_vision_config(*, fusion: bool = False) -> str:
             "class_path": prefix + "LidarVisionBehaviorCloningPipeline",
             "kwargs": {"lidar": lidar},
         }
+    return yaml.safe_dump(config, sort_keys=False)
+
+
+def _trackmania_telemetry_config(algorithm: str) -> str:
+    """Pair each algorithm's own head and sampler with GrabData's 33 fields."""
+    if algorithm == "ppo":
+        return _trackmania_ppo_config()
+    if algorithm not in {"q", "qr", "iqn", "fqf"}:
+        return _trackmania_actor_critic_config(algorithm)
+    config = yaml.safe_load(_trackmania_vision_config(algorithm))
+    config["run_id"] = f"trackmania-{algorithm}-telemetry"
+    components = config["components"]
+    components["environment"] = yaml.safe_load(_TRACKMANIA_CONFIG)["components"]["environment"]
+    components["feature_pipeline"] = {
+        "class_path": "trackmaniarl.trackmania.features:TelemetryFeaturePipeline"
+    }
+    components["model_factory"]["kwargs"]["encoder"] = {
+        "class_path": "trackmaniarl.models.encoders:MlpSensorEncoder",
+        "kwargs": {"input_dim": 33, "output_dim": 256},
+    }
+    return yaml.safe_dump(config, sort_keys=False)
+
+
+def _trackmania_bc_lidar_config() -> str:
+    """Match the frame encoder inside the batched RL LiDAR wrapper."""
+    config = yaml.safe_load(_trackmania_bc_vision_config())
+    config["run_id"] = "trackmania-bc-lidar"
+    components = config["components"]
+    base = yaml.safe_load(_TRACKMANIA_CONFIG)["components"]
+    controls = components["environment"]["kwargs"]["config"]
+    components["environment"] = base["environment"]
+    components["environment"]["kwargs"]["config"] = controls
+    components["feature_pipeline"] = base["feature_pipeline"]
+    components["feature_pipeline"]["kwargs"]["config"]["mask_current_control_inputs"] = True
+    components["model_factory"] = {
+        "class_path": "trackmaniarl.trackmania.imitation_learning:LidarBehaviorCloningModelFactory",
+        "kwargs": {"action_ids": list(range(78)), "telemetry_dim": 20, "spatial_bins": 0},
+    }
+    return yaml.safe_dump(config, sort_keys=False)
+
+
+def _trackmania_sd_sac_comparison() -> str:
+    """Three documented experimental settings with an independent run identity."""
+    config = yaml.safe_load(_trackmania_actor_critic_config("sd-sac"))
+    config["run_id"] = "trackmania-sd-sac-comparison-v1"
+    components = config["components"]
+    components["learner"]["kwargs"].update(target_entropy=0.8, backup_entropy_coefficient=0.01)
+    components["sampler"] = {"class_path": "trackmaniarl.core.replay:UniformSampler"}
+    for field in ("beta", "per_beta_final", "per_beta_anneal_transitions"):
+        config["training"].pop(field, None)
     return yaml.safe_dump(config, sort_keys=False)

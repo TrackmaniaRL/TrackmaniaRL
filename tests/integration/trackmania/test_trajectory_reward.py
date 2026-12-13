@@ -67,6 +67,36 @@ def test_off_track_transition_cannot_collect_progress() -> None:
     assert result.progress_reward == 0.0
     assert result.potential_progress == 0.0
     assert reward.progress_m == 0.0
+    _check_folded_track_and_teleport(trajectory)
+    _check_reused_telemetry(trajectory)
+
+
+def _check_folded_track_and_teleport(trajectory: np.ndarray) -> None:
+    folded = np.vstack((trajectory, trajectory[::-1] + np.array([0.0, 0.0, 1.0])))
+    reward = TrajectoryReward(folded)
+    reward.reset(folded[0], race_time_ms=0)
+    for step in range(1, 57):
+        point = folded[-1] if step % 2 else folded[0]
+        result = reward.step(_stationary_transition(point, 50.0 * step))
+        assert result.accepted_progress_delta_m == result.progress_reward == 0
+    result = reward.step(_stationary_transition(folded[100], 2850.0))
+    assert result.progress_reward == reward.progress_m == 0
+    reward.reset(folded[0], race_time_ms=0)
+    for step, point in enumerate(folded[1:], 1):
+        reward.step(_stationary_transition(point, 50.0 * step))
+        assert reward.progress_m == pytest.approx(step)
+
+
+def _check_reused_telemetry(trajectory: np.ndarray) -> None:
+    reward = TrajectoryReward(trajectory)
+    position = trajectory[0].copy()
+    reward.reset(position, race_time_ms=0)
+    with pytest.raises(ValueError, match="position"):
+        reward.step(_stationary_transition(np.full(3, np.nan), 50.0))
+    for step in range(1, 10):
+        position[:] = trajectory[step]
+        reward.step(_stationary_transition(position, 50.0 * step))
+        assert reward.progress_m == pytest.approx(step)
 
 
 def _task_aligned_reward(trajectory: np.ndarray) -> TrajectoryReward:

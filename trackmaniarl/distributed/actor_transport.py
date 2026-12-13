@@ -64,16 +64,24 @@ class PolicyReference:
         self._policy = policy
         self._epsilon = epsilon
         self._version = version
+        self._generation = ""
+
+    def snapshot(self) -> tuple[ReplicablePolicy, float, int, str]:
+        with self._lock:
+            return self._policy, self._epsilon, self._version, self._generation
 
     def get(self) -> tuple[ReplicablePolicy, float, int]:
         with self._lock:
             return self._policy, self._epsilon, self._version
 
-    def replace(self, policy: ReplicablePolicy, epsilon: float, version: int) -> None:
+    def replace(  # noqa: PLR0913 - generation belongs to the same atomic policy snapshot
+        self, policy: ReplicablePolicy, epsilon: float, version: int, generation: str = ""
+    ) -> None:
         with self._lock:
             self._policy = policy
             self._epsilon = epsilon
             self._version = version
+            self._generation = generation
 
 
 def is_retryable_rpc_error(exc: grpc.RpcError) -> bool:

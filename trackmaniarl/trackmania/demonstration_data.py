@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from trackmaniarl.trackmania._archive import save_new_archive
 from trackmaniarl.trackmania.actions import (
     build_brake_tap_action_table,
     continuous_control_to_discrete_indices_batch,
@@ -63,7 +64,12 @@ def _validate_shapes(demonstration: Demonstration) -> None:
 
 
 def _validate_timing(demonstration: Demonstration) -> None:
-    if demonstration.action_repeat_frames < 1 or demonstration.finish_time_s <= 0.0:
+    if (
+        type(demonstration.action_repeat_frames) is not int
+        or demonstration.action_repeat_frames < 1
+        or not np.isfinite(demonstration.finish_time_s)
+        or demonstration.finish_time_s <= 0.0
+    ):
         raise ValueError("demonstration timing metadata is invalid")
     interval = demonstration.decision_interval_ms
     if interval is not None and (not np.isfinite(interval) or interval <= 0.0):
@@ -74,6 +80,10 @@ def _validate_timing(demonstration: Demonstration) -> None:
 
 def _validate_actions(demonstration: Demonstration) -> None:
     action_count, table = build_brake_tap_action_table()
+    if demonstration.actions.dtype.kind not in "iu":
+        raise ValueError("demonstration actions must be integers")
+    if np.any(demonstration.controls[:, :2] < 0) or np.any(np.abs(demonstration.controls) > 1):
+        raise ValueError("demonstration control values outside the recorded range")
     if np.any(demonstration.actions < 0) or np.any(demonstration.actions >= action_count):
         raise ValueError("demonstration contains an invalid discrete action")
     quantized = continuous_control_to_discrete_indices_batch(demonstration.controls, table)
@@ -93,9 +103,7 @@ def _validate_race(demonstration: Demonstration) -> None:
 
 def save_demonstration(path: str | Path, demonstration: Demonstration) -> Path:
     target = _archive_path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(target, **_archive_arrays(demonstration))
-    return target
+    return save_new_archive(target, _archive_arrays(demonstration))
 
 
 def _archive_path(path: str | Path) -> Path:
@@ -173,12 +181,19 @@ def _validate_archive(data: Any) -> None:
 
 
 def _demonstration_from_archive(data: Any) -> Demonstration:
+    actions = data["actions"]
+    repeat = data["action_repeat_frames"]
+    if actions.dtype.kind not in "iu" or repeat.dtype.kind not in "iu" or repeat.ndim:
+        raise ValueError("demonstration actions and frame repeat must be integers")
+    for field in ("finish_time_s", "decision_interval_ms"):
+        if data[field].ndim or data[field].dtype.kind not in "iuf":
+            raise ValueError(f"invalid demonstration {field}")
     return Demonstration(
         map_uid=str(data["map_uid"].item()),
         geometry_sha256=str(data["geometry_sha256"].item()),
-        action_repeat_frames=int(data["action_repeat_frames"].item()),
+        action_repeat_frames=int(repeat.item()),
         frames=np.asarray(data["frames"], dtype=np.float32),
-        actions=np.asarray(data["actions"], dtype=np.int64),
+        actions=np.asarray(actions, dtype=np.int64),
         controls=np.asarray(data["controls"], dtype=np.float32),
         finish_time_s=float(data["finish_time_s"].item()),
         decision_interval_ms=float(data["decision_interval_ms"].item()) or None,

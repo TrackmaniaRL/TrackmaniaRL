@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from trackmaniarl.core.contracts import FeaturePipeline
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.environment_errors import EnvironmentPausedError
+from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironmentFactory
 from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.window_capture import WindowCaptureConfig, WindowsClientCapture
@@ -191,6 +192,19 @@ class VisionEnvironmentFactory:
             include_telemetry=self.include_telemetry,
             include_command_history=self.include_command_history,
         )
+
+    def validate_demonstration_set(
+        self, paths: tuple[Path, ...], pipeline: FeaturePipeline, spec: RunSpec
+    ) -> None:
+        from trackmaniarl.trackmania.imitation_learning.camera.config import camera_identity
+        from trackmaniarl.trackmania.imitation_learning.camera.replay import (
+            DrivingReplayContext,
+            validate_recordings,
+        )
+
+        identity = camera_identity(spec)
+        context = DrivingReplayContext(self.config, self.capture.model_dump(), pipeline)
+        validate_recordings(paths, context, identity["deployment_action_ids"])
 
     def load_demonstration(self, path: str | Path, pipeline: FeaturePipeline) -> list[Transition]:
         from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline

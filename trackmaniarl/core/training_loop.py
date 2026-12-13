@@ -183,6 +183,9 @@ def _run_to_completion(trainer: Trainer, session: _TrainingSession) -> TrainingR
         session.checkpoint_safe = True
     while session.counters.transitions < total and not trainer.stop_requested():
         _training_cycle(trainer, session)
+    # Persist a stable boundary even when the final readiness check reports
+    # starvation. Only a fully drained run can serve as a final benchmark.
+    _save_final_checkpoint(trainer, session)
     if not trainer.on_policy and not trainer.stop_requested():
         check_update_credit(
             trainer.run,
@@ -190,7 +193,6 @@ def _run_to_completion(trainer: Trainer, session: _TrainingSession) -> TrainingR
             session.counters.fractional_updates,
             updates=session.counters.updates,
         )
-    _save_final_checkpoint(trainer, session)
     if not trainer.stop_requested():
         _run_final_evaluation(trainer, session)
     if trainer.stop_requested():
@@ -448,7 +450,9 @@ def _run_pending_periodic_evaluation(trainer: Trainer, session: _TrainingSession
 def _save_final_checkpoint(trainer: Trainer, session: _TrainingSession) -> None:
     if not trainer.run.spec.training.save_final_checkpoint:
         return
-    checkpoint = trainer._write_checkpoint(session.counters)
+    checkpoint = trainer._write_checkpoint(
+        session.counters, training_completed=trainer._training_completed(session.counters)
+    )
     if not session.checkpoints or session.checkpoints[-1] != checkpoint:
         session.checkpoints.append(checkpoint)
 

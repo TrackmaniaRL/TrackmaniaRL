@@ -7,7 +7,9 @@ from math import isclose, isfinite
 from statistics import fmean, median, quantiles
 from typing import TYPE_CHECKING, Any
 
+from trackmaniarl.distributed.coordinator_history import log_history
 from trackmaniarl.distributed.coordinator_leaders import candidate_from_stats
+from trackmaniarl.distributed.trial_status import trial_status
 from trackmaniarl.trackmania.diagnostics import aggregate_progress_bins
 
 if TYPE_CHECKING:
@@ -39,7 +41,7 @@ def _bucket_key(bucket: float) -> str:
 
 def finish_evaluation_batch(coordinator: Coordinator, summaries: list[dict[str, Any]]) -> None:
     stats = _evaluation_batch_stats(summaries, coordinator._time_buckets)
-    coordinator.run.logger.log("eval/summary", stats, step=coordinator.counters.updates)
+    log_history(coordinator, "eval/summary", stats, coordinator.counters.journal_applied_frontier)
     _log_progress_bins(coordinator, stats)
     _log_evaluation_summary(coordinator, stats)
     candidate = candidate_from_stats(stats)
@@ -48,8 +50,9 @@ def finish_evaluation_batch(coordinator: Coordinator, summaries: list[dict[str, 
 
 
 def recover_evaluation_stop(coordinator: Coordinator, summaries: list[dict[str, Any]]) -> None:
-    """Reconstruct the early-stop decision without emitting replayed events."""
+    """Reconstruct early stopping and backfill only missing local history."""
     stats = _evaluation_batch_stats(summaries, coordinator._time_buckets)
+    log_history(coordinator, "eval/summary", stats, coordinator.counters.journal_applied_frontier)
     record_evaluation_stop(coordinator, stats)
 
 
@@ -92,7 +95,7 @@ def record_evaluation_stop(coordinator: Coordinator, stats: Mapping[str, float])
     required_finish_rate, maximum_median_s, required_batches = target
     finish_rate = stats["finish_rate"]
     median_s = stats["finish_time_median_s"]
-    passed = stats.get("race_clock_complete") == 1.0
+    passed = stats.get("race_clock_complete") == 1.0 and stats.get("plan_complete", 1.0) == 1.0
     passed = passed and isfinite(finish_rate) and 0.0 < finish_rate <= 1.0
     passed = passed and finish_rate >= required_finish_rate
     passed = passed and isfinite(median_s) and 0.0 < median_s <= maximum_median_s
@@ -142,6 +145,7 @@ def _evaluation_batch_stats(
     batch = _evaluation_batch(summaries, time_buckets_s)
     stats = {
         **_finish_stats(batch),
+        **_availability_stats(batch),
         **_failure_stats(batch),
         **_progress_stats(batch),
         **_control_stats(batch),
@@ -215,6 +219,29 @@ def _finish_stats(batch: _EvaluationBatch) -> dict[str, float | None]:
     }
 
 
+def _availability_stats(batch: _EvaluationBatch) -> dict[str, float | None]:
+    statuses = [trial_status(item) for item in batch.summaries]
+    valid = statuses.count("completed")
+    skipped = statuses.count("not_started")
+    started = batch.trials - skipped
+    errors = sum(
+        item.get("termination") == "telemetry_error" and trial_status(item) == "interrupted"
+        for item in batch.summaries
+    )
+    return {
+        "planned_trials": float(batch.trials),
+        "started_trials": float(started),
+        "not_started_trials": float(skipped),
+        "interrupted_trials": float(statuses.count("interrupted")),
+        "cancelled_trials": float(statuses.count("cancelled")),
+        "valid_trials": float(valid),
+        "plan_complete": float(valid == batch.trials),
+        "environment_availability": valid / batch.trials,
+        "finish_rate_valid": len(batch.finished_times) / valid if valid else None,
+        "telemetry_error_rate_started": errors / started if started else None,
+    }
+
+
 def _progress_stats(batch: _EvaluationBatch) -> dict[str, float | None]:
     peaks = [
         float(p) for item in batch.summaries if (p := item.get("peak_progress_pct")) is not None
@@ -273,6 +300,10 @@ def _driving_stats(batch: _EvaluationBatch) -> dict[str, float | None]:
         "control_brake_tap_fraction_mean": _summary_mean(summaries, "control/brake_tap_fraction"),
         "control_gas_fraction_mean": _summary_mean(summaries, "control/gas_fraction"),
         "control_steer_abs_mean": _summary_mean(summaries, "control/steer_abs_mean"),
+        "control_pedal_overlap_gt_025_fraction_mean": _summary_mean(
+            summaries, "control/pedal_overlap_gt_025_fraction"
+        ),
+        "control_pedal_coverage_mean": _summary_mean(summaries, "control/pedal_coverage"),
     }
 
 
@@ -296,8 +327,9 @@ def _collision_rate(batch: _EvaluationBatch, count_key: str, observed_key: str) 
     return collisions / batch.trials
 
 
-def _summary_mean(summaries: list[dict[str, Any]], metric: str) -> float:
-    return fmean(float(item.get(metric, 0.0)) for item in summaries)
+def _summary_mean(summaries: list[dict[str, Any]], metric: str) -> float | None:
+    values = [float(value) for item in summaries if (value := item.get(metric)) is not None]
+    return fmean(values) if values else None
 
 
 def _value_stats(batch: _EvaluationBatch) -> dict[str, float | None]:

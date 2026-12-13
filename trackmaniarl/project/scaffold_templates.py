@@ -157,12 +157,29 @@ uv run trackmaniarl smoke run.yaml --transitions 100
 After preparing geometry, start with `run-graph-qr-v1.yaml` or `run-graph-iqn-v1.yaml`.
 Each uses uniform one-step replay. The general LiDAR example in `run.yaml` is separate.
 
+## Telemetry and BC initialization
+
+Use `run-q.yaml`, `run-qr.yaml`, `run-iqn.yaml` or `run-fqf.yaml` for a
+33-field telemetry MLP with the corresponding value head. The four
+off-policy actor-critic profiles and PPO also have telemetry versions.
+
+All nine algorithms accept `train CONFIG --model-initialization-checkpoint
+BC_POLICY` for compatible encoders. Match `run-bc-lidar.yaml` to `-lidar`,
+`run-bc-vision.yaml` to `-vision` and `run-bc-lidar-vision.yaml` to
+`-lidar-vision`. Use `bc-best-validation.pt` and a fresh run. The LiDAR
+profiles mask current controls. Inspect `warm-start.json` before comparing
+training results. Resume later from the RL checkpoint.
+
 ## Actor-critic configurations
 
 `run-sac.yaml`, `run-redq.yaml` and `run-tqc.yaml` provide continuous telemetry
 actor-critic models. REDQ remains under verification. `run-sd-sac.yaml` uses a
 categorical actor with 78 actions. Configure your map and use that filename
 for validation, training, resume and benchmarking. No custom model code is required.
+
+The optional `run-sd-sac-comparison-v1.yaml` profile uses uniform replay,
+a 0.8 nat target and a 0.01 backup entropy coefficient. It reconstructs
+three experimental choices without claiming a historical score.
 
 ## Camera vision and PPO
 

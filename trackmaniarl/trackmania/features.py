@@ -14,6 +14,7 @@ import trackmaniarl.trackmania.lidar_geometry_features as lidar_geometry_feature
 import trackmaniarl.trackmania.lidar_observation as lidar_observation
 from trackmaniarl.builtins.features import GymnasiumObservationCollator
 from trackmaniarl.core.data import Transition
+from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
 from trackmaniarl.trackmania.lidar_feature_setup import (
     LidarFeatureAssets,
@@ -142,6 +143,7 @@ class LidarFeaturePipeline:
             configured.setdefault("base_dir", base_dir)
             config = LidarFeatureConfig.from_mapping(configured)
         validate_feature_config(config)
+        self._transfer_config = config
         self._set_core_config(config)
         self._set_feature_flags(config)
         self._set_assets(load_feature_assets(config), config)
@@ -235,6 +237,11 @@ class LidarFeaturePipeline:
         self._lookahead_line = self._guidance_lookahead_line()
         self._cumulative_distance = self._geometry_cumulative_distance()
         self.reset_episode()
+
+    def warm_start_metadata(self, spec: RunSpec) -> dict[str, Any]:
+        from trackmaniarl.trackmania.transfer import sensor_metadata
+
+        return sensor_metadata(spec, lidar=self._transfer_config)
 
     def reset_episode(self) -> None:
         self._history.clear()

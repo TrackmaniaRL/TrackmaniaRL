@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
@@ -39,6 +40,7 @@ class _REDQCriticStep:
 class RandomizedEnsembleSAC(TorchLearnerBase):
     """Research REDQ-SAC with random target subsets and delayed policy updates."""
 
+    checkpoint_progress = ("updates", "update_count")
     accepted_model_contracts = frozenset({ModelContract.ENSEMBLE_ACTOR_CRITIC})
     supports_sequence_training = False
     supports_n_step = False
@@ -54,6 +56,7 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
         super().__init__(
             model,
             model_factory=config.model_factory,
+            initialization=config,
             execution=config.execution,
             seed=config.seed,
         )
@@ -101,9 +104,10 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
 
     def _update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
         assert self.model is not None
-        prepared = continuous_batch(self._batch(batch))
+        prepared = continuous_batch(self._batch(batch), actor=self.model.actor)
         before = self._steps.copy()
         critic = self._critic_step(prepared)
+        priority = PriorityUpdate(prepared.source.transition_ids, critic.td_errors.cpu().tolist())
         self._optimize(critic.loss, self.critic_optimizer)
         self.update_count += 1
         actor_loss = self._actor_step(prepared)
@@ -113,8 +117,7 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
         if actor_loss is not None and metrics["actor_updates"]:
             metrics["loss/actor"] = float(actor_loss.item())
             metrics["loss/actor_per_update"] = metrics["loss/actor"]
-        priorities = critic.td_errors.cpu().tolist()
-        return metrics, PriorityUpdate(prepared.source.transition_ids, priorities)
+        return metrics, priority
 
     def _setup_entropy(self) -> None:
         alpha = self.entropy_coefficient
@@ -235,8 +238,9 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         assert self.model is not None
-        # Legacy scalar snapshots predate the entropy marker. A vector experiment
-        # must match its ordered temperatures and bounds before any state changes.
+        count = state["update_count"]
+        if type(count) is not int or count < 0:
+            raise ValueError("REDQ checkpoint update_count must be a non-negative integer")
         alpha = self.entropy_coefficient
         markers = {"redq_entropy_v1", "pedal_entropy_v1"}.intersection(state)
         legacy_scalar = not markers and isinstance(alpha, float)
@@ -245,7 +249,11 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
             or redq_temperature(state[self._entropy_marker]) != alpha
         ):
             raise ValueError("REDQ checkpoint entropy_coefficient does not match")
-        if isinstance(alpha, (tuple, list)):
+        if legacy_scalar:
+            logging.getLogger(__name__).warning(
+                "Legacy REDQ checkpoint has no temperature marker. Cannot verify scalar alpha."
+            )
+        if isinstance(self.model.actor, GaussianActor):
             for name in ("action_scale", "action_bias"):
                 expected = getattr(self.model.actor, name)
                 for key in ("model", "target_model"):
@@ -258,7 +266,7 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
         self.target_model.load_state_dict(state["target_model"])
         self.actor_optimizer.load_state_dict(deepcopy(state["actor_optimizer"]))
         self.critic_optimizer.load_state_dict(deepcopy(state["critic_optimizer"]))
-        self.update_count = int(state["update_count"])
+        self.update_count = count
         self._target_rng.set_state(state["target_rng"])
         self._restore_scaler(state["scaler"])
         self._restore_rng(state["rng"])

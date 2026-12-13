@@ -3,26 +3,35 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal
 
 import torch
 
 from trackmaniarl.algorithms.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.initialization import ActorInitialization, ActorInitializationOptions
 
 
 def _validate_float32_temperature(name: str, value: float, *, learned: bool) -> None:
     coefficient = torch.tensor(value, dtype=torch.float32)
     if not bool(torch.isfinite(coefficient) & (coefficient > 0)):
-        raise ValueError(f"SD-SAC {name} must remain finite and positive in float32")
+        raise ValueError(f"{name} must remain finite and positive in float32")
     if learned:
         # Initialization logs a float32 coefficient; bounds cast math.log(value).
         logs = torch.stack((coefficient.log(), torch.tensor(math.log(value), dtype=torch.float32)))
         restored = logs.exp()
         if not bool((torch.isfinite(restored) & (restored > 0)).all()):
-            raise ValueError(f"SD-SAC {name} must remain finite and positive after float32 log/exp")
+            raise ValueError(f"{name} must remain finite and positive after float32 log/exp")
 
 
-class SACOptions(TypedDict, total=False):
+def _positive_float(value: float) -> bool:
+    return (
+        type(value) in (float, int)
+        and 0 < value <= torch.finfo(torch.float32).max
+        and bool(torch.tensor(value, dtype=torch.float32) > 0)
+    )
+
+
+class SACOptions(ActorInitializationOptions, total=False):
     model_factory: Any | None
     target_tau: float
     learning_rate: float
@@ -34,7 +43,7 @@ class SACOptions(TypedDict, total=False):
 
 
 @dataclass(frozen=True, slots=True)
-class SACConfig:
+class SACConfig(ActorInitialization):
     model_factory: Any | None = None
     target_tau: float = 0.005
     learning_rate: float = 3e-4
@@ -46,8 +55,20 @@ class SACConfig:
 
     def validate(self) -> None:
         values = (self.target_tau, self.learning_rate, self.entropy_coefficient)
-        if min(values) <= 0.0 or self.target_tau > 1.0:
-            raise ValueError("target_tau, learning_rate, and entropy_coefficient must be positive")
+        if not all(_positive_float(v) for v in values) or self.target_tau > 1.0:
+            raise ValueError(
+                "target_tau, learning_rate, and entropy_coefficient must be finite and positive "
+                "in float32, with target_tau at most one"
+            )
+        if self.target_entropy is not None and (
+            type(self.target_entropy) not in (int, float)
+            or not math.isfinite(self.target_entropy)
+            or abs(self.target_entropy) > torch.finfo(torch.float32).max
+        ):
+            raise ValueError("target_entropy must be finite in float32")
+        _validate_float32_temperature(
+            "entropy_coefficient", self.entropy_coefficient, learned=self.learn_entropy_coefficient
+        )
 
 
 type REDQTemperature = float | list[float] | tuple[float, ...]
@@ -66,7 +87,7 @@ def redq_temperature(value: REDQTemperature) -> float | tuple[float, ...]:
     return coefficients if isinstance(value, (list, tuple)) else coefficients[0]
 
 
-class REDQOptions(TypedDict, total=False):
+class REDQOptions(ActorInitializationOptions, total=False):
     model_factory: Any | None
     target_tau: float
     learning_rate: float
@@ -78,7 +99,7 @@ class REDQOptions(TypedDict, total=False):
 
 
 @dataclass(frozen=True, slots=True)
-class REDQConfig:
+class REDQConfig(ActorInitialization):
     model_factory: Any | None = None
     target_tau: float = 0.005
     learning_rate: float = 3e-4
@@ -92,12 +113,18 @@ class REDQConfig:
         object.__setattr__(self, "entropy_coefficient", redq_temperature(self.entropy_coefficient))
 
     def validate(self) -> None:
-        if not (0 < self.target_tau <= 1 and 0 < self.learning_rate < math.inf):
+        if not (
+            _positive_float(self.target_tau)
+            and self.target_tau <= 1
+            and _positive_float(self.learning_rate)
+        ):
             raise ValueError(
                 "REDQ requires a finite positive learning rate and target_tau in (0, 1]"
             )
-        if self.target_subset_size < 1 or self.policy_update_interval < 1:
-            raise ValueError("target_subset_size and policy_update_interval must be positive")
+        for name in ("target_subset_size", "policy_update_interval"):
+            value = getattr(self, name)
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
 
 
 class TQCOptions(SACOptions, total=False):
@@ -110,8 +137,9 @@ class TQCConfig(SACConfig):
 
     def validate(self) -> None:
         SACConfig.validate(self)
-        if self.top_quantiles_to_drop_per_critic < 0:
-            raise ValueError("top_quantiles_to_drop_per_critic must be non-negative")
+        count = self.top_quantiles_to_drop_per_critic
+        if type(count) is not int or count < 0:
+            raise ValueError("top_quantiles_to_drop_per_critic must be a non-negative integer")
 
 
 class SDSACOptions(SACOptions, total=False):
@@ -154,9 +182,9 @@ class SDSACConfig(SACConfig):
             "entropy_coefficient_max": self.entropy_coefficient_max,
         }
         for name, value in positive.items():
-            if value is not None and (not math.isfinite(value) or value <= 0):
-                raise ValueError(f"SD-SAC {name} must be finite and positive")
-        for name in ("entropy_coefficient", "entropy_coefficient_min", "entropy_coefficient_max"):
+            if value is not None and not _positive_float(value):
+                raise ValueError(f"SD-SAC {name} must be finite and positive in float32")
+        for name in ("entropy_coefficient_min", "entropy_coefficient_max"):
             value = positive[name]
             if value is not None:
                 _validate_float32_temperature(name, value, learned=self.learn_entropy_coefficient)
@@ -188,7 +216,9 @@ class SDSACConfig(SACConfig):
         if self.actor_temperature not in {"learned", "entropy_matched"}:
             raise ValueError("actor_temperature must be 'learned' or 'entropy_matched'")
         backup = self.backup_entropy_coefficient
-        if backup is not None and (not math.isfinite(backup) or backup < 0):
+        if backup is not None and (
+            isinstance(backup, bool) or (backup != 0 and not _positive_float(backup))
+        ):
             raise ValueError("SD-SAC backup_entropy_coefficient must be finite and non-negative")
         if self.actor_temperature == "entropy_matched":
             self._validate_entropy_matched()

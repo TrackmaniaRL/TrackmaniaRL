@@ -8,8 +8,16 @@ from typing import Any
 
 import torch
 
+from trackmaniarl.algorithms.batch_validation import (
+    checked_observations,
+    continuous_actions,
+    validate_ids,
+    validate_samples,
+    validate_weights,
+)
 from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.core.pytree import PyTree
+from trackmaniarl.models.actors import GaussianActor
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,30 +45,37 @@ class EntropyRestoreTarget:
     device: torch.device
 
 
-def continuous_batch(batch: TrainingBatch) -> SACBatch:
+def continuous_batch(batch: TrainingBatch, *, actor: Any = None) -> SACBatch:
+    validate_samples(batch)
+    size = batch.rewards.shape[0]
+    validate_ids(batch.transition_ids, size)
+    weights = validate_weights(batch, size)
+    actions = continuous_actions(batch)
+    if isinstance(actor, GaussianActor) and actions.shape[-1] != actor.mean.out_features:
+        raise ValueError("action width must match the GaussianActor distribution")
+    checked = checked_observations(batch, batch.bootstrap_discounts)
+    return _sac_batch(checked, actions, weights)
+
+
+def discrete_batch(batch: TrainingBatch) -> SACBatch:
+    return _sac_batch(
+        batch, tensor(batch.actions, "actions").long().reshape(-1), batch.importance_weights
+    )
+
+
+def _sac_batch(
+    batch: TrainingBatch, actions: torch.Tensor, weights: torch.Tensor | None
+) -> SACBatch:
     if batch.metadata.get("n_step", 1) != 1:
         raise ValueError("SAC targets require n_step=1 to include entropy at every decision")
     return SACBatch(
         batch,
         batch.observations,
-        tensor(batch.actions, "actions").float(),
+        actions,
         tensor(batch.rewards, "rewards").float().reshape(-1),
         batch.next_observations,
         tensor(batch.bootstrap_discounts, "bootstrap_discounts").float().reshape(-1),
-        batch.importance_weights if isinstance(batch.importance_weights, torch.Tensor) else None,
-    )
-
-
-def discrete_batch(batch: TrainingBatch) -> SACBatch:
-    prepared = continuous_batch(batch)
-    return SACBatch(
-        prepared.source,
-        prepared.observations,
-        prepared.actions.long().reshape(-1),
-        prepared.rewards,
-        prepared.next_observations,
-        prepared.discounts,
-        prepared.weights,
+        weights,
     )
 
 

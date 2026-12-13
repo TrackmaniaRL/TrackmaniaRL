@@ -41,9 +41,12 @@ class _PreparedUpdate:
 def learn(coordinator: Coordinator) -> None:
     loop = _LearningLoop(coordinator, _BatchPrefetcher(coordinator.run))
     try:
-        while _learning_needed(loop):
-            if not _learning_step(loop):
-                break
+        _run_loop(loop)
+        # No successful ACK may fall between the last empty-WAL check
+        # and the final snapshot. Recheck once in-flight appends finish.
+        close_admission(coordinator)
+        if coordinator._evaluation_stop_reason is None:
+            _run_loop(loop)
     finally:
         loop.prefetcher.close()
     if (
@@ -57,6 +60,36 @@ def learn(coordinator: Coordinator) -> None:
             coordinator.counters.update_credit,
             updates=coordinator.counters.updates,
         )
+
+
+def close_admission(coordinator: Coordinator) -> None:
+    with coordinator._admission:
+        coordinator._admission_closed = True
+        coordinator._admission.wait_for(lambda: not coordinator._active_submissions)
+
+
+def _run_loop(loop: _LearningLoop) -> None:
+    while _learning_needed(loop):
+        if not _learning_step(loop):
+            break
+
+
+def settle_recovery_credit(coordinator: Coordinator) -> None:
+    """Apply strict updates owed before exposing the next durable row."""
+    if not coordinator.run.spec.distributed.strict_update_budget:
+        return
+    if coordinator._evaluation_stop_reason is not None or coordinator.counters.update_credit < 1:
+        return
+    loop = _LearningLoop(coordinator, _BatchPrefetcher(coordinator.run))
+    try:
+        while coordinator.counters.update_credit >= 1.0 and replay_ready(
+            coordinator.run, coordinator.counters.transitions
+        ):
+            if coordinator._external_stop_requested():
+                raise InterruptedError("Stopped during strict journal replay")
+            _perform_update(loop)
+    finally:
+        loop.prefetcher.close()
 
 
 def _learning_needed(loop: _LearningLoop) -> bool:
@@ -118,8 +151,12 @@ def _perform_update(loop: _LearningLoop) -> None:
     coordinator.counters.updates += 1
     coordinator.counters.update_credit -= 1.0
     coordinator._checkpoint_safe = True
+    if coordinator.counters.update_credit < 1.0:
+        coordinator._recovered_credit = False
     coordinator._metrics.add(_update_metrics(update))
     emit_metrics_if_ready(coordinator)
+    if coordinator._recovering:
+        return
     _log_progress(coordinator, coordinator.run.spec.training.total_transitions)
     _checkpoint_if_due(coordinator)
     coordinator._publish_policy()

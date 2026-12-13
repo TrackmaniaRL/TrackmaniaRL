@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -7,6 +8,7 @@ import numpy as np
 import pytest
 import yaml
 
+from tests.integration.runtime._sensor_matrix import ALGORITHMS, assert_action, compact_model
 from tests.integration.runtime.core_runtime_support import assert_sensor_training
 from tests.unit.trackmania._lidar_fixtures import _asset
 from trackmaniarl.core.spec import RunSpec
@@ -35,7 +37,7 @@ class SensorEnvironment:
 
     def step(self, action: Any) -> tuple[Any, float, bool, bool, dict[str, Any]]:
         self.steps += 1
-        assert np.isfinite(action).all()
+        assert_action(action)
         return self._observation(), 1.0, False, self.steps == 3, {}
 
     def close(self) -> None:
@@ -52,10 +54,10 @@ class SensorEnvironmentFactory:
 
 def test_sensor_update_train_and_resume(tmp_path: Path, subtests: pytest.Subtests) -> None:
     geometry = _asset(tmp_path)
-    for algorithm, fusion in (("iqn", True), ("sac", False), ("ppo", True)):
+    for algorithm, fusion in product(ALGORITHMS, (False, True)):
         with subtests.test(algorithm=algorithm, fusion=fusion):
             config = yaml.safe_load(_trackmania_sensor_config(algorithm, fusion=fusion))
-            config["artifacts_dir"] = str(tmp_path / algorithm)
+            config["artifacts_dir"] = str(tmp_path / config["run_id"])
             spec = _sensor_spec(config, geometry, algorithm)
             branches = ("vision.convolution", "lidar.sensor") if fusion else ("sensor",)
             assert_sensor_training(spec, branches)
@@ -76,10 +78,7 @@ def _sensor_spec(config: dict[str, Any], geometry: Path, algorithm: str) -> RunS
         "kwargs": {"fusion": fusion},
     }
     components["replay_store"]["kwargs"] = {"capacity": 16}
-    learner = components["learner"]["kwargs"]
-    learner["execution"] = {"device": "cpu", "precision": "float32"}
-    if algorithm == "ppo":
-        learner.update(update_epochs=1, minibatch_size=4)
+    compact_model(components, algorithm)
     config["training"].update(
         total_transitions=8,
         batch_size=1 if algorithm == "ppo" else 2,

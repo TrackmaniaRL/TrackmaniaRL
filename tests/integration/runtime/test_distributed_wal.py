@@ -6,6 +6,17 @@ from typing import Any, cast
 import pytest
 from google.protobuf.wrappers_pb2 import BytesValue
 
+from tests.integration.runtime.distributed_recovery_checks import (
+    assert_admission,
+    assert_batch_history,
+    assert_bootstrap_checkpoint,
+    assert_close_barrier,
+    assert_damaged_backup_rejected,
+    assert_metric_tail,
+    assert_quarantine_copy,
+    assert_rewind_rejected,
+    assert_strict_recovery,
+)
 from tests.integration.runtime.distributed_runtime_support import (
     _DISTRIBUTED_TOKEN,
     _Context,
@@ -74,11 +85,13 @@ def _append_journal_transitions(coordinator: Coordinator, count: int) -> None:
 
 
 def test_corrupt_recovery_row_emits_wal_error(tmp_path: Path) -> None:
+    assert_damaged_backup_rejected(tmp_path / "damaged")
+    assert_quarantine_copy(tmp_path / "recovery")
     coordinator = _coordinator(tmp_path, "corrupt-recovery")
     coordinator.journal.append("session", 0, b"not-a-wire-payload")
 
     try:
-        with pytest.raises(ValueError, match="wire payload"):
+        with pytest.raises(ValueError, match=r"row 1.*wire payload"):
             coordinator._recover_journal(0)
 
         incident = dict(coordinator.run.logger.records)["distributed/wal_error"]
@@ -90,6 +103,7 @@ def test_corrupt_recovery_row_emits_wal_error(tmp_path: Path) -> None:
 
 
 def test_checkpoint_prunes_only_applied_frontier_and_recovers_tail(tmp_path: Path) -> None:
+    assert_bootstrap_checkpoint(tmp_path / "bootstrap")
     first = _coordinator(tmp_path, "crash-recovery")
     _append_journal_transitions(first, 2)
     first._drain_rollouts(1)
@@ -100,6 +114,10 @@ def test_checkpoint_prunes_only_applied_frontier_and_recovers_tail(tmp_path: Pat
     assert first.run.logger.events.count("train/checkpoint_completed") == 1
     _close(first)
     _assert_restored_tail(tmp_path, checkpoint)
+    assert_rewind_rejected(tmp_path / "rewind")
+    assert_strict_recovery(tmp_path / "strict")
+    assert_batch_history(tmp_path / "history")
+    assert_metric_tail(tmp_path / "metrics")
 
 
 def _assert_restored_tail(tmp_path: Path, checkpoint: Path) -> None:
@@ -115,6 +133,8 @@ def _assert_restored_tail(tmp_path: Path, checkpoint: Path) -> None:
 
 
 def test_submit_retry_after_lost_response_is_ingested_exactly_once(tmp_path: Path) -> None:
+    assert_admission(tmp_path / "validation")
+    assert_close_barrier(tmp_path / "barrier")
     coordinator = _coordinator(tmp_path, "lost-submit-response")
     payload = _payload(0, _TransitionState.CONTINUES)
     payload["transitions"][0]["reward"] = 1.0

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from bisect import bisect_left
 from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from trackmaniarl.core.replay.batches import (
     _materialize_batch,
 )
 from trackmaniarl.core.replay.store import InMemoryReplayStore, _is_demo
+from trackmaniarl.core.replay.store_support import _ReplayChange
 
 
 class DemoMixSampler:
@@ -34,6 +36,7 @@ class DemoMixSampler:
         self.min_demo_fraction = config.min_demo_fraction
         self.max_demo_fraction = config.max_demo_fraction
         self._rng = random.Random(seed)
+        self._index: _DemoIndex | None = None
 
     def _bounds(self, batch_size: int) -> tuple[int, int]:
         # Preserve decimal configuration boundaries such as 0.14 * 100 = 14.
@@ -46,10 +49,8 @@ class DemoMixSampler:
         minimum, maximum = self._bounds(request.batch_size)
         if minimum > maximum:
             raise ValueError("No integer demo count satisfies the configured fractions")
-        if minimum:
-            ids = _eligible_n_step_ids(store, request)
-            if len(self._demo_ids(store, ids)) < minimum:
-                raise ValueError(f"Need {minimum} eligible demonstrations before training")
+        if minimum and len(self._pools(store, request).demos) < minimum:
+            raise ValueError(f"Need {minimum} eligible demonstrations before training")
 
     def can_sample(self, store: ReplayStore, request: BatchRequest) -> bool:
         if request.sequence_length != 1 or len(store) < request.batch_size:
@@ -58,26 +59,28 @@ class DemoMixSampler:
         if minimum > maximum:
             return False
 
-        def fits(demos: int, online: int) -> bool:
-            return demos >= minimum and online >= request.batch_size - min(demos, maximum)
+        partition = self._pools(store, request)
+        demos = len(partition.demos)
+        return demos >= minimum and len(partition.online) >= request.batch_size - min(
+            demos, maximum
+        )
 
-        if type(store) is InMemoryReplayStore:
-            # Stop once the batch fits. Further demonstrations can only lower
-            # the number of online rows needed by the greedy allocation.
-            with store.sampling_transaction():
-                demos = online = 0
-                for item in store.available_id_range():
-                    if not store.is_n_step_eligible(item, request.n_step):
-                        continue
-                    if store.demo_flags([item])[0]:
-                        demos += 1
-                    else:
-                        online += 1
-                    if demos + online >= request.batch_size and fits(demos, online):
-                        return True
-                return False
-        partition = self._partition(store, _eligible_n_step_ids(store, request))
-        return fits(len(partition.demos), len(partition.online))
+    def _pools(self, store: ReplayStore, request: BatchRequest) -> _DemoPartition:
+        if type(store) is not InMemoryReplayStore:
+            return self._partition(store, _eligible_n_step_ids(store, request))
+        with store.sampling_transaction():
+            index = self._index
+            if index is None or index.store is not store or index.n_step != request.n_step:
+                index = _DemoIndex(store, request.n_step)
+                self._index = index
+            revision, changes = store.changes_since(index.revision)
+            if changes is None:
+                index.pools = self._partition(store, _eligible_n_step_ids(store, request))
+            else:
+                index.update(changes)
+            index.revision = revision
+            assert index.pools is not None
+            return index.pools
 
     def sample(self, store: ReplayStore, request: BatchRequest) -> TrainingBatch:
         if request.sequence_length != 1:
@@ -86,12 +89,10 @@ class DemoMixSampler:
             store.sampling_transaction() if type(store) is InMemoryReplayStore else nullcontext()
         )
         with transaction:
-            transition_ids = _eligible_n_step_ids(store, request)
-            if len(transition_ids) < request.batch_size:
-                raise RuntimeError(
-                    f"Need {request.batch_size} transitions, replay has {len(transition_ids)}"
-                )
-            partition = self._partition(store, transition_ids)
+            partition = self._pools(store, request)
+            total = len(partition.demos) + len(partition.online)
+            if total < request.batch_size:
+                raise RuntimeError(f"Need {request.batch_size} transitions, replay has {total}")
             chosen, demo_count = self._choose(partition, request.batch_size)
             self._rng.shuffle(chosen)
             metadata = {"sampling": "demo_mix", "demo_fraction": demo_count / request.batch_size}
@@ -100,10 +101,17 @@ class DemoMixSampler:
         return _collate_materialized_batch(build, materialized)
 
     def _partition(self, store: ReplayStore, transition_ids: list[int]) -> _DemoPartition:
-        demos = self._demo_ids(store, transition_ids)
-        demo_indices = set(demos)
-        online = [item for item in transition_ids if item not in demo_indices]
-        return _DemoPartition(demos, online)
+        flags = getattr(store, "demo_flags", None)
+        demo_flags = (
+            flags(transition_ids)
+            if callable(flags)
+            else [_is_demo(value.info) for value in store.get(transition_ids)]
+        )
+        demos: list[int] = []
+        online: list[int] = []
+        for item, demo in zip(transition_ids, demo_flags, strict=True):
+            (demos if demo else online).append(item)
+        return _DemoPartition(_IdPool(demos), _IdPool(online))
 
     def _choose(self, partition: _DemoPartition, batch_size: int) -> tuple[list[int], int]:
         minimum, maximum = self._bounds(batch_size)
@@ -119,27 +127,9 @@ class DemoMixSampler:
             raise RuntimeError(
                 f"Need {online_count} online transitions, replay has {len(partition.online)}"
             )
-        chosen = self._rng.sample(partition.demos, demo_count)
-        chosen.extend(self._rng.sample(partition.online, online_count))
+        chosen = partition.demos.sample(self._rng, demo_count)
+        chosen.extend(partition.online.sample(self._rng, online_count))
         return chosen, demo_count
-
-    @staticmethod
-    def _demo_ids(store: ReplayStore, transition_ids: list[int]) -> list[int]:
-        flags = getattr(store, "demo_flags", None)
-        if callable(flags):
-            return [
-                transition_id
-                for transition_id, is_demo in zip(
-                    transition_ids, flags(transition_ids), strict=True
-                )
-                if is_demo
-            ]
-        items = store.get(transition_ids)
-        return [
-            transition_id
-            for transition_id, value in zip(transition_ids, items, strict=True)
-            if _is_demo(value.info)
-        ]
 
     def update_priorities(self, update: PriorityUpdate) -> None:
         del update
@@ -149,6 +139,7 @@ class DemoMixSampler:
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         self._rng.setstate(state["rng"])
+        self._index = None
 
 
 class _DemoMixOptions(TypedDict):
@@ -171,5 +162,63 @@ class _DemoMixConfig:
 
 @dataclass(frozen=True, slots=True)
 class _DemoPartition:
-    demos: list[int]
-    online: list[int]
+    demos: _IdPool
+    online: _IdPool
+
+
+@dataclass(slots=True)
+class _IdPool:
+    """FIFO order makes a warm cache draw the same IDs as a rebuilt checkpoint."""
+
+    ids: list[int]
+    start: int = 0
+
+    def __len__(self) -> int:
+        return len(self.ids) - self.start
+
+    def sample(self, rng: random.Random, count: int) -> list[int]:
+        return [self.ids[i] for i in rng.sample(range(self.start, len(self.ids)), count)]
+
+    def set_eligible(self, item: int, *, eligible: bool) -> None:
+        index = bisect_left(self.ids, item, lo=self.start)
+        present = index < len(self.ids) and self.ids[index] == item
+        if eligible == present:
+            return
+        if eligible:
+            self.ids.insert(index, item)
+        elif index == self.start:
+            # Avoid shifting the entire list on every eviction.
+            self.start += 1
+            if self.start * 2 >= len(self.ids):
+                del self.ids[: self.start]
+                self.start = 0
+        else:
+            del self.ids[index]
+
+
+@dataclass(slots=True)
+class _DemoIndex:
+    store: InMemoryReplayStore
+    n_step: int
+    revision: int | None = None
+    pools: _DemoPartition | None = None
+
+    def update(self, changes: list[_ReplayChange]) -> None:
+        assert self.pools is not None
+        affected: set[int] = set()
+        for change in changes:
+            if change.evicted is not None:
+                self.pools.demos.set_eligible(change.evicted, eligible=False)
+                self.pools.online.set_eligible(change.evicted, eligible=False)
+            if change.appended is not None:
+                affected.update(self.store.affected_n_step_starts(change.appended, self.n_step))
+            if change.evicted_previous is not None and self.n_step > 1:
+                affected.update(
+                    self.store.affected_n_step_starts(change.evicted_previous, self.n_step - 1)
+                )
+        if not affected:
+            return
+        ids = sorted(affected)
+        for item, demo in zip(ids, self.store.demo_flags(ids), strict=True):
+            pool = self.pools.demos if demo else self.pools.online
+            pool.set_eligible(item, eligible=self.store.is_n_step_eligible(item, self.n_step))

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from trackmaniarl.commands.evaluation import _apply_benchmark_gate
+from trackmaniarl.commands.evaluation import _apply_benchmark_gate, _checked_artifact_trials
 from trackmaniarl.core.spec import EvaluationMapSpec, EvaluationSuiteSpec
 
 
@@ -70,6 +70,7 @@ def test_optional_mean_gate_is_strict() -> None:
 def test_runtime_gate_requires_complete_coverage(subtests: pytest.Subtests) -> None:
     times = [36.6] * 10
     evaluation = _suite(None, 100.0)
+    _check_trial_coverage(evaluation)
     _apply_benchmark_gate(_finished_trials(times), _metrics(times), evaluation)
     for field, invalid in (
         ("step_race_time_measurement_count", 0),
@@ -105,3 +106,33 @@ def test_elapsed_fallback_is_diagnostic_only() -> None:
         _apply_benchmark_gate(trials, _metrics([0.001] * 10), _suite(1.0))
     gate = _suite(None).model_copy(update={"target_median_s": None})
     _apply_benchmark_gate(trials, _metrics([0.001] * 10), gate)
+
+    exact = _suite(None).model_copy(update={"trials_per_map": 25, "min_finish_rate": 0.56})
+    dnf = dict(trials[0], finished=False, finish_time_s=None, finish_time_source=None)
+    _apply_benchmark_gate(_finished_trials([30.0] * 14) + [dnf] * 11, {}, exact)
+    with pytest.raises(RuntimeError):
+        _apply_benchmark_gate(_finished_trials([30.0] * 13) + [dnf] * 12, {}, exact)
+    with pytest.raises(RuntimeError):
+        _apply_benchmark_gate([dnf] * 25, {}, exact.model_copy(update={"min_finish_rate": 0.0}))
+
+
+def _check_trial_coverage(suite: EvaluationSuiteSpec) -> None:
+    trials = [
+        dict(trial, map_id="test-map", map_uid="test-map-uid", trial_index=i)
+        for i, trial in enumerate(_finished_trials([35.0] * 10))
+    ]
+    artifact = {"checkpoint": "best.pt", "trials": trials}
+    assert _checked_artifact_trials(artifact, suite, Path("best.pt")) == trials
+    for changes in (
+        {"trial_index": 1},
+        {"trial_index": False},
+        {"finished": "false"},
+        {"map_uid": "wrong"},
+    ):
+        rows = [dict(trials[0], **changes), *trials[1:]]
+        with pytest.raises(RuntimeError, match="benchmark artifact"):
+            _checked_artifact_trials({**artifact, "trials": rows}, suite, Path("best.pt"))
+    with pytest.raises(RuntimeError, match="exactly 10"):
+        _checked_artifact_trials({**artifact, "trials": trials[:1]}, suite, Path("best.pt"))
+    with pytest.raises(RuntimeError, match="checkpoint"):
+        _checked_artifact_trials(artifact, suite, Path("other.pt"))

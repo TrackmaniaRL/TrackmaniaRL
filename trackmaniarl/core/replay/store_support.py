@@ -119,6 +119,13 @@ class _TreeColumns:
             f"got {type(value).__name__}"
         )
 
+    def schema(self) -> _TreeColumns:
+        result = _TreeColumns.__new__(_TreeColumns)
+        result.capacity = 0
+        result.spec = self.spec
+        result.arrays = [array[:0].copy() for array in self.arrays]
+        return result
+
     def prepare(self, value: Any) -> list[np.ndarray[Any, Any]]:
         """Check the entire row before any live column or index can be replaced."""
         leaves: list[np.ndarray[Any, Any]] = []
@@ -145,7 +152,7 @@ class _TreeColumns:
                 self._prepare_node(child, item, leaves)
             return
         array, _ = self._leaf(value)
-        if array.shape != spec[4] or array.dtype.str != spec[3]:
+        if array.shape != spec[4] or array.dtype != self.arrays[spec[1]].dtype:
             raise TypeError("Replay PyTree leaf shape or dtype changed after allocation")
         # An object array's data buffer contains references, so assigning it
         # directly would retain ownership of mutable caller-supplied elements.
@@ -176,11 +183,10 @@ class _TreeColumns:
             array = np.array(value, copy=True, order="C") if owned else np.asarray(value)
             return torch.from_numpy(array)
         if spec[2] == "ndarray":
+            # Indexed 0-D records are writable np.void views even without object fields.
+            if spec[4] == ():
+                value = self.arrays[spec[1]][slot : slot + 1].reshape(())
             if self.arrays[spec[1]].dtype.hasobject:
-                # NumPy indexes a zero-dimensional structured array column as
-                # np.void; preserve the original ndarray container and shape.
-                if spec[4] == () and not isinstance(value, np.ndarray):
-                    value = np.asarray(value)
                 return tree_snapshot(value) if owned else value
             return value.copy(order="C") if owned and isinstance(value, np.ndarray) else value
         return value.item()
@@ -216,4 +222,14 @@ class _TreeColumns:
 
 
 def _is_demo(info: Mapping[str, Any]) -> bool:
-    return bool(info.get("is_demo", False))
+    flag = info.get("is_demo", False)
+    if not isinstance(flag, (bool, np.bool_)):
+        raise ValueError("Replay is_demo must be boolean")
+    return bool(flag)
+
+
+def has_episode_id(store: _IncrementalReplayStore, candidate: TransitionId) -> bool:
+    check = getattr(store, "has_episode_id", None)
+    if callable(check):
+        return bool(check(candidate))
+    return store.get([candidate])[0].episode_id is not None

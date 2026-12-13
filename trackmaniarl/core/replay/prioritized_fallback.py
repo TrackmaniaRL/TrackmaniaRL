@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from math import isfinite
 from typing import TYPE_CHECKING
 
 from trackmaniarl.core.contracts import ReplayStore
@@ -43,7 +44,7 @@ class _FallbackFlags:
 class _FallbackSelection:
     sampler: PrioritizedSampler
     transition_ids: list[TransitionId]
-    probabilities: list[float]
+    weights: list[float]
     expert_by_id: Mapping[TransitionId, bool]
     batch_size: int
     expert_fraction: float
@@ -90,11 +91,11 @@ def _sample_locked(context: _FallbackContext) -> _FallbackResult:
     prioritized_state._synchronize_fallback(context.sampler, transition_ids)
     transitions = context.store.get(transition_ids)
     flags = _fallback_flags(context.sampler, transition_ids, transitions)
-    probabilities = _fallback_probabilities(context.sampler, transition_ids, flags.elite)
+    weights = [_scaled_priority(context.sampler, item, flags.elite) for item in transition_ids]
     selection = _FallbackSelection(
         context.sampler,
         transition_ids,
-        probabilities,
+        weights,
         flags.expert,
         context.request.batch_size,
         context.sampler._expert_fraction_at(context.request.transition_count),
@@ -130,21 +131,6 @@ def _is_expert(sampler: PrioritizedSampler, transition: Transition) -> bool:
     return sampler.expert_demo_time_s is not None and lap_time <= sampler.expert_demo_time_s
 
 
-def _fallback_probabilities(
-    sampler: PrioritizedSampler,
-    transition_ids: list[TransitionId],
-    elite_by_id: Mapping[TransitionId, bool],
-) -> list[float]:
-    scaled = [_scaled_priority(sampler, item, elite_by_id) for item in transition_ids]
-    total = sum(scaled)
-    probabilities = (
-        [weight / total for weight in scaled]
-        if total > 0.0
-        else [1 / len(transition_ids)] * len(transition_ids)
-    )
-    return _mix_uniform(sampler, probabilities)
-
-
 def _scaled_priority(
     sampler: PrioritizedSampler,
     transition_id: TransitionId,
@@ -154,7 +140,13 @@ def _scaled_priority(
     return float(sampler._fallback_priorities[transition_id] ** sampler.alpha * boost)
 
 
-def _mix_uniform(sampler: PrioritizedSampler, probabilities: list[float]) -> list[float]:
+def _probabilities(sampler: PrioritizedSampler, weights: Sequence[float]) -> list[float]:
+    # Normalize inside the selected population, never against a different
+    # stratum whose total weight may be many orders of magnitude larger.
+    total = sum(weights)
+    if not total > 0.0 or not isfinite(total):
+        raise ValueError("Prioritized replay group must have positive finite mass")
+    probabilities = [weight / total for weight in weights]
     if not sampler.uniform_mix:
         return probabilities
     uniform = 1.0 / len(probabilities)
@@ -177,12 +169,13 @@ def _stratified_fallback_choices(
 def _unstratified_choices(
     selection: _FallbackSelection,
 ) -> tuple[list[TransitionId], list[float]]:
+    probabilities = _probabilities(selection.sampler, selection.weights)
     chosen = selection.sampler._rng.choices(
         selection.transition_ids,
-        weights=selection.probabilities,
+        weights=probabilities,
         k=selection.batch_size,
     )
-    by_id = dict(zip(selection.transition_ids, selection.probabilities, strict=True))
+    by_id = dict(zip(selection.transition_ids, probabilities, strict=True))
     return chosen, [by_id[transition_id] for transition_id in chosen]
 
 
@@ -207,7 +200,7 @@ def _sample_group(
         label = "expert demonstration" if request.expert else "non-expert"
         raise RuntimeError(f"Prioritized replay has no {label} transitions")
     ids, weights = zip(*candidates, strict=True)
-    conditional = [weight / sum(weights) for weight in weights]
+    conditional = _probabilities(selection.sampler, weights)
     selected = selection.sampler._rng.choices(ids, weights=conditional, k=request.count)
     by_id = dict(zip(ids, conditional, strict=True))
     fraction = request.count / (counts.expert + counts.non_expert)
@@ -217,10 +210,10 @@ def _sample_group(
 def _group_candidates(
     selection: _FallbackSelection, request: _GroupRequest
 ) -> list[tuple[TransitionId, float]]:
-    pairs = zip(selection.transition_ids, selection.probabilities, strict=True)
+    pairs = zip(selection.transition_ids, selection.weights, strict=True)
     return [
-        (transition_id, probability)
-        for transition_id, probability in pairs
+        (transition_id, weight)
+        for transition_id, weight in pairs
         if selection.expert_by_id[transition_id] is request.expert
     ]
 

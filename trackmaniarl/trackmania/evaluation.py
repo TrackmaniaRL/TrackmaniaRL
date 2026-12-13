@@ -11,7 +11,6 @@ from datetime import UTC, datetime
 from math import isfinite
 from numbers import Real
 from pathlib import Path
-from statistics import median
 from time import perf_counter, sleep
 from typing import Any, cast
 
@@ -66,6 +65,11 @@ _TRIAL_FIELDS = (
     "controller_apply_ms",
     "telemetry_wait_ms",
     "control_brake_tap_fraction",
+    "issued_control_measurement_count",
+    "issued_control_measurements_valid",
+    "issued_gas_mean",
+    "issued_brake_mean",
+    "issued_pedal_overlap_gt_025_fraction",
     "step_race_time_ms_p99",
     "step_race_time_ms_max",
     "step_race_time_measurement_count",
@@ -264,8 +268,7 @@ class TrackmaniaEvaluator:
             set_evaluation_map(map_spec)
 
     def _evaluation_metrics(self, results: list[EvaluationResult]) -> dict[str, float]:
-        metrics = dict(aggregate_results(results))
-        metrics["eval/median_finish_time_s"] = self._median_finished(results)
+        metrics = dict(aggregate_results(results, time_buckets_s=self.suite.time_buckets_s))
         metrics.update(
             {
                 key: value
@@ -276,13 +279,6 @@ class TrackmaniaEvaluator:
             }
         )
         return metrics
-
-    @staticmethod
-    def _median_finished(results: list[EvaluationResult]) -> float:
-        times = [
-            result.finish_time_s for result in results if result.finished and result.finish_time_s
-        ]
-        return float(median(times)) if times else 0.0
 
     def _evaluate_episode(self, request: _EpisodeRequest) -> EvaluationResult:
         context = self._episode_context(request)

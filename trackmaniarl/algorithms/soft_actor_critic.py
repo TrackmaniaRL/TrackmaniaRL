@@ -65,6 +65,7 @@ class SoftActorCritic(TorchLearnerBase):
         super().__init__(
             model,
             model_factory=config.model_factory,
+            initialization=config,
             execution=config.execution,
             seed=config.seed,
         )
@@ -109,14 +110,17 @@ class SoftActorCritic(TorchLearnerBase):
 
     def _update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
         assert self.model is not None
-        prepared = continuous_batch(self._batch(batch))
+        prepared = continuous_batch(self._batch(batch), actor=self.model.actor)
         alpha = alpha_value(self.log_alpha, self.initial_entropy_coefficient, self.device)
         critic = self._critic_step(prepared, alpha)
+        priority = PriorityUpdate(
+            prepared.source.transition_ids, critic.td_error.detach().cpu().tolist()
+        )
         self._optimize(critic.loss, self.critic_optimizer)
         actor_loss, log_probabilities = self._actor_step(prepared, alpha)
         alpha_loss = self._entropy_loss(prepared.actions, log_probabilities)
         polyak_update(self.model, self.target_model, self.target_tau)
-        return self._update_result(prepared, _SACUpdate(critic, actor_loss, alpha_loss, alpha))
+        return self._update_result(priority, _SACUpdate(critic, actor_loss, alpha_loss, alpha))
 
     def _critic_step(self, batch: SACBatch, alpha: torch.Tensor) -> _CriticStep:
         targets = self._critic_targets(batch, alpha)
@@ -197,7 +201,7 @@ class SoftActorCritic(TorchLearnerBase):
 
     @staticmethod
     def _update_result(
-        batch: SACBatch, update: _SACUpdate
+        priority: PriorityUpdate, update: _SACUpdate
     ) -> tuple[Mapping[str, float], PriorityUpdate]:
         metrics = {
             "loss/actor": float(update.actor_loss.item()),
@@ -205,8 +209,7 @@ class SoftActorCritic(TorchLearnerBase):
             "loss/entropy": float(update.alpha_loss.item()),
             "state/alpha": float(update.alpha.item()),
         }
-        priorities = update.critic.td_error.detach().cpu().tolist()
-        return metrics, PriorityUpdate(batch.source.transition_ids, priorities)
+        return metrics, priority
 
     def policy(self) -> TorchPolicy:
         assert self.model is not None

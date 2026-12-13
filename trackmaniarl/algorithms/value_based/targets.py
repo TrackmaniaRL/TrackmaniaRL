@@ -20,13 +20,16 @@ class BootstrapInputs:
 
 
 def rescale_value(value: torch.Tensor) -> torch.Tensor:
-    return value.sign() * ((value.abs() + 1.0).sqrt() - 1.0) + _VALUE_RESCALING_EPSILON * value
+    # Rationalize both roots so tiny TD signals retain their sign in float32.
+    return value / ((1.0 + value.abs()).sqrt() + 1.0) + _VALUE_RESCALING_EPSILON * value
 
 
 def inverse_rescale_value(value: torch.Tensor) -> torch.Tensor:
     epsilon = _VALUE_RESCALING_EPSILON
-    inner = (1.0 + 4.0 * epsilon * (value.abs() + 1.0 + epsilon)).sqrt() - 1.0
-    return value.sign() * ((inner / (2.0 * epsilon)).square() - 1.0)
+    base = 1.0 + 2.0 * epsilon
+    root = (base**2 + 4.0 * epsilon * value.abs()).sqrt()
+    signed = 2.0 * value / (base + root)
+    return signed * (signed.abs() + 2.0)
 
 
 def bootstrap_target(inputs: BootstrapInputs) -> torch.Tensor:

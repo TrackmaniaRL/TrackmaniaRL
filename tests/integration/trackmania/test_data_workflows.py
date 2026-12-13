@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,9 @@ from trackmaniarl.cli import entrypoint
 from trackmaniarl.core.builtins import TorchCheckpointCodec
 from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.trackmania.demonstrations import save_demonstration
+from trackmaniarl.trackmania.demonstrations import load_demonstration, save_demonstration
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironmentFactory
+from trackmaniarl.trackmania.imitation_learning import RecoveryProvenance
 from trackmaniarl.trackmania.trajectory_optimization import TrajectorySchedule
 
 
@@ -28,10 +30,18 @@ def test_dagger_routes_actions_resets_episodes_and_trains_bc(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, teacher_probability: int
 ) -> None:
     config = bc_config(base_config(tmp_path))
+    # No scheduled validation before the last update.
+    config["components"]["learner"]["kwargs"].update(
+        validation_interval=3, execution={"device": "cpu"}
+    )
     config_path = save_config(tmp_path, config)
     demo = demonstration(config)
     demos = tmp_path / "demonstrations"
-    paths = [save_demonstration(demos / f"lap-{index}.npz", demo) for index in range(3)]
+    paths = []
+    for index in range(3):
+        frames = demo.frames.copy()
+        frames[:, 7] += index
+        paths.append(save_demonstration(demos / f"lap-{index}.npz", replace(demo, frames=frames)))
     source = tmp_path / "student.pt"
     run = resolve_run(RunSpec.from_yaml(config_path))
     try:
@@ -74,10 +84,67 @@ def test_dagger_routes_actions_resets_episodes_and_trains_bc(
     entrypoint(["bc-train", str(config_path), "--demo", str(demos), "--recovery", str(output)])
     latest = list((tmp_path / "artifacts").rglob("bc-latest.pt"))
     assert len(latest) == 1
-    assert TorchCheckpointCodec().load(latest[0])["training"]["step"] == 2
+    state = TorchCheckpointCodec().load(latest[0])
+    assert state["training"]["step"] == state["training"]["best_step"] == 2
+    assert latest[0].with_name("bc-best-validation.pt").is_file()
     manifest = json.loads((latest[0].parent.parent / "bc-dataset-manifest.json").read_text())
     assert str(output.resolve()) in {item["path"] for item in manifest["files"]}
     assert set(manifest["training_sources"]).isdisjoint(manifest["validation_sources"])
+    assert manifest["label_contract"]["demonstration_action_lead_ms"] == 0
+    assert len(manifest["validation_sources"]) == 1
+    assert str(paths[0].resolve()) in manifest["training_sources"]
+    held_out = Path(manifest["validation_sources"][0])
+    assert held_out in paths
+    if teacher_probability:
+        _assert_held_out_teacher_rejected(config_path, output, held_out)
+    else:
+        _assert_external_resume_contract(config_path, output, latest[0])
+
+
+def _assert_held_out_teacher_rejected(config: Path, recovery: Path, held_out: Path) -> None:
+    with np.load(recovery, allow_pickle=False) as archive:
+        values = dict(archive)
+    teacher = RecoveryProvenance.from_demonstration(load_demonstration(held_out))
+    values["source_demonstration_sha256"] = np.asarray(teacher.source_demonstration_sha256)
+    other = recovery.with_name("leaked.npz")
+    np.savez(other, **values)
+    with pytest.raises(ValueError, match="recovery source demonstration"):
+        entrypoint(
+            ["bc-train", str(config), "--demo", str(held_out.parent), "--recovery", str(other)]
+        )
+
+
+def _assert_external_resume_contract(config: Path, recovery: Path, latest: Path) -> None:
+    external = config.parent / "external.pt"
+    external.write_bytes(latest.read_bytes())
+    original = RunSpec.from_yaml(config)
+    settings = original.model_dump(mode="json")
+    args = [
+        "bc-train",
+        str(config),
+        "--demo",
+        str(config.parent / "demonstrations"),
+        "--recovery",
+        str(recovery),
+        "--resume",
+        str(external),
+    ]
+    settings["run_id"] = "resume-copy"
+    config.write_text(RunSpec.model_validate(settings).to_yaml(), encoding="utf-8")
+    entrypoint(args)
+    best = (
+        config.parent
+        / original.artifacts_dir
+        / "resume-copy"
+        / "checkpoints"
+        / "bc-best-validation.pt"
+    )
+    assert TorchCheckpointCodec().load(best)["schema_version"] == "trackmaniarl-bc-policy-v2"
+    settings["run_id"] = "different-labels"
+    settings["components"]["environment"]["kwargs"]["config"]["demonstration_action_lead_ms"] = 10
+    config.write_text(RunSpec.model_validate(settings).to_yaml(), encoding="utf-8")
+    with pytest.raises(ValueError, match="dataset fingerprint"):
+        entrypoint(args)
 
 
 def test_trajectory_command_persists_resumes_and_reports_unmet_target(

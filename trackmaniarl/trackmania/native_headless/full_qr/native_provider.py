@@ -326,6 +326,12 @@ class NativeFullQrProvider:
             self.events.release_episode()
             self._finish_session("episode_complete")
 
+    def release_idle_session(self) -> None:
+        """A blocked actor cannot bound the wait by a driver's remaining lifetime."""
+        if self._session is not None:
+            self.events.release_episode()
+            self._finish_session("learner_wait")
+
     def close(self) -> None:
         if self._closed:
             return

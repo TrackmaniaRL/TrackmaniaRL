@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
 from contextlib import ExitStack, closing
 from dataclasses import dataclass
@@ -10,7 +11,7 @@ from statistics import mean
 from typing import Any
 
 from trackmaniarl._version import __version__
-from trackmaniarl.core.attempts import checkpoint_attempt, fresh_attempt, original_attempt
+from trackmaniarl.core.attempts import checkpoint_attempt, original_attempt, reserve_attempt
 from trackmaniarl.core.builtins import TorchCheckpointCodec
 from trackmaniarl.core.contracts import (
     EnvironmentFactory,
@@ -20,8 +21,15 @@ from trackmaniarl.core.contracts import (
     ReplicablePolicy,
 )
 from trackmaniarl.core.fingerprint import policy_fingerprint, run_fingerprint
+from trackmaniarl.core.local_progress import validate_local_progress
 from trackmaniarl.core.pytree import policy_observation_snapshot
-from trackmaniarl.core.runtime import _instantiate, isolated_runtime, resolve_run
+from trackmaniarl.core.runtime import (
+    _instantiate,
+    import_symbol,
+    isolated_runtime,
+    learner_setup_context,
+    resolve_run,
+)
 from trackmaniarl.core.spec import ComponentSpec, RunSpec
 from trackmaniarl.core.training import Trainer, TrainingResult
 
@@ -80,12 +88,7 @@ def fit(  # noqa: PLR0913 - explicit lifecycle options
         raise ValueError("Local training does not import demonstrations. Use offline-pretrain.")
     if stop_file is not None and Path(stop_file).exists():
         raise ValueError(f"Stop file already exists. Remove it before starting: {stop_file}")
-    if resume is None:
-        spec = fresh_attempt(spec, root)
-        # Reserve the chosen name before component constructors can write to it.
-        (root / spec.artifacts_dir / spec.run_id).mkdir(parents=True, exist_ok=False)
-    else:
-        spec = checkpoint_attempt(spec, root, resume)
+    spec = reserve_attempt(spec, root) if resume is None else checkpoint_attempt(spec, root, resume)
     run = resolve_run(spec, base_dir=root)
     with closing(run.logger):
         trainer = Trainer(run, resume_checkpoint=resume, stop_file=stop_file)
@@ -93,15 +96,22 @@ def fit(  # noqa: PLR0913 - explicit lifecycle options
         policy = run.learner.policy()
         exported = None
         if isinstance(policy, ReplicablePolicy):
-            exported = run.run_dir / f"policy-{result.updates:08d}.pt"
-            _save_policy(
-                spec,
-                root,
-                policy,
-                exported,
-                version=result.updates,
-                training_id=trainer.training_run_id,
-            )
+            output = run.run_dir / f"policy-{result.updates:08d}.pt"
+            try:
+                _save_policy(
+                    run.spec,
+                    root,
+                    policy,
+                    output,
+                    version=result.updates,
+                    training_id=trainer.training_run_id,
+                )
+            except _PolicyReconstructionError as error:
+                warnings.warn(
+                    f"Skipping optional policy export. {error}", RuntimeWarning, stacklevel=2
+                )
+            else:
+                exported = output
         return FitResult(
             result.episodes,
             result.transitions,
@@ -129,11 +139,13 @@ def evaluate(  # noqa: PLR0913 - explicit lifecycle options
     trials: int = 4,
     seed: int = 1_000_000,
     max_steps: int = 2_000,
+    details: bool = False,
 ) -> dict[str, float]:
-    """Evaluate on fresh episodes and close every factory-created environment."""
+    """Report mean return and optionally end counts, lengths and per-trial returns."""
     if trials < 1 or max_steps < 1:
         raise ValueError("trials and max_steps must be positive")
     scores = []
+    breakdown: dict[str, float] = {"terminated": 0.0, "truncated": 0.0, "capped": 0.0}
     for trial in range(seed, seed + trials):
         with ExitStack() as cleanup:
             env = environment.create(seed=trial)
@@ -144,13 +156,22 @@ def evaluate(  # noqa: PLR0913 - explicit lifecycle options
             actor.reset()
             observation, _ = env.reset(seed=trial)
             score = 0.0
+            steps = 0
             for _ in range(max_steps):
+                steps += 1
                 observation, reward, terminated, truncated, _ = env.step(actor.predict(observation))
                 score += float(reward)
                 if terminated or truncated:
                     break
+            if details:
+                breakdown["terminated"] += float(terminated)
+                breakdown["truncated"] += float(truncated)
+                breakdown["capped"] += float(not (terminated or truncated))
+                breakdown[f"trial/{trial - seed}/steps"] = float(steps)
+                breakdown[f"trial/{trial - seed}/return"] = score
             scores.append(score)
-    return {"score": mean(scores), "trials": float(trials)}
+    summary = {"score": mean(scores), "trials": float(trials)}
+    return summary | breakdown if details else summary
 
 
 def _policy_config(spec: RunSpec) -> dict[str, Any]:
@@ -161,6 +182,9 @@ def _policy_config(spec: RunSpec) -> dict[str, Any]:
         "model_initialization_checkpoint",
         "warm_start_submodules",
         "warm_start_required_tensors",
+        "warm_start_action_prior",
+        "warm_start_metadata",
+        "freeze_warm_start_during_offline_pretraining",
         "base_dir",
     ):
         options.pop(key, None)
@@ -185,9 +209,32 @@ def _policy_config(spec: RunSpec) -> dict[str, Any]:
             if key in settings
         }
         config["capture"] = environment["kwargs"].get("capture")
-    config["profile"] = spec.metadata.get("profile")
+    config["profile"] = spec.model_dump(mode="json", include={"metadata"})["metadata"].get(
+        "profile"
+    )
     config["seed"] = spec.training_seed
+    config["learner_context"] = {"version": 1, "total_transitions": spec.training.total_transitions}
     return config
+
+
+class _PolicyReconstructionError(ValueError):
+    """The component cannot be rebuilt using the portable inference context."""
+
+
+def _inference_budget(config: Mapping[str, Any]) -> int | None:
+    if "learner_context" not in config:
+        return None  # Older v1 bundles had only the seed.
+    context = config["learner_context"]
+    if (
+        not isinstance(context, Mapping)
+        or type(context.get("version")) is not int
+        or context["version"] != 1
+    ):
+        raise ValueError("Unsupported policy learner context version")
+    total = context.get("total_transitions")
+    if type(total) is not int or total < 1:
+        raise ValueError("Policy total_transitions must be a positive integer")
+    return total
 
 
 def _save_policy(  # noqa: PLR0913 - explicit lifecycle options
@@ -201,6 +248,15 @@ def _save_policy(  # noqa: PLR0913 - explicit lifecycle options
     overwrite: bool = True,
 ) -> None:
     config = _policy_config(spec)
+    policy_state = dict(actor.export_state())
+    # A replicable actor may still rely on a logger, run_dir or another
+    # training-only dependency. Do not publish a bundle we cannot reconstruct.
+    try:
+        _restore_actor(config, root, policy_state)
+    except Exception as error:
+        raise _PolicyReconstructionError(
+            f"Cannot reconstruct inference policy without training resources: {error}"
+        ) from error
     TorchCheckpointCodec().save(
         {
             "format": _FORMAT,
@@ -209,7 +265,7 @@ def _save_policy(  # noqa: PLR0913 - explicit lifecycle options
             "identity": policy_fingerprint(config, root),
             "policy_version": version,
             "training_run_id": training_id,
-            "policy": dict(actor.export_state()),
+            "policy": policy_state,
         },
         output,
         overwrite=overwrite,
@@ -233,12 +289,20 @@ def export_policy(  # noqa: PLR0913 - explicit lifecycle options
     state = codec.load(Path(checkpoint))
     if state.get("run_fingerprint") != run_fingerprint(spec, root):
         raise ValueError("policy export requires the original training configuration and assets")
+    if "counters" in state:
+        validate_local_progress(spec, import_symbol(spec.components.learner.class_path), state)
     actor = _reconstruct(_policy_config(spec), root, learner_state=state["learner"])
     if not isinstance(actor.policy, ReplicablePolicy):
         raise TypeError("policy export requires export_state and load_state")
-    version = state.get("evaluated_policy_version")
+    version = (
+        state["counters"]["updates"]
+        if "counters" in state
+        else state.get("evaluated_policy_version")
+    )
     if version is None:
-        version = state.get("counters", state.get("distributed"))["updates"]
+        version = state["distributed"]["updates"]
+    if type(version) is not int or version < 0:
+        raise ValueError("Expected a nonnegative integer policy version")
     _save_policy(
         spec,
         root,
@@ -270,12 +334,13 @@ def _reconstruct(
             learner.kwargs["execution"] = {"device": "cpu", "precision": "float32"}
         instance = _instantiate(learner, model_factory=model, seed=config["seed"], base_dir=root)
         instance.setup(
-            {
-                "model_factory": model,
-                "feature_pipeline": pipeline,
-                "seed": config["seed"],
-                "restoring_checkpoint": True,
-            }
+            learner_setup_context(
+                model,
+                pipeline,
+                seed=config["seed"],
+                total_transitions=_inference_budget(config),
+                restoring_checkpoint=True,
+            )
         )
         if learner_state is not None:
             load = getattr(instance, "load_policy_state_dict", instance.load_state_dict)
@@ -300,9 +365,16 @@ def load_policy(path: str | Path, *, directory: str | Path | None = None) -> Inf
     config = state["config"]
     if state["identity"] != policy_fingerprint(config, root):
         raise ValueError("policy configuration, code or map assets differ from export")
+    return _restore_actor(config, root, state["policy"])
+
+
+def _restore_actor(
+    config: dict[str, Any], root: Path, policy_state: Mapping[str, Any]
+) -> InferencePolicy:
     actor = _reconstruct(config, root)
     if not isinstance(actor.policy, ReplicablePolicy):
         raise TypeError("inference requires a replicable policy")
-    actor.policy.load_state(state["policy"])
-    actor.reset()
+    with isolated_runtime():
+        actor.policy.load_state(policy_state)
+        actor.reset()
     return actor

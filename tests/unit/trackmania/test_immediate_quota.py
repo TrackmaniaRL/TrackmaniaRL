@@ -14,8 +14,6 @@ import pytest
 from trackmaniarl.trackmania.native_headless._runtime.capture import RxPersistenceError
 from trackmaniarl.trackmania.native_headless._runtime.immediate import ImmediateSession
 
-pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="native no-follow filesystem I/O")
-
 
 def session_tree(tmp_path: Path) -> ImmediateSession:
     session = ImmediateSession.__new__(ImmediateSession)
@@ -30,6 +28,7 @@ def session_tree(tmp_path: Path) -> ImmediateSession:
     return session
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="native no-follow filesystem I/O")
 def test_symlink_swapped_for_classified_directory_never_traverses_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

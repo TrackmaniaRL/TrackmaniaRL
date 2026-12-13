@@ -6,6 +6,26 @@ on the pedals reduced that overlap on saved observations. **REDQ remains
 experimental.** The study reported no finish for the training run, and the
 modified actor has no live evaluation here.
 
+The campaign operator subsequently reported map finishes. A replay with
+forced zero brake is a diagnostic intervention and cannot establish a policy PB.
+
+## Check the entire episode
+
+The distributed `train/episode` event includes `control/pedal_overlap_gt_025_fraction`
+and `control/pedal_coverage`. W&B maps these to
+`episode/control_pedal_overlap_gt_025_fraction` and `episode/control_pedal_coverage`.
+Evaluation exports `eval/issued_pedal_overlap_gt_025_fraction`,
+`eval/issued_brake_mean` and `eval/issued_pedal_coverage`. Overlap requires
+both pedals strictly above 0.25 in the same measured step. A brake tap is
+a separate command and contributes zero sustained overlap. Check coverage
+before interpreting a low fraction. Missing inputs do not count as coasting.
+
+The first 50 steps still have a separate `start/both_fraction` indicator
+with an inclusive 0.5 threshold. OpenPlanet reports the policy request as
+`control/policy_command` and the backend command as `control/issued_command`.
+Keyboard pedals are pressed only above 0.5. Issued commands establish
+neither physical input nor acknowledgement by the game.
+
 ## Opt in for a separate experiment
 
 Start from a fresh copy of the complete REDQ configuration with a new run

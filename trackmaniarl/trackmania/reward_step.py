@@ -72,12 +72,13 @@ def score_transition(reward: TrajectoryReward, transition: TransitionInput) -> R
 
 def _validated_step(reward: TrajectoryReward, transition: TransitionInput) -> _StepInput:
     race_time_s = reward._race_time_s(transition.race_time_ms)
-    time_reward, elapsed_s = reward._time_reward(transition.race_time_ms)
     point = reward._vector3("position", transition.position)
     if transition.velocity is not None:
         reward._vector3("velocity", transition.velocity)
     if transition.steering is not None and not np.isfinite(transition.steering):
         raise ValueError("steering must be finite")
+    # Only commit the race clock after validating every input in the sample.
+    time_reward, elapsed_s = reward._time_reward(transition.race_time_ms)
     return _StepInput(transition, race_time_s, time_reward, elapsed_s, point)
 
 
@@ -102,7 +103,7 @@ def _advance_progress(reward: TrajectoryReward, step: _StepInput) -> _ProgressSt
 
 def _accept_progress(reward: TrajectoryReward, step: _StepInput, nearest: _NearestState) -> None:
     if nearest.distance > reward.crash_distance:
-        reward._previous_position = step.point
+        reward._previous_position = step.point.copy()
         return
     time_budget_s = (
         step.elapsed_s if step.transition.race_time_ms is not None else reward.max_time_delta_s

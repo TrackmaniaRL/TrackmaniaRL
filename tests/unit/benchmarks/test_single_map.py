@@ -79,6 +79,7 @@ def _registry(tmp_path: Path) -> Path:
             "trial_index": 0,
             "finished": True,
             "finish_time_s": 20,
+            "finish_time_source": "race_clock",
             "progress_pct": 100,
         },
         {
@@ -125,6 +126,19 @@ def test_failures_retained_and_trials_do_not_become_seeds(tmp_path: Path) -> Non
     assert "evaluation_completion_status" in row["provenance_gaps"]
     assert "evaluation_trial_budget" in row["provenance_gaps"]
     assert row["map_uid"] == "uid"
+
+    path = tmp_path / "registry.json"
+    registry = json.loads(path.read_text())
+    artifact = tmp_path / "evaluation.json"
+    data = json.loads(artifact.read_text())
+    data["trials"][0]["finish_time_source"] = "elapsed_fallback"
+    registry["runs"][0]["evaluation"]["sha256"] = sha256(_json(artifact, data))
+    diagnostic = aggregate_registry(_json(path, registry))
+    run = diagnostic["runs"][0]
+    assert run["finish_rate"] == 0.5
+    assert run["normalized_cost"] is None
+    assert run["best_finish_s"] is None
+    assert diagnostic["groups"][0]["normalized_cost_seed_mean"] is None
 
 
 def test_result_tampering_and_omitted_trials_fail_closed(tmp_path: Path) -> None:
@@ -352,7 +366,8 @@ def _confirmatory_registry(tmp_path: Path, *, seed: int = 101, difference: str =
             "training_run_id": run["training_run_id"],
             "transitions": 10_000,
             "updates": 10,
-            "run_fingerprint": "fixture",
+            "run_fingerprint": plan["runs"][0]["training_fingerprint"],
+            "training_completed": True,
         },
         benchmark_manifest_sha256=sha256(config),
         benchmark_attempts_sha256=sha256(attempts),
@@ -435,6 +450,16 @@ def test_plan_binds_all_variants_assets_and_budgets(tmp_path: Path) -> None:
     assert aggregate_registry(_json(path, registry))["plan_matched"]
     evaluation = json.loads((tmp_path / "evaluation.json").read_text())
     training = evaluation["training"]
+    digest = training["run_fingerprint"]
+    training["run_fingerprint"] = "0" * 64
+    _update_evaluation(path, evaluation)
+    with pytest.raises(ValueError, match="training fingerprint"):
+        aggregate_registry(path)
+    training.update(run_fingerprint=digest, training_completed=False)
+    _update_evaluation(path, evaluation)
+    with pytest.raises(ValueError, match="planned training budget or policy"):
+        aggregate_registry(path)
+    training["training_completed"] = True
     for transitions, version in ((40, None), (10_000, 9)):
         training.update(transitions=transitions, evaluated_policy_version=version)
         _update_evaluation(path, evaluation)

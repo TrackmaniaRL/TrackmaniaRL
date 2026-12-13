@@ -113,9 +113,11 @@ def lazy_targets(
 class RaggedUpdater(ValueUpdater):
     """Narrow fixed44/78/32 identity-temporal extension to the main updater."""
 
+    def _ragged_successor_count(self, batch: TrainingBatch) -> int:
+        return validate_batch(batch).numel()
+
     def _forward_step(self, step: _BatchStep) -> _ForwardStep:
         learner, batch = self.learner, step.batch
-        validate_batch(batch)
         model = learner.model
         if (
             not isinstance(model, CompositeValueModel)
@@ -162,7 +164,6 @@ class NativeRaggedLearner(DiscreteValueLearner):
     """Existing value learner with the explicit native44 ragged target contract."""
 
     def update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
-        validate_batch(batch)
         return RaggedUpdater(self).update(batch)
 
     def state_dict(self) -> Mapping[str, Any]:

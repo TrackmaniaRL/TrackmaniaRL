@@ -111,3 +111,17 @@ The v1 recipes use package imports, device selection, standard gamepad
 steering and restarts, and no time-target bonus. The historical lap times
 belong to separately trained weights. The generated `run.yaml` remains a
 distinct lidar IQN profile with prioritized replay and a three-step target.
+
+## Progress on adjacent sections
+
+Both packaged recipes enable `limit_progress_by_kinematics`. The nearest-point
+search can see a later section of a folded track within its forward window.
+When the nearest point lies beyond the motion budget, the reward searches the
+reachable part of the track again. Crossing into the return lane at a hairpin
+can otherwise earn progress for lateral movement alone. A displacement above
+the configured speed limit times the bounded elapsed time earns no progress
+on that step and clears fractional motion credit. Check the speed units and
+sample interval when configuring custom telemetry. Without race timestamps
+the bound uses the configured maximum time delta. The bound cannot detect
+every shortcut, especially if two sections are close along the route too.
+Record the configuration in comparisons with earlier runs.

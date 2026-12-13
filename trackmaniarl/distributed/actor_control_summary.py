@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 _EMPTY_CONTROL_SUMMARY: dict[str, float] = {
-    "control_gas_fraction": 0.0,
-    "control_brake_fraction": 0.0,
+    "control_pedal_measurement_count": 0.0,
+    "control_pedal_coverage": 0.0,
     "control_brake_tap_fraction": 0.0,
-    "control_steer_abs_mean": 0.0,
     "step_race_time_ms_mean": 0.0,
     "step_race_time_ms_p99": 0.0,
     "step_race_time_ms_max": 0.0,

@@ -6,8 +6,10 @@ import argparse
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from math import ceil, isfinite
 from pathlib import Path
+from statistics import mean, median
 from typing import Any, cast
 
 import numpy as np
@@ -34,7 +36,7 @@ class _BenchmarkGate:
     completed: int
     finish_times_valid: bool
     required: int
-    median_s: float
+    median_s: float | None
     mean_s: float | None
     maximum_step_ms: float | None
     runtime_trials_valid: bool
@@ -112,8 +114,8 @@ def _evaluate_checkpoint(
     if run.evaluator is None:
         raise ValueError("benchmark requires components.evaluator")
     prepare_run(run)
-    _load_checkpoint(run, checkpoint_path)
-    record_run_attempt(run)
+    training_seed = _load_checkpoint(run, checkpoint_path)
+    record_run_attempt(run, training_seed=training_seed)
     bind = getattr(run.evaluator, "bind_benchmark_files", None)
     if callable(bind):
         bind()
@@ -122,7 +124,7 @@ def _evaluate_checkpoint(
     return _artifact_trials(artifact), metrics, _artifact_checkpoint(artifact)
 
 
-def _load_checkpoint(run: ResolvedRun, checkpoint_path: Path) -> None:
+def _load_checkpoint(run: ResolvedRun, checkpoint_path: Path) -> int | None:
     set_checkpoint = getattr(run.evaluator, "set_checkpoint", None)
     if callable(set_checkpoint):
         set_checkpoint(checkpoint_path)
@@ -140,6 +142,7 @@ def _load_checkpoint(run: ResolvedRun, checkpoint_path: Path) -> None:
                 transitions=counters["transitions"],
                 evaluated_policy_version=checkpoint.get("evaluated_policy_version"),
                 run_fingerprint=checkpoint["run_fingerprint"],
+                training_completed=checkpoint.get("training_completed", False),
             ).model_dump()
         )
     load_policy_state = getattr(run.learner, "load_policy_state_dict", None)
@@ -147,6 +150,7 @@ def _load_checkpoint(run: ResolvedRun, checkpoint_path: Path) -> None:
         load_policy_state(learner_state)
     else:
         run.learner.load_state_dict(learner_state)
+    return checkpoint.get("training_seed")
 
 
 def _load_evaluation_artifact(run_dir: Path) -> dict[str, Any]:
@@ -170,12 +174,27 @@ def _artifact_checkpoint(artifact: dict[str, Any]) -> str | None:
     return checkpoint
 
 
+def _checked_artifact_trials(
+    artifact: dict[str, Any], evaluation: EvaluationSuiteSpec, checkpoint: Path
+) -> list[dict[str, Any]]:
+    trials = _artifact_trials(artifact)
+    _validate_benchmark_artifact(
+        _BenchmarkArtifact(trials, _artifact_checkpoint(artifact), evaluation, checkpoint)
+    )
+    return trials
+
+
 def _validate_benchmark_artifact(artifact: _BenchmarkArtifact) -> None:
     if artifact.checkpoint != str(artifact.checkpoint_path):
         raise RuntimeError("benchmark artifact checkpoint does not match the evaluated checkpoint")
     trials = artifact.trials
     evaluation = artifact.evaluation
     expected_trials = evaluation.trials_per_map * len(evaluation.maps)
+    if any(
+        type(row.get("trial_index")) is not int or type(row.get("finished")) is not bool
+        for row in trials
+    ):
+        raise RuntimeError("benchmark artifact contains invalid trial index or finish flag")
     expected_maps = {item.id for item in evaluation.maps}
     observed_maps = {str(trial["map_id"]) for trial in trials}
     if len(trials) != expected_trials or observed_maps != expected_maps:
@@ -214,9 +233,11 @@ def _benchmark_gate(
     metrics: dict[str, float],
     evaluation: EvaluationSuiteSpec,
 ) -> _BenchmarkGate:
+    del metrics  # Qualification uses the trial evidence, never a cached or fallback summary.
     trial_count = len(trials)
     maximum_step_ms, runtime_trials_valid = _runtime_trial_statistics(trials)
     completed = _completed_trials(trials)
+    times = _measured_times(completed)
     return _BenchmarkGate(
         trials=trial_count,
         completed=len(completed),
@@ -224,9 +245,9 @@ def _benchmark_gate(
         and all(
             _positive_finite_number(trial.get("finish_time_s")) is not None for trial in completed
         ),
-        required=ceil(evaluation.min_finish_rate * trial_count),
-        median_s=float(metrics["eval/median_finish_time_s"]),
-        mean_s=_gated_metric(metrics, "eval/finish_time_s", evaluation.target_mean_s),
+        required=ceil(Decimal(str(evaluation.min_finish_rate)) * trial_count),
+        median_s=median(times) if times else None,
+        mean_s=mean(times) if times and evaluation.target_mean_s is not None else None,
         maximum_step_ms=maximum_step_ms,
         runtime_trials_valid=runtime_trials_valid,
         skipped_telemetry_trials=len(_telemetry_skipped_trials(trials)),
@@ -234,9 +255,14 @@ def _benchmark_gate(
     )
 
 
-def _gated_metric(metrics: dict[str, float], key: str, target: float | None) -> float | None:
-    value = metrics.get(key)
-    return None if target is None or value is None else float(value)
+def _measured_times(completed: list[dict[str, Any]]) -> list[float]:
+    times = []
+    for trial in completed:
+        time = _positive_finite_number(trial.get("finish_time_s"))
+        if trial.get("finish_time_source") != "race_clock" or time is None:
+            return []
+        times.append(time)
+    return times
 
 
 def _runtime_trial_statistics(trials: list[dict[str, Any]]) -> tuple[float | None, bool]:
@@ -295,6 +321,7 @@ def _benchmark_gate_passed(gate: _BenchmarkGate) -> bool:
     median_ok = evaluation.target_median_s is None or (
         gate.finish_times_valid
         and _positive_finite_number(gate.median_s) is not None
+        and gate.median_s is not None
         and gate.median_s < evaluation.target_median_s
     )
     finishes_ok = (
@@ -320,7 +347,7 @@ def _benchmark_gate_failure(gate: _BenchmarkGate) -> str:
 
 def _benchmark_gate_success(gate: _BenchmarkGate) -> str:
     summary = f"Benchmark passed: {gate.completed}/{gate.trials} finishes" + (
-        f", median {gate.median_s:.3f}s" if gate.completed else ""
+        f", median {gate.median_s:.3f}s" if gate.median_s is not None else ""
     )
     if gate.mean_s is not None:
         summary += f", mean {gate.mean_s:.3f}s"
@@ -379,24 +406,26 @@ def _skipped_telemetry_frames(trial: dict[str, Any]) -> int:
 
 def _has_runtime_errors(trials: list[dict[str, Any]]) -> bool:
     return any(
-        trial["telemetry_error"] is not None or trial["controller_error"] is not None
+        trial.get("telemetry_error") is not None or trial.get("controller_error") is not None
         for trial in trials
     )
 
 
 def _print_benchmark_report(trials: list[dict[str, Any]], metrics: dict[str, float]) -> None:
+    del metrics
     completed = _completed_trials(trials)
     print("Benchmark trials:")
     for trial in trials:
         _print_benchmark_trial(trial)
-    if not completed:
-        print(f"Benchmark summary: finishes=0/{len(trials)}, completed times unavailable")
-        return
-    print(
-        f"Benchmark summary: finishes={len(completed)}/{len(trials)}, "
-        f"mean_completed={float(metrics['eval/finish_time_s']):.3f}s, "
-        f"median_completed={float(metrics['eval/median_finish_time_s']):.3f}s"
+    times = _measured_times(completed)
+    timing = (
+        f"mean_completed={mean(times):.3f}s, median_completed={median(times):.3f}s"
+        if times
+        else "completed times unavailable"
     )
+    print(f"Benchmark summary: finishes={len(completed)}/{len(trials)}, {timing}")
+    if not trials:
+        return
     _print_benchmark_confidence(completed, len(trials))
 
 
@@ -414,7 +443,7 @@ def _print_benchmark_trial(trial: dict[str, Any]) -> None:
 
 def _print_benchmark_confidence(completed: list[dict[str, Any]], trial_count: int) -> None:
     finish_low, finish_high = wilson_interval(len(completed), trial_count)
-    finish_times = [float(trial["finish_time_s"]) for trial in completed]
+    finish_times = _measured_times(completed)
     interval = _bootstrap_median_interval(finish_times)
     median_text = "n/a" if interval is None else f"[{interval[0]:.3f}s, {interval[1]:.3f}s]"
     print(

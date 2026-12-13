@@ -186,14 +186,26 @@ def test_fqf_uses_dedicated_fraction_optimizer() -> None:
             LearnedFractionStrategy(6, fraction_count=4),
         )
     )
-    learner = DiscreteValueLearner(model, fraction_learning_rate=1e-4)
+    learner = DiscreteValueLearner(model, fraction_learning_rate=1e-4, execution={"device": "cpu"})
     learner.setup({"seed": 7})
+    learner.scaler = torch.amp.GradScaler("cpu", enabled=True)
     proposal_before = model.strategy.proposal.weight.detach().clone()
     encoder_before = model.encoder.network[0].weight.detach().clone()
     learner.update(_batch())
     assert learner.fraction_optimizer is not None
     assert not torch.equal(model.strategy.proposal.weight, proposal_before)
     assert not torch.equal(model.encoder.network[0].weight, encoder_before)
+    for parameter in (model.strategy.proposal.weight, model.encoder.network[0].weight):
+        before = deepcopy(model.state_dict())
+        with (
+            parameter.register_hook(lambda grad: torch.full_like(grad, torch.inf)),
+            pytest.raises(FloatingPointError, match="AMP gradient overflow"),
+        ):
+            learner.update(_batch())
+        assert learner.update_count == 1
+        torch.testing.assert_close(model.state_dict(), before, rtol=0, atol=0)
+        for optimizer in (learner.optimizer, learner.fraction_optimizer):
+            assert all(state["step"].item() == 1 for state in optimizer.state.values())
 
 
 def test_random_quantile_upper_cvar_uses_partial_interval_mass() -> None:

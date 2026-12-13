@@ -18,9 +18,9 @@ import tomllib
 import zipfile
 from email.message import Message
 from pathlib import Path, PurePosixPath
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .distribution_manifest import DIAGRAM_STEMS, DIAGRAM_SUFFIXES, SDIST_REQUIRED_PATHS
     from .distribution_privacy import validate_archive_privacy
 else:
@@ -30,9 +30,6 @@ else:
 SBOM_NAME = "trackmaniarl-release.spdx.json"
 CHECKSUMS_NAME = "SHA256SUMS"
 SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
-CORE_DEPENDENCIES = frozenset(
-    {"gymnasium", "numpy", "pydantic", "pyyaml", "packaging", "torch", "zstandard"}
-)
 PUBLIC_EXTRAS = frozenset(
     {
         "all",
@@ -200,7 +197,7 @@ def _wheel_dependency_errors(metadata: Message) -> list[str]:
     return invalid
 
 
-def _validate_wheel(archive: Path, version: str) -> None:
+def _validate_wheel(archive: Path, version: str) -> Message:
     validate_archive_privacy(archive)
     dist_info = f"trackmaniarl-{version}.dist-info"
     with zipfile.ZipFile(archive) as package:
@@ -220,6 +217,7 @@ def _validate_wheel(archive: Path, version: str) -> None:
         _validate_wheel_checkout_files(package, archive)
         metadata = email.parser.BytesParser().parsebytes(package.read(f"{dist_info}/METADATA"))
     _validate_wheel_metadata(metadata, archive, version)
+    return metadata
 
 
 def _sdist_required_members(root: str) -> set[str]:
@@ -392,17 +390,17 @@ def _validate_release_sources(  # noqa: PLR0913
     _require_members(sdist_sources, expected_modules, sdist)
     wheel_sources: set[str] = set()
     with zipfile.ZipFile(wheel) as package:
-        for member in package.infolist():
-            if member.is_dir():
+        for wheel_member in package.infolist():
+            if wheel_member.is_dir():
                 continue
-            path = member.filename.replace("\\", "/")
+            path = wheel_member.filename.replace("\\", "/")
             wheel_sources.add(path)
             if path in generated_wheel:
                 continue
             source = wheel_licenses.get(path, path)
             if source == path and not path.startswith("trackmaniarl/"):
                 raise RuntimeError(f"{wheel} contains an unexpected member {path!r}")
-            _validate_committed_member(source, package.read(member), files, wheel)
+            _validate_committed_member(source, package.read(wheel_member), files, wheel)
     _require_members(wheel_sources, expected_modules, wheel)
 
 
@@ -551,6 +549,8 @@ def _package_index(document: dict[str, object], path: Path) -> dict[str, tuple[s
         name = package.get("name")
         package_version = package.get("versionInfo")
         if isinstance(identifier, str) and isinstance(name, str):
+            if identifier in package_index:
+                raise RuntimeError(f"{path} has duplicate SPDXID {identifier}")
             package_index[identifier] = (
                 _normalize_package_name(name),
                 package_version if isinstance(package_version, str) else "",
@@ -594,26 +594,20 @@ def _dependency_ids(document: dict[str, object], trackmania_ids: set[str]) -> se
     return dependency_ids
 
 
-def _validate_dependency_names(
-    package_index: dict[str, tuple[str, str]], dependency_ids: set[str], path: Path
-) -> None:
-    dependency_names = {
-        package_index[identifier][0] for identifier in dependency_ids if identifier in package_index
-    }
-    missing_dependencies = sorted(CORE_DEPENDENCIES - dependency_names)
-    if missing_dependencies:
-        raise RuntimeError(
-            f"{path} has no TrackmaniaRL dependency relationships for: "
-            f"{', '.join(missing_dependencies)}"
-        )
+def _validate_sbom(path: Path, metadata: Message, staged: Path | None = None) -> None:
+    # Packaging is only needed for release SBOM checks. Ordinary archive
+    # validation in CI runs in an isolated standard-library environment.
+    if TYPE_CHECKING or __package__:
+        from .distribution_sbom import validate_dependencies
+    else:
+        from distribution_sbom import validate_dependencies
 
-
-def _validate_sbom(path: Path, version: str) -> None:
     document = _load_sbom(path)
     package_index = _package_index(document, path)
-    trackmania_ids = _trackmania_ids(package_index, path, version)
+    trackmania_ids = _trackmania_ids(package_index, path, str(metadata["Version"]))
     dependency_ids = _dependency_ids(document, trackmania_ids)
-    _validate_dependency_names(package_index, dependency_ids, path)
+    dependencies = [package_index[key] for key in dependency_ids if key in package_index]
+    validate_dependencies(metadata, dependencies, staged)
 
 
 def _release_subjects(version: str, directory: Path = Path("dist")) -> tuple[Path, Path, Path]:
@@ -625,11 +619,17 @@ def _release_subjects(version: str, directory: Path = Path("dist")) -> tuple[Pat
 
 
 def _validate_archive_set(wheel: Path, sdist: Path) -> None:
-    found = set(wheel.parent.glob("*.whl")) | set(wheel.parent.glob("*.tar.gz"))
-    expected = {wheel, sdist}
-    if found != expected:
-        names = ", ".join(sorted(path.name for path in found ^ expected))
-        raise RuntimeError(f"Release archive set differs from the expected pair: {names}")
+    allowed = {wheel.name, sdist.name, SBOM_NAME, CHECKSUMS_NAME}
+    if not wheel.is_file() or not sdist.is_file():
+        raise RuntimeError("Release directory must contain the expected wheel and sdist")
+    for path in wheel.parent.iterdir():
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError(f"Unexpected release directory entry: {path.name}")
+        # uv build may create an ignore-all marker. Never upload this local marker.
+        if path.name == ".gitignore" and path.read_bytes().strip() == b"*":
+            continue
+        if path.name not in allowed:
+            raise RuntimeError(f"Unexpected release directory entry: {path.name}")
 
 
 def _write_checksums(subjects: tuple[Path, ...], target: Path) -> None:
@@ -670,6 +670,7 @@ def _parse_args() -> argparse.Namespace:
         "--release-commit", help="Require source members to match this full Git commit ID"
     )
     parser.add_argument("--dist-dir", type=Path, default=Path("dist"))
+    parser.add_argument("--sbom-root", type=Path, help="Staged dist-info tree used by Syft")
     checksum_mode = parser.add_mutually_exclusive_group()
     checksum_mode.add_argument("--write-checksums", action="store_true")
     checksum_mode.add_argument("--verify-checksums", action="store_true")
@@ -694,14 +695,16 @@ def main() -> None:
     if missing:
         raise RuntimeError(f"Missing release archives: {', '.join(missing)}")
     _validate_archive_set(wheel, sdist)
-    _validate_wheel(wheel, version)
+    metadata = _validate_wheel(wheel, version)
     _validate_sdist(sdist, version)
     if release_tree is not None:
         commit, files = release_tree
         _validate_release_sources(wheel, sdist, version, files)
         _verify_generated_metadata(wheel, sdist, version, commit)
     if args.write_checksums or args.verify_checksums:
-        _validate_sbom(sbom, version)
+        if args.write_checksums and args.sbom_root is None:
+            raise RuntimeError("--write-checksums requires --sbom-root to verify staged versions")
+        _validate_sbom(sbom, metadata, args.sbom_root)
         subjects = (wheel, sdist, sbom)
         checksums = args.dist_dir / CHECKSUMS_NAME
         if args.write_checksums:

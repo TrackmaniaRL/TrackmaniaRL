@@ -21,6 +21,20 @@ def fresh_attempt(spec: RunSpec, directory: Path) -> RunSpec:
     return spec.model_copy(update={"run_id": f"{spec.run_id}-{index}"})
 
 
+def reserve_attempt(spec: RunSpec, directory: Path) -> RunSpec:
+    """Reserve a fresh run directory before starting constructors or workers."""
+    while True:
+        attempt = fresh_attempt(spec, directory)
+        target = directory / attempt.artifacts_dir / attempt.run_id
+        try:
+            target.mkdir(parents=True, exist_ok=False)
+        except FileExistsError:
+            if target.is_symlink() and not target.exists():
+                raise
+            continue
+        return attempt
+
+
 def checkpoint_attempt(spec: RunSpec, directory: Path, checkpoint: str | Path) -> RunSpec:
     """Only the checkpoint's own directory is safe to resume in place."""
     original = original_attempt(spec, directory, checkpoint)

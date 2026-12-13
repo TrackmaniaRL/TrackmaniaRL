@@ -243,7 +243,10 @@ class _Moments:
         total = self.count + count
         combined = self.variance * self.count + variance * count
         combined += delta.square() * self.count * count / total
-        self.mean = self.mean + delta * count / total
+        updated = self.mean + delta * count / total
+        if not bool(torch.isfinite(updated).all() & torch.isfinite(combined).all()):
+            raise FloatingPointError("non-finite PPO normalizer statistics")
+        self.mean = updated
         self.variance = combined / total
         self.count = total
 

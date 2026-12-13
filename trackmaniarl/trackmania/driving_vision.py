@@ -63,7 +63,7 @@ class DrivingVisionFeaturePipeline:
     def warm_start_metadata(self, spec: RunSpec) -> dict[str, Any]:
         from trackmaniarl.trackmania.imitation_learning.camera.config import camera_identity
 
-        return {"camera_identity": camera_identity(spec)}
+        return {"camera_identity": camera_identity(spec), "action_ids": list(range(78))}
 
     def transform_observation(self, observation: Any) -> dict[str, torch.Tensor]:
         required = {"telemetry", "images"}

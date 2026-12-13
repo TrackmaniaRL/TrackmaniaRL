@@ -137,7 +137,7 @@ class TrajectoryReward:
         point = self._vector3("position", position)
         self._index, _ = self._nearest_point(point)
         self._previous_potential = self._potential()
-        self._previous_position = point
+        self._previous_position = point.copy()
 
     @property
     def progress_m(self) -> float:

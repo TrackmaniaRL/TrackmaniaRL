@@ -12,6 +12,7 @@ import yaml
 from trackmaniarl.core.builtins import TorchCheckpointCodec
 from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.models.bc_transfer import value_prior
 from trackmaniarl.models.heads import ImplicitQuantileHead
 from trackmaniarl.trackmania.imitation_learning.camera.config import camera_identity
 
@@ -30,16 +31,7 @@ def initialize_iqn_head(head: Any, state: dict[str, torch.Tensor]) -> None:
         or state["head.bias"].shape != head.advantage.bias.shape
     ):
         raise ValueError("BC classifier does not match the dueling IQN action space")
-    embedding = head.quantile_embedding[0]
-    if not isinstance(embedding, torch.nn.Linear) or embedding.bias is None:
-        raise ValueError("driving BC requires a linear IQN quantile embedding with bias")
-    with torch.no_grad():
-        embedding.weight.zero_()
-        embedding.bias.fill_(1.2784645427610738)
-        head.advantage.weight.copy_(0.1 * state["head.weight"])
-        head.advantage.bias.copy_(0.1 * state["head.bias"])
-        head.value.weight.zero_()
-        head.value.bias.zero_()
+    head.load_state_dict({**head.state_dict(), **value_prior(head, state)})
 
 
 def export_iqn_checkpoint(

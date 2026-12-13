@@ -59,16 +59,30 @@ a corner-cutting lap reach the finish."""
 
 def bounded_advance(reward: TrajectoryReward, request: AdvanceRequest) -> int:
     previous = reward._previous_position
-    reward._previous_position = request.point
+    reward._previous_position = request.point.copy()
     if previous is None:
         return reward._index
     displacement_m = float(np.linalg.norm(request.point - previous))
-    accepted_motion_m = min(displacement_m, reward.max_projected_speed_mps * request.time_budget_s)
+    motion_limit = reward.max_projected_speed_mps * request.time_budget_s
+    if displacement_m > motion_limit + 1e-5 * max(1.0, motion_limit):
+        # A discontinuity must not buy a full step of progress or carry residual credit.
+        reward._progress_motion_remainder_m = 0.0
+        return reward._index
+    accepted_motion_m = min(displacement_m, motion_limit)
     distance = reward._cumulative_distance
     available_m = reward._progress_motion_remainder_m + CORNER_SLACK * accepted_motion_m
     limit_m = distance[reward._index] + available_m
     reachable = int(np.searchsorted(reward._cumulative_distance, limit_m, side="right")) - 1
-    accepted = max(reward._index, min(request.nearest, reachable))
+    accepted = max(reward._index, request.nearest)
+    if accepted > reachable:
+        # The nearest point may be on the return lane of a hairpin. Clamping
+        # its index would pay forward progress for purely lateral motion.
+        local = reward.points[reward._index : reachable + 1]
+        distances = np.linalg.norm(local - request.point, axis=1)
+        offset = int(np.argmin(distances))
+        accepted = (
+            reward._index + offset if distances[offset] <= reward.crash_distance else reward._index
+        )
     consumed_m = distance[accepted] - distance[reward._index]
     next_index = min(accepted + 1, len(distance) - 1)
     # Keep sub-point motion, but never bank more than one reference segment.

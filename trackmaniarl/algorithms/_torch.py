@@ -19,6 +19,7 @@ from trackmaniarl.algorithms.execution import (
     TorchExecutionConfig,
     resolve_torch_execution,
 )
+from trackmaniarl.algorithms.initialization import ActorInitialization
 from trackmaniarl.algorithms.torch_batches import transform_batch
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import TrainingBatch
@@ -28,6 +29,7 @@ type _TransferMode = Literal["blocking", "non_blocking"]
 
 
 class TorchLearnerOptions(TypedDict, total=False):
+    initialization: ActorInitialization
     model_factory: Any | None
     execution: TorchExecutionConfig | Mapping[str, Any] | None
     seed: int
@@ -41,6 +43,8 @@ def _execution_config(options: TorchLearnerOptions) -> TorchExecutionConfig:
 
 
 class _GradScaler(Protocol):
+    def is_enabled(self) -> bool: ...
+
     def scale(self, outputs: Any) -> Any: ...
 
     def unscale_(self, optimizer: torch.optim.Optimizer) -> None: ...
@@ -52,6 +56,37 @@ class _GradScaler(Protocol):
     def state_dict(self) -> dict[str, Any]: ...
 
     def load_state_dict(self, state: dict[str, Any]) -> None: ...
+
+
+def backward_checked(
+    scaler: _GradScaler, *objectives: tuple[torch.Tensor, torch.optim.Optimizer]
+) -> None:
+    """Retry scaled gradients on the same forward pass before any optimizer advances."""
+    scaled = scaler.is_enabled()
+    for _ in range(8):
+        for _, optimizer in objectives:
+            optimizer.zero_grad(set_to_none=True)
+        for loss, _ in objectives:
+            scaler.scale(loss).backward(retain_graph=scaled)
+        for _, optimizer in objectives:
+            scaler.unscale_(optimizer)
+        if not scaled:
+            return
+        gradients = [
+            p.grad
+            for _, optimizer in objectives
+            for group in optimizer.param_groups
+            for p in group["params"]
+            if p.grad is not None
+        ]
+        if bool(torch.isfinite(nn.utils.get_total_norm(gradients, norm_type=float("inf")))):
+            return
+        # unscale_ recorded the overflow. Lower the scale and clear the per-step
+        # state for ALL optimizers, including the FQF fraction proposal.
+        scaler.update()
+    for _, optimizer in objectives:
+        optimizer.zero_grad(set_to_none=True)
+    raise FloatingPointError("persistent AMP gradient overflow before optimizer step")
 
 
 class TorchPolicy:
@@ -94,7 +129,7 @@ def evaluated_actor_state(
 class TorchLearnerBase:
     """Base class for learners backed by a supplied torch model or model factory."""
 
-    runtime_parameters = frozenset({"seed", "model_factory"})
+    runtime_parameters = frozenset({"seed", "model_factory", "base_dir", "warm_start_metadata"})
 
     def __init__(
         self,
@@ -105,6 +140,10 @@ class TorchLearnerBase:
         # (actor/q1/q2, critics, q_values). The factory boundary is therefore dynamic.
         self.model: Any = model
         self.model_factory = options.get("model_factory")
+        self._initialization = options.get("initialization")
+        self.model_initialization_checkpoint = (
+            self._initialization.initialization_path if self._initialization else None
+        )
         self.execution = _execution_config(options)
         self.device = torch.device("cpu")
         self.resolved_execution: ResolvedTorchExecution | None = None
@@ -118,8 +157,28 @@ class TorchLearnerBase:
         self._setup_runtime(context)
         self._seed_runtime(context)
         self._build_model(context)
+        # Every target network must be derived from the initialized online weights.
+        if self._initialization is not None and not self._restoring_checkpoint:
+            self._initialize_actor(self._initialization)
         self._setup_scaler()
         self._setup_model()
+
+    def _initialize_actor(self, config: ActorInitialization) -> None:
+        if self.model_initialization_checkpoint is None:
+            return
+        from trackmaniarl.models.loading import WarmStartOptions, warm_start_actor_critic
+
+        report = warm_start_actor_critic(
+            self.model,
+            self.model_initialization_checkpoint,
+            WarmStartOptions(
+                submodules=tuple(config.warm_start_submodules),
+                metadata=config.warm_start_metadata,
+                action_prior=config.warm_start_action_prior,
+            ),
+        )
+        if self.run_dir is not None:
+            report.record(self.run_dir)
 
     def _setup_runtime(self, context: Mapping[str, Any]) -> None:
         run_dir = context.get("run_dir")
@@ -183,8 +242,17 @@ class TorchLearnerBase:
     def _optimize(self, loss: torch.Tensor, optimizer: torch.optim.Optimizer) -> None:
         if self.scaler is None:
             raise RuntimeError("Learner setup() must be called before optimize()")
-        optimizer.zero_grad(set_to_none=True)
-        self.scaler.scale(loss).backward()
+        if not bool(torch.isfinite(loss)):
+            raise FloatingPointError("non-finite loss before optimizer step")
+        backward_checked(self.scaler, (loss, optimizer))
+        if not self.scaler.is_enabled():
+            gradients = [
+                p.grad
+                for group in optimizer.param_groups
+                for p in group["params"]
+                if p.grad is not None
+            ]
+            nn.utils.get_total_norm(gradients, error_if_nonfinite=True)
         self.scaler.step(optimizer)
         self.scaler.update()
 
@@ -370,5 +438,5 @@ def weighted_mean(losses: torch.Tensor, weights: torch.Tensor | None) -> torch.T
 
     if weights is None:
         return losses.mean()
-    weights = weights.reshape(-1).to(losses.dtype)
-    return (losses.reshape(-1) * weights).sum() / weights.sum().clamp_min(1e-8)
+    weights = weights.reshape(-1).float()
+    return (losses.reshape(-1) * weights).sum() / weights.sum()

@@ -26,6 +26,7 @@ from trackmaniarl.models.contracts import RiskDistortion, RiskSpec
 
 class DiscreteValueLearner(TorchLearnerBase):
     runtime_parameters = TorchLearnerBase.runtime_parameters | {"base_dir"}
+    checkpoint_progress = ("updates", "training", "update_count")
     accepted_model_contracts = frozenset({ModelContract.DISCRETE_VALUE})
 
     def __init__(
@@ -89,7 +90,8 @@ class DiscreteValueLearner(TorchLearnerBase):
             else (Path(config.base_dir) / config.model_initialization_checkpoint).resolve()
         )
         self.model_initialization_checkpoint = initialization
-        self.warm_start_submodules = config.warm_start_submodules
+        self.warm_start_submodules = tuple(config.warm_start_submodules)
+        self.warm_start_action_prior = config.warm_start_action_prior
         self.warm_start_required_tensors = config.warm_start_required_tensors
         self.freeze_warm_start_during_offline_pretraining = (
             config.freeze_warm_start_during_offline_pretraining

@@ -12,7 +12,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from trackmaniarl.core.attempts import checkpoint_attempt, fresh_attempt
+from trackmaniarl.core.attempts import checkpoint_attempt, reserve_attempt
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.project.scaffold import create_project
 
@@ -157,7 +157,7 @@ def _new_attempt_spec(config: Path, spec: RunSpec, args: argparse.Namespace) -> 
     checkpoint = getattr(args, "checkpoint", None) or getattr(args, "resume", None)
     if checkpoint is not None and not getattr(args, "reset_replay", False):
         return spec
-    attempt = fresh_attempt(spec, config.parent)
+    attempt = reserve_attempt(spec, config.parent)
     if attempt.run_id != spec.run_id:
         print(
             f"Run ID {spec.run_id!r} already exists. Using {attempt.run_id!r} for this new attempt."

@@ -280,8 +280,15 @@ class KeyboardController:
             flags |= cls._KEY_UP
         return flags
 
+    @classmethod
+    def issued_control(cls, action: np.ndarray, *, discrete: bool) -> np.ndarray:
+        """Map the policy request to the key command, retaining a discrete tap."""
+        if discrete:
+            return cls._digital_control_with_brake_tap(action)
+        return cls._digital_control(action)
+
     def apply(self, action: np.ndarray) -> None:
-        control = self._digital_control(action)
+        control = self.issued_control(action, discrete=False)
         self._validate_control(control)
         self._apply_target(self._key_target(control))
 
@@ -291,7 +298,7 @@ class KeyboardController:
         if float(control[1]) != BRAKE_TAP_SENTINEL:
             self.apply(control)
             return
-        control = self._digital_control_with_brake_tap(control)
+        control = self.issued_control(control, discrete=True)
         control[1] = 1.0
         with self._lock:
             self._cancel_tap_unlocked()

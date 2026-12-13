@@ -11,11 +11,13 @@ import yaml
 
 from trackmaniarl.project.scaffold_run_templates import (
     _config,
-    _trackmania_actor_critic_config,
+    _trackmania_bc_lidar_config,
     _trackmania_bc_vision_config,
     _trackmania_config,
     _trackmania_ppo_config,
+    _trackmania_sd_sac_comparison,
     _trackmania_sensor_config,
+    _trackmania_telemetry_config,
     _trackmania_vision_config,
 )
 from trackmaniarl.project.scaffold_templates import (
@@ -121,9 +123,13 @@ def _write_project_metadata(  # noqa: PLR0913 - mirrors create_project
         (target / "run-ppo-vision.yaml").write_text(
             _trackmania_ppo_config(vision=True), encoding="utf-8"
         )
-        for algorithm in ("sac", "redq", "tqc", "sd-sac"):
+        (target / "run-sd-sac-comparison-v1.yaml").write_text(
+            _trackmania_sd_sac_comparison(), encoding="utf-8"
+        )
+        (target / "run-bc-lidar.yaml").write_text(_trackmania_bc_lidar_config(), encoding="utf-8")
+        for algorithm in ("q", "qr", "iqn", "fqf", "sac", "redq", "tqc", "sd-sac"):
             (target / f"run-{algorithm}.yaml").write_text(
-                _trackmania_actor_critic_config(algorithm), encoding="utf-8"
+                _trackmania_telemetry_config(algorithm), encoding="utf-8"
             )
         for algorithm in ("q", "qr", "iqn", "fqf", "sac", "redq", "tqc", "sd-sac"):
             (target / f"run-{algorithm}-vision.yaml").write_text(

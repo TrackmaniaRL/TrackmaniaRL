@@ -21,6 +21,7 @@ from trackmaniarl.distributed.actor_requests import (
     SpoolRequest,
     TelemetryFailure,
 )
+from trackmaniarl.distributed.trial_status import trial_status
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ def _evaluation_trials(plan: EvaluationPlan, trials: int) -> list[dict[str, Any]
     if plan.runtime.stop.is_set():
         raise _EvaluationStoppedError
     if not _prewarm_evaluation_policy(plan):
-        return _evaluation_failures(plan, trials)
+        return _evaluation_failures(plan, trials, reason="warmup_telemetry_error")
     summaries: list[dict[str, Any]] = []
     for trial in range(trials):
         if plan.runtime.stop.is_set():
@@ -81,16 +82,28 @@ def _evaluation_trials(plan: EvaluationPlan, trials: int) -> list[dict[str, Any]
             plan.environment, plan.pipeline, plan.policy, plan.version
         )
         summary = plan.runtime._evaluate_episode(request)
+        summary["trial_status"] = trial_status(summary)
         summaries.append(summary)
         if summary["termination"] == "telemetry_error":
-            summaries.extend(_evaluation_failures(plan, trials - trial - 1))
+            summaries.extend(
+                _evaluation_failures(plan, trials - trial - 1, reason="previous_telemetry_error")
+            )
             break
     return summaries
 
 
-def _evaluation_failures(plan: EvaluationPlan, count: int) -> list[dict[str, Any]]:
+def _evaluation_failures(plan: EvaluationPlan, count: int, *, reason: str) -> list[dict[str, Any]]:
     failure = TelemetryFailure(plan.version)
-    return [plan.runtime._evaluation_telemetry_failure(failure) for _ in range(count)]
+    return [
+        {
+            **plan.runtime._evaluation_telemetry_failure(failure),
+            "trial_status": "not_started",
+            "termination": "not_started",
+            "termination/telemetry_error": 0.0,
+            "blocked_by": reason,
+        }
+        for _ in range(count)
+    ]
 
 
 def _prewarm_evaluation_policy(plan: EvaluationPlan) -> bool:
@@ -203,7 +216,11 @@ def _evaluate_episode(plan: EvaluationPlan) -> dict[str, Any]:
     if observation is None:
         if runtime.stop.is_set():
             raise _EvaluationStoppedError
-        return runtime._evaluation_telemetry_failure(TelemetryFailure(plan.version))
+        return {
+            **runtime._evaluation_telemetry_failure(TelemetryFailure(plan.version)),
+            "trial_status": "not_started",
+            "blocked_by": "reset_telemetry_error",
+        }
     context = _evaluation_context(plan, observation)
     failure = _run_evaluation_episode(context)
     if failure is not None:

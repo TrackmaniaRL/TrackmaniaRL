@@ -234,8 +234,8 @@ def _longest_perturbation_run(
     if not matching.any():
         return None, None
     padded = np.concatenate((np.asarray([False]), matching, np.asarray([False])))
-    starts = np.flatnonzero(~padded[:-1] & padded[1:])
-    stops = np.flatnonzero(padded[:-1] & ~padded[1:])
+    starts = np.flatnonzero(np.logical_and(np.logical_not(padded[:-1]), padded[1:]))
+    stops = np.flatnonzero(np.logical_and(padded[:-1], np.logical_not(padded[1:])))
     frames = np.asarray(state.frames, dtype=np.float32)
     durations = frames[search_start + stops, 3] - frames[search_start + starts, 3]
     best = int(np.argmax(durations))

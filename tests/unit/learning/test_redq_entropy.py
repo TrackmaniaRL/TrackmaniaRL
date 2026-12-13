@@ -46,6 +46,7 @@ def _reference_sample(
 
 
 def test_axis_weights_enter_the_critic_target_and_actor_gradient(subtests: pytest.Subtests) -> None:
+    completed = set()
     for alpha in (_PEDALS, (0.01, 0.03, 0.2)):
         with subtests.test(alpha=alpha):
             learner = _redq(alpha)
@@ -78,6 +79,9 @@ def test_axis_weights_enter_the_critic_target_and_actor_gradient(subtests: pytes
                 actor.mean.bias.copy_(torch.tensor([-40.0, 40.0, 40.0]))
                 _, weighted = learner._sample(batch.observations, 8)
                 assert torch.isfinite(weighted).all()
+            completed.add(alpha)
+    # Equal pedal temperatures alone cannot detect an axis swap.
+    assert completed == {(0.002, 0.002, 0.2), (0.01, 0.03, 0.2)}
 
 
 def test_default_delay_and_resume_are_exact_for_scalar_and_vector_temperatures() -> None:
@@ -105,10 +109,31 @@ def test_default_delay_and_resume_are_exact_for_scalar_and_vector_temperatures()
     restored.load_state_dict(checkpoint)
     assert restored.update(batch) == step
     assert restored.update_count == 20
+    _check_amp_retry(batch)
     for name in ("model", "target_model", "actor_optimizer", "critic_optimizer", "target_rng"):
         torch.testing.assert_close(
             restored.state_dict()[name], learner.state_dict()[name], rtol=0, atol=0
         )
+
+
+def _check_amp_retry(batch: TrainingBatch) -> None:
+    learner = _redq()
+    learner.scaler = torch.amp.GradScaler("cpu", enabled=True)
+    calls = 0
+
+    def overflow_once(gradient: torch.Tensor) -> torch.Tensor:
+        nonlocal calls
+        calls += 1
+        return torch.full_like(gradient, torch.inf) if calls == 1 else gradient
+
+    parameter = learner.critic_optimizer.param_groups[0]["params"][0]
+    with parameter.register_hook(overflow_once):
+        metrics, _ = learner.update(batch)
+    assert calls == 2
+    assert learner.scaler.get_scale() == 32768
+    assert learner.update_count == metrics["critic_updates"] == 1
+    assert metrics["actor_updates"] == 0
+    assert learner.critic_optimizer.state[parameter]["step"].item() == 1
 
 
 def test_vector_entropy_requires_a_matching_experiment(subtests: pytest.Subtests) -> None:
@@ -125,6 +150,12 @@ def test_vector_entropy_requires_a_matching_experiment(subtests: pytest.Subtests
     ):
         with subtests.test(invalid=invalid), pytest.raises(ValueError, match="entropy_coefficient"):
             _redq(invalid)
+    _check_scalar_checkpoint_guards()
+    for key in ("target_subset_size", "policy_update_interval"):
+        for bad in (True, 1.1, torch.nan, torch.inf, 0):
+            options: dict[str, Any] = {key: bad}
+            with subtests.test(key=key, bad=bad), pytest.raises(ValueError, match=key):
+                RandomizedEnsembleSAC(**options)
     scalar = _redq()
     legacy = dict(scalar.state_dict())
     del legacy["redq_entropy_v1"]
@@ -160,3 +191,23 @@ def test_vector_entropy_requires_a_matching_experiment(subtests: pytest.Subtests
     state["target_model"]["actor.action_scale"][0] = 1.0
     with pytest.raises(ValueError, match="action bounds"):
         learner.load_state_dict(state)
+
+
+def _check_scalar_checkpoint_guards() -> None:
+    scalar = _redq()
+    before = deepcopy(scalar.state_dict())
+    for name in ("model", "target_model"):
+        for key in ("actor.action_scale", "actor.action_bias"):
+            altered = deepcopy(before)
+            altered["model"]["actor.mean.bias"].fill_(88)
+            altered[name][key][0] += 1
+            with pytest.raises(ValueError, match="action bounds"):
+                scalar.load_state_dict(altered)
+    for count in (-1, 2.5, True):
+        altered = deepcopy(before)
+        altered["model"]["actor.mean.bias"].fill_(88)
+        with pytest.raises(ValueError, match="update_count"):
+            scalar.load_state_dict({**altered, "update_count": count})
+    for key in ("model", "target_model", "actor_optimizer", "critic_optimizer", "target_rng"):
+        torch.testing.assert_close(scalar.state_dict()[key], before[key], rtol=0, atol=0)
+    assert scalar.update_count == 0

@@ -13,6 +13,14 @@ def window_label(packets: np.ndarray, interval_ms: float) -> tuple[int, float]:
     """Integrate [time, gas, brake, steer] over one half-open decision window."""
     if packets.ndim != 2 or packets.shape[1] != 4 or len(packets) == 0:
         raise ValueError("missing camera control packets")
+    if (
+        packets.dtype.kind not in "iuf"
+        or not np.isfinite(interval_ms)
+        or interval_ms <= 0
+        or np.any(packets[:, 1:3] < 0)
+        or np.any(np.abs(packets[:, 1:].astype(np.float64)) > 1)
+    ):
+        raise ValueError("invalid measured camera controls or decision interval")
     times = packets[:, 0].astype(np.float64)
     durations = np.diff(times, append=times[0] + interval_ms)
     if not np.isfinite(packets).all() or (durations < 0).any() or durations[-1] <= 0:

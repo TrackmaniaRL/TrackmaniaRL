@@ -199,6 +199,23 @@ class RolloutJournal(EvaluationJournalMixin):
         ).fetchone()
         if row is not None:
             raise JournalSchemaError("rollout journal contains chunks without current receipts")
+        # A partial backup can retain an ACK while losing its still-pending
+        # payload. Only an explicit recovery copy may omit such a row.
+        missing = self._connection.execute(
+            """
+            SELECT r.row_id FROM receipts r
+            LEFT JOIN chunks c
+              ON c.id = r.row_id AND c.session_id = r.session_id AND c.sequence = r.sequence
+            WHERE r.row_id > ? AND c.id IS NULL AND NOT EXISTS (
+                SELECT 1 FROM metadata
+                WHERE key = 'quarantined:' || r.row_id AND value = lower(hex(r.payload_sha256))
+            )
+            LIMIT 1
+            """,
+            (self.pruned_through,),
+        ).fetchone()
+        if missing is not None:
+            raise JournalSchemaError(f"rollout journal missing acknowledged row {missing[0]}")
 
     def _metadata_value(self, key: str) -> str:
         row = self._connection.execute(
@@ -260,8 +277,13 @@ class RolloutJournal(EvaluationJournalMixin):
         ).fetchone()
         return None if row is None else _Receipt(int(row[0]), bytes(row[1]))
 
-    @staticmethod
-    def _receipt_row_id(chunk: _JournalChunk, receipt: _Receipt) -> int:
+    def _receipt_row_id(self, chunk: _JournalChunk, receipt: _Receipt) -> int:
+        if self._connection.execute(
+            "SELECT 1 FROM metadata WHERE key = ?", (f"quarantined:{receipt.row_id}",)
+        ).fetchone():
+            raise JournalPayloadConflictError(
+                f"rollout row {receipt.row_id} was explicitly quarantined in this recovery copy"
+            )
         if receipt.digest != chunk.digest:
             raise JournalPayloadConflictError(
                 f"rollout {chunk.session_id!r} sequence {chunk.sequence} "
@@ -288,14 +310,24 @@ class RolloutJournal(EvaluationJournalMixin):
         while True:
             with self._lock:
                 rows = self._connection.execute(
-                    "SELECT id, payload FROM chunks WHERE id > ? ORDER BY id LIMIT ?",
+                    """
+                    SELECT c.id, c.payload, r.payload_sha256 FROM chunks c
+                    LEFT JOIN receipts r
+                      ON r.session_id = c.session_id AND r.sequence = c.sequence AND r.row_id = c.id
+                    WHERE c.id > ? ORDER BY c.id LIMIT ?
+                    """,
                     (last, _RECOVERY_BATCH_ROWS),
                 ).fetchall()
             if not rows:
                 return
             for row in rows:
                 last = int(row[0])
-                yield last, bytes(row[1])
+                payload = bytes(row[1])
+                if sha256(payload).digest() != row[2]:
+                    raise JournalSchemaError(
+                        f"rollout journal row {last} SHA-256 differs from receipt"
+                    )
+                yield last, payload
 
     def has_rows(self) -> bool:
         with self._lock:

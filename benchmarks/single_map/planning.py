@@ -13,6 +13,7 @@ from benchmarks.single_map.manifest import (
     load_manifest,
     write_json,
 )
+from trackmaniarl.core.fingerprint import run_fingerprint
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
 
@@ -170,7 +171,8 @@ def plan_runs(manifest_path: Path, protocol_path: Path, output: Path) -> dict[st
                     if "seed" in options:
                         options["seed"] = seed
                 config_path = (output / f"{run_id}.yaml").resolve()
-                configs[config_path] = RunSpec.model_validate(config).to_yaml()
+                planned = RunSpec.model_validate(config)
+                configs[config_path] = planned.to_yaml()
                 payload["runs"].append(
                     {
                         "run_id": run_id,
@@ -184,6 +186,7 @@ def plan_runs(manifest_path: Path, protocol_path: Path, output: Path) -> dict[st
                         "training_transitions": protocol.steps_per_training_run,
                         "training_seed": seed,
                         "config": str(config_path),
+                        "training_fingerprint": run_fingerprint(planned, config_path.parent),
                         "command": [
                             "trackmaniarl",
                             "train",

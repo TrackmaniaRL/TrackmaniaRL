@@ -9,6 +9,7 @@ from typing import Any, Unpack, cast
 import numpy as np
 import torch
 
+from trackmaniarl.algorithms._torch import backward_checked
 from trackmaniarl.algorithms.execution import (
     ResolvedTorchExecution,
     TorchExecutionConfig,
@@ -174,10 +175,14 @@ class BehaviorCloningLearner:
 
     def _optimize(self, loss: torch.Tensor) -> torch.Tensor:
         model, optimizer = self._training_components()
-        optimizer.zero_grad(set_to_none=True)
-        self.scaler.scale(loss).backward()
-        self.scaler.unscale_(optimizer)
-        gradient_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), self.gradient_clip_norm)
+        if not bool(torch.isfinite(loss)):
+            raise ValueError("non-finite behavior cloning loss")
+        backward_checked(self.scaler, (loss, optimizer))
+        gradient_norm = torch.nn.utils.clip_grad_norm_(
+            model.parameters(),
+            self.gradient_clip_norm,
+            error_if_nonfinite=True,
+        )
         self.scaler.step(optimizer)
         project_hyperspherical_weights(model)
         self.scaler.update()

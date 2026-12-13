@@ -90,6 +90,7 @@ class TruncatedQuantileCritic(TorchLearnerBase):
         super().__init__(
             model,
             model_factory=config.model_factory,
+            initialization=config,
             execution=config.execution,
             seed=config.seed,
         )
@@ -140,15 +141,16 @@ class TruncatedQuantileCritic(TorchLearnerBase):
 
     def _update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
         assert self.model is not None
-        prepared = continuous_batch(self._batch(batch))
+        prepared = continuous_batch(self._batch(batch), actor=self.model.actor)
         alpha = alpha_value(self.log_alpha, self.entropy_coefficient, self.device)
         critic = self._critic_step(prepared, alpha)
+        priority = PriorityUpdate(prepared.source.transition_ids, critic.priorities.cpu().tolist())
         self._optimize(critic.loss, self.critic_optimizer)
         actor_loss, log_probabilities = self._actor_step(prepared, alpha)
         alpha_loss = self._entropy_loss(prepared.actions, log_probabilities)
         polyak_update(self.model, self.target_model, self.target_tau)
         update = _TQCUpdate(critic, actor_loss, alpha_loss, alpha)
-        return self._update_result(prepared, update)
+        return self._update_result(priority, update)
 
     def _target_critics(self) -> Any:
         target_critics = getattr(self.target_model, "critics", None)
@@ -252,7 +254,7 @@ class TruncatedQuantileCritic(TorchLearnerBase):
 
     @staticmethod
     def _update_result(
-        batch: SACBatch, update: _TQCUpdate
+        priority: PriorityUpdate, update: _TQCUpdate
     ) -> tuple[Mapping[str, float], PriorityUpdate]:
         metrics = {
             "loss/actor": float(update.actor_loss.item()),
@@ -260,8 +262,7 @@ class TruncatedQuantileCritic(TorchLearnerBase):
             "loss/alpha": float(update.alpha_loss.item()),
             "state/alpha": float(update.alpha.item()),
         }
-        priorities = update.critic.priorities.cpu().tolist()
-        return metrics, PriorityUpdate(batch.source.transition_ids, priorities)
+        return metrics, priority
 
     def policy(self) -> TorchPolicy:
         assert self.model is not None

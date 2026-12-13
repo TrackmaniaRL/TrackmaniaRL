@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from threading import Lock, RLock
+from threading import Condition, Lock, RLock
 from time import sleep
 from types import SimpleNamespace
 
@@ -24,7 +24,7 @@ def test_parallel_submissions_serialize_decode_but_release_before_response(
         sleep(0.01)
         with guard:
             active -= 1
-        return {}
+        return {"sequence": calls, "session_id": "test"}
 
     def response(*_: object) -> BytesValue:
         def available() -> None:
@@ -35,16 +35,27 @@ def test_parallel_submissions_serialize_decode_but_release_before_response(
             executor.submit(available).result(timeout=2)
         return BytesValue(value=b"checked")
 
-    coordinator = SimpleNamespace(_submission_decode_lock=gate, _request=request)
+    coordinator = SimpleNamespace(
+        _submission_decode_lock=gate,
+        _request=request,
+        _active_submissions=set(),
+        _admission=Condition(),
+        _admission_closed=False,
+    )
     monkeypatch.setattr(coordinator_submission, "_validate_submission", lambda *_: None)
-    monkeypatch.setattr(coordinator_submission, "_submission", lambda *_: None)
-    monkeypatch.setattr(coordinator_submission, "_hard_lagged", lambda *_: True)
+    monkeypatch.setattr(
+        coordinator_submission,
+        "_submission",
+        lambda *_: SimpleNamespace(coordinator=coordinator, value={}),
+    )
+    monkeypatch.setattr(coordinator_submission, "_policy_rejection", lambda *_: "hard_policy_lag")
     monkeypatch.setattr(coordinator_submission, "_previously_accepted", lambda *_: False)
-    monkeypatch.setattr(coordinator_submission, "_reject_hard_lag", response)
+    monkeypatch.setattr(coordinator_submission, "_reject_policy", response)
     with ThreadPoolExecutor(max_workers=6) as executor:
         results = list(
             executor.map(lambda _: coordinator_submission.submit(coordinator, None, None), range(6))
         )
+    assert not coordinator._active_submissions
     assert maximum == 1
     assert calls == 6
     assert all(result.value == b"checked" for result in results)

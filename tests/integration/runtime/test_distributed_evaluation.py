@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from typing import Any
 
@@ -12,7 +13,9 @@ from tests.integration.runtime.distributed_evaluation_support import (
     _failed_evaluation,
     _finished_evaluation,
 )
-from tests.integration.runtime.distributed_runtime_support import _Logger
+from tests.integration.runtime.distributed_runtime_support import _Logger, _Pipeline, _Policy
+from trackmaniarl.distributed.actor_evaluation import EvaluationPlan, _evaluation_trials
+from trackmaniarl.distributed.actor_metrics import summarize_episode
 from trackmaniarl.distributed.coordinator import Coordinator
 from trackmaniarl.distributed.coordinator_checkpoint import EvaluationCheckpointKind
 from trackmaniarl.distributed.coordinator_support import _Counters
@@ -127,8 +130,56 @@ def test_missing_clock_preserves_finish_rate_without_promoting_policy(
             assert summary["finish_time_mean_s"] is None
             assert summary["sub_40_rate"] == 0
             assert checkpoints == []
+    ingestor.coordinator.run.spec.evaluation.trials_per_map = 30
+    for failure_at in (0, 1, 17):
+        with subtests.test(failure_at=failure_at):
+            before = len(events)
+            ingestor.ingest(_interrupted_trials(failure_at))
+            summary = next(payload for event, payload in events[before:] if event == "eval/summary")
+            assert summary["planned_trials"] == 30
+            assert summary["started_trials"] == failure_at
+            assert summary["not_started_trials"] == 30 - failure_at
+            assert summary["interrupted_trials"] == int(failure_at > 0)
+            valid = max(0, failure_at - 1)
+            assert summary["environment_availability"] == valid / 30
+            assert summary["finish_rate"] == valid / 30
+            assert summary["finish_rate_valid"] == (1.0 if valid else None)
+            assert summary["plan_complete"] == 0
+            assert checkpoints == []
+    ingestor.coordinator.run.spec.evaluation.trials_per_map = 2
     ingestor.ingest([_finished_evaluation(35.0), _finished_evaluation(36.0)])
     assert checkpoints == [EvaluationCheckpointKind.RELIABLE, EvaluationCheckpointKind.FASTEST]
+
+
+def _interrupted_trials(failure_at: int) -> list[dict[str, Any]]:
+    calls = 0
+
+    def failure(_: object) -> dict[str, Any]:
+        return summarize_episode(
+            0.0, {"termination_reason": "telemetry_error", "policy_version": 41}, 0
+        )
+
+    def evaluate(request: object) -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        if calls == failure_at:
+            return failure(request)
+        return {**_finished_evaluation(35.0), "termination": "finished"}
+
+    runtime = SimpleNamespace(
+        stop=Event(),
+        _evaluation_index=0,
+        _reset_environment=lambda _: 1 if failure_at else None,
+        _evaluate_episode=evaluate,
+        _evaluation_telemetry_failure=failure,
+    )
+    plan = EvaluationPlan(runtime, object(), _Pipeline(), _Policy(1), 41)
+    rows = _evaluation_trials(plan, 30)
+    assert calls == failure_at
+    assert sum(
+        row["termination"] == "telemetry_error" for row in rows if "termination" in row
+    ) == int(failure_at > 0)
+    return rows
 
 
 def test_no_finish_profiles_report_peak_progress_separately_from_final(tmp_path: Path) -> None:
@@ -147,8 +198,15 @@ def test_no_finish_profiles_report_peak_progress_separately_from_final(tmp_path:
         "start/reached_one_pct": 1,
         "start/first_progress_s": 0.1,
     }
+    first["control/pedal_overlap_gt_025_fraction"] = 0.25
+    first["control/pedal_coverage"] = 0.5
+    second["control/pedal_coverage"] = 0.0
+    second.pop("control/gas_fraction")
     ingestor.ingest([first, second])
     summary = next(payload for event, payload in events if event == "eval/summary")
+    assert summary["control_pedal_overlap_gt_025_fraction_mean"] == 0.25
+    assert summary["control_pedal_coverage_mean"] == 0.25
+    assert summary["control_gas_fraction_mean"] == 0.75
     assert summary["failure_progress_median_pct"] == pytest.approx(1.05)
     assert summary["peak_progress_median_pct"] == pytest.approx(6.5)
     assert summary["peak_progress_p90_pct"] == pytest.approx(11.3)

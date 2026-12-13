@@ -42,6 +42,11 @@ def import_demonstrations(coordinator: Coordinator) -> None:
     if not coordinator.demo_paths:
         return
     loader = _demonstration_loader(coordinator)
+    validate_set = getattr(coordinator.run.environment_factory, "validate_demonstration_set", None)
+    if callable(validate_set):
+        validate_set(
+            tuple(coordinator.demo_paths), coordinator.run.feature_pipeline, coordinator.run.spec
+        )
     total = len(coordinator.demo_paths)
     print(f"Importing {total} demonstration file(s) into replay...", flush=True)
     imported = _DemonstrationImport()

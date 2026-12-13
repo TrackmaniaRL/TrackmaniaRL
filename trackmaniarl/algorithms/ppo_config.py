@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, TypedDict
+from typing import Any
 
 from trackmaniarl.algorithms.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.initialization import ActorInitialization, ActorInitializationOptions
 
 
-class PPOOptions(TypedDict, total=False):
+class PPOOptions(ActorInitializationOptions, total=False):
     model_factory: Any | None
     learning_rate: float
     clip_epsilon: float
@@ -28,7 +30,7 @@ class PPOOptions(TypedDict, total=False):
 
 
 @dataclass(frozen=True, slots=True)
-class PPOConfig:
+class PPOConfig(ActorInitialization):
     model_factory: Any | None = None
     learning_rate: float = 3e-4
     clip_epsilon: float = 0.2
@@ -48,6 +50,25 @@ class PPOConfig:
     seed: int = 0
 
     def validate(self) -> None:
+        for name in (
+            "learning_rate",
+            "max_gradient_norm",
+            "clip_epsilon",
+            "value_clip_epsilon",
+            "gae_lambda",
+            "entropy_coefficient",
+            "value_coefficient",
+            "observation_clip",
+            "reward_clip",
+            "target_kl",
+        ):
+            value = getattr(self, name)
+            if value is None and name == "target_kl":
+                continue
+            if type(value) not in (int, float) or not math.isfinite(value):
+                raise ValueError(f"{name} must be finite")
+        if type(self.update_epochs) is not int or type(self.minibatch_size) is not int:
+            raise ValueError("PPO update_epochs and minibatch_size must be integers")
         if self.learning_rate <= 0.0 or self.max_gradient_norm <= 0.0:
             raise ValueError("learning_rate and max_gradient_norm must be positive")
         if not 0.0 < self.clip_epsilon < 1.0 or not 0.0 < self.value_clip_epsilon < 1.0:

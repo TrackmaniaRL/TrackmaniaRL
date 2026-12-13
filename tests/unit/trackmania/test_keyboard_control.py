@@ -19,6 +19,17 @@ def test_keyboard_controller_maps_recorded_steering_sign_to_keys() -> None:
     events: list[tuple[int, bool]] = []
     controller = KeyboardController(lambda event: events.append((event.key, event.pressed)))
 
+    for value, expected in ((0.499, 0), (0.5, 0), (0.501, 1)):
+        request = np.array([value, value, 0.0])
+        assert controller.issued_control(request, discrete=False).tolist() == [
+            expected,
+            expected,
+            0,
+        ]
+    tap = np.array([0.5, BRAKE_TAP_SENTINEL, 0.0])
+    assert controller.issued_control(tap, discrete=True).tolist() == [0, BRAKE_TAP_SENTINEL, 0]
+    assert controller.issued_control(tap, discrete=False).tolist() == [0, 0, 0]
+
     controller.apply(np.asarray([1.0, 0.0, -1.0], dtype=np.float32))
     controller.apply(np.asarray([1.0, 0.0, 1.0], dtype=np.float32))
     controller.close()

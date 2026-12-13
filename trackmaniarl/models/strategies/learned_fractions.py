@@ -15,7 +15,11 @@ from trackmaniarl.models.contracts import (
     ValueRepresentation,
     ValueSupport,
 )
-from trackmaniarl.models.strategies._common import quantile_huber_loss, weighted_expectation
+from trackmaniarl.models.strategies._common import (
+    quantile_huber_loss,
+    quantile_huber_pairs,
+    weighted_expectation,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,3 +121,30 @@ class LearnedFractionStrategy(nn.Module):
             "fraction/wasserstein_gradient_mean": summary.gradient.detach().abs().mean(),
             "fraction/wasserstein_gradient_max": summary.gradient.detach().abs().amax(),
         }
+
+
+class TargetWeightedFractionStrategy(LearnedFractionStrategy):
+    """Experimental FQF integration over detached masses of the target distribution."""
+
+    regression_rule = "weighted-target-v1"
+    requires_target_support = True
+
+    def regression_loss(  # noqa: PLR0913 - extend the three ValueStrategy inputs with target masses
+        self,
+        predictions: torch.Tensor,
+        targets: torch.Tensor,
+        support: ValueSupport,
+        *,
+        target_support: ValueSupport | None = None,
+    ) -> torch.Tensor:
+        if target_support is None or target_support.weights.shape != targets.shape:
+            raise ValueError("weighted-target-v1 requires one target mass per target quantile")
+        weights = target_support.weights.detach()
+        if not weights.is_floating_point():
+            raise TypeError("target masses must be floating point")
+        weights = weights.float()
+        mass = weights.sum(dim=-1)
+        if not bool((weights >= 0).all() & torch.isclose(mass, torch.ones_like(mass)).all()):
+            raise ValueError("target masses must be finite, non-negative and sum to one")
+        pairs = quantile_huber_pairs(predictions.float(), targets.float(), support.points.detach())
+        return (pairs * weights.unsqueeze(-2)).sum(dim=-1).mean(dim=-1)

@@ -31,6 +31,8 @@ def _train_behavior_cloning(request: _BehaviorTrainingRequest) -> None:
     _run_behavior_training(runtime)
     if runtime.selection.checkpoint_state is None:
         raise RuntimeError("behavior cloning completed without a validation checkpoint")
+    if not runtime.checkpoints.best.exists():
+        _save_best(runtime, runtime.selection.checkpoint_state)
     runtime.run.learner.load_state_dict(runtime.selection.checkpoint_state)
     _print_training_result(runtime)
 
@@ -84,7 +86,7 @@ def _run_behavior_training(runtime: _BehaviorRuntime) -> None:
         interval = runtime.run.spec.training.metrics_interval_updates
         if step % interval == 0:
             runtime.run.logger.log("bc/train", metrics, step=step)
-        if step % learner.validation_interval != 0:
+        if step != learner.max_steps and step % learner.validation_interval != 0:
             continue
         candidate = _validate_behavior_cloning(runtime, step)
         _save_validation_checkpoints(runtime, step, candidate)
@@ -117,11 +119,17 @@ def _save_validation_checkpoints(
         if state is None:
             raise RuntimeError("improved validation must capture learner state")
         runtime.best_step = step
-        runtime.run.checkpoint_codec.save(
-            {"schema_version": "trackmaniarl-bc-policy-v2", "learner": clone_state(state)},
-            runtime.checkpoints.best,
-        )
+        _save_best(runtime, state)
     runtime.run.checkpoint_codec.save(_latest_checkpoint(runtime, step), runtime.checkpoints.latest)
+
+
+def _save_best(runtime: _BehaviorRuntime, state: Mapping[str, Any]) -> None:
+    metadata = getattr(runtime.run.feature_pipeline, "warm_start_metadata", None)
+    contract = metadata(runtime.run.spec) if callable(metadata) else {}
+    runtime.run.checkpoint_codec.save(
+        {**contract, "schema_version": "trackmaniarl-bc-policy-v2", "learner": clone_state(state)},
+        runtime.checkpoints.best,
+    )
 
 
 def _latest_checkpoint(runtime: _BehaviorRuntime, step: int) -> dict[str, Any]:

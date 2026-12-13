@@ -43,6 +43,7 @@ def _recipe(tmp_path: Path, name: str) -> RunSpec:
     spec = RunSpec.from_yaml(config)
     assert spec.run_id == spec.metadata["profile"] == name
     assert spec.training.n_step == spec.training.sequence_length == 1
+    assert spec.components.environment.kwargs["config"]["limit_progress_by_kinematics"] is True
     assert spec.training.gamma == 0.995
     assert spec.training.batch_size == 256
     assert spec.components.replay_store.kwargs["capacity"] == 1_000_000

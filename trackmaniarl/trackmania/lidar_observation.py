@@ -51,7 +51,9 @@ def mask_current_controls(
     if pipeline.history_length == 1:
         telemetry[17:20] = 0.0
     else:
-        telemetry[-1, 17:20] = 0.0
+        # The initial padding repeats the current frame, including its label.
+        start = 0 if len(pipeline._history) == 1 else -1
+        telemetry[start:, 17:20] = 0.0
     prepared["telemetry"] = telemetry
     return prepared
 

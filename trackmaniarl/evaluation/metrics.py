@@ -4,10 +4,20 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from math import isfinite
 from statistics import mean, median
 
 STANDARD_METRICS = (
     "eval/finish_rate",
+    "eval/finished_trials",
+    "eval/race_clock_finishes",
+    "eval/race_clock_complete",
+    "eval/technical_errors",
+    "eval/issued_control_measurement_count",
+    "eval/issued_pedal_coverage",
+    "eval/issued_gas_mean",
+    "eval/issued_brake_mean",
+    "eval/issued_pedal_overlap_gt_025_fraction",
     "eval/finish_time_s",
     "eval/median_finish_time_s",
     "eval/best_finish_time_s",
@@ -100,6 +110,8 @@ class EvaluationResult:
     collision_signal_fields: tuple[str, ...] = ()
     crash_terminal_reason: str | None = None
     peak_progress_pct: float | None = None
+    issued_brake_mean: float | None = None
+    issued_pedal_overlap_gt_025_fraction: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,35 +123,83 @@ class _EvaluationSummary:
     skipped_frames: int
 
 
+def _race_time(item: EvaluationResult) -> float | None:
+    time = item.finish_time_s
+    if (
+        item.finished
+        and item.finish_time_source == "race_clock"
+        and time is not None
+        and not isinstance(time, bool)
+        and isfinite(time)
+        and time > 0
+    ):
+        return time
+    return None
+
+
 def _summarize(values: list[EvaluationResult]) -> _EvaluationSummary:
-    finished_times = [item.finish_time_s for item in values if item.finished and item.finish_time_s]
+    finished_times = [t for item in values if (t := _race_time(item)) is not None]
     return _EvaluationSummary(
         values,
         finished_times,
-        [item.progress_pct for item in values if not item.finished],
+        [
+            item.progress_pct
+            for item in values
+            if not item.finished and item.telemetry_error is None and item.controller_error is None
+        ],
         sum(item.steps for item in values),
         sum(item.telemetry_skipped_frames_total for item in values),
     )
 
 
-def _threshold_rate(values: list[EvaluationResult], threshold: float) -> float:
-    return mean(
-        float(item.finished and item.finish_time_s is not None and item.finish_time_s < threshold)
-        for item in values
-    )
-
-
-def _finish_metrics(summary: _EvaluationSummary) -> dict[str, float]:
+def _finish_metrics(summary: _EvaluationSummary, buckets: tuple[float, ...]) -> dict[str, float]:
     times = summary.finished_times
-    return {
-        "eval/finish_rate": mean(float(item.finished) for item in summary.values),
-        "eval/finish_time_s": mean(times) if times else 0.0,
-        "eval/median_finish_time_s": median(times) if times else 0.0,
-        "eval/best_finish_time_s": min(times) if times else 0.0,
-        "eval/sub40_rate": _threshold_rate(summary.values, 40.0),
-        "eval/sub38_rate": _threshold_rate(summary.values, 38.0),
-        "eval/sub36_rate": _threshold_rate(summary.values, 36.0),
+    finishes = sum(item.finished for item in summary.values)
+    count = len(summary.values)
+    complete = bool(times) and len(times) == finishes
+    metrics = {
+        "eval/finish_rate": finishes / count,
+        "eval/finished_trials": float(finishes),
+        "eval/race_clock_finishes": float(len(times)),
+        "eval/race_clock_complete": float(complete),
+        "eval/technical_errors": float(
+            sum(
+                item.telemetry_error is not None or item.controller_error is not None
+                for item in summary.values
+            )
+        ),
+        **{
+            f"eval/sub{bucket:g}_rate": sum(t < bucket for t in times) / count for bucket in buckets
+        },
     }
+    # Numeric metric consumers expect floats. An unmeasured statistic is absent.
+    if complete:
+        metrics.update(
+            {
+                "eval/finish_time_s": mean(times),
+                "eval/median_finish_time_s": median(times),
+                "eval/best_finish_time_s": min(times),
+            }
+        )
+    return metrics
+
+
+def _issued_metrics(summary: _EvaluationSummary) -> dict[str, float]:
+    count = sum(item.issued_control_measurement_count for item in summary.values)
+    metrics = {
+        "eval/issued_pedal_coverage": count / max(summary.total_steps, 1),
+        "eval/issued_control_measurement_count": float(count),
+    }
+    for field in ("issued_gas_mean", "issued_brake_mean", "issued_pedal_overlap_gt_025_fraction"):
+        measured = [
+            (getattr(item, field), item.issued_control_measurement_count)
+            for item in summary.values
+            if getattr(item, field) is not None
+        ]
+        n = sum(samples for _, samples in measured)
+        if n:
+            metrics[f"eval/{field}"] = sum(value * samples for value, samples in measured) / n
+    return metrics
 
 
 def _step_metrics(summary: _EvaluationSummary) -> dict[str, float]:
@@ -234,9 +294,12 @@ def _skipped_frame_metrics(summary: _EvaluationSummary) -> dict[str, float]:
 
 def _outcome_metrics(summary: _EvaluationSummary) -> dict[str, float]:
     values = summary.values
-    progress = mean(summary.failed_progress) if summary.failed_progress else 100.0
     return {
-        "eval/failure_progress_mean_pct": progress,
+        **(
+            {"eval/failure_progress_mean_pct": mean(summary.failed_progress)}
+            if summary.failed_progress
+            else {}
+        ),
         "eval/crash_rate": mean(float(item.crashed) for item in values),
         "eval/collision_signal_observed_fraction": mean(
             float(item.collision_signal_observed_steps > 0) for item in values
@@ -257,12 +320,15 @@ def _outcome_metrics(summary: _EvaluationSummary) -> dict[str, float]:
     }
 
 
-def aggregate_results(results: Iterable[EvaluationResult]) -> Mapping[str, float]:
+def aggregate_results(
+    results: Iterable[EvaluationResult], *, time_buckets_s: tuple[float, ...] = (40.0, 38.0, 36.0)
+) -> Mapping[str, float]:
     values = list(results)
     if not values:
         raise ValueError("An evaluation suite must contain at least one episode result")
     summary = _summarize(values)
-    metrics = _finish_metrics(summary)
+    metrics = _finish_metrics(summary, time_buckets_s)
+    metrics.update(_issued_metrics(summary))
     metrics.update(_outcome_metrics(summary))
     metrics.update(_step_metrics(summary))
     metrics["eval/throughput_fps"] = mean(item.throughput_fps for item in values)

@@ -258,10 +258,16 @@ class WandbTracker:
             return
         values["runtime/elapsed_s"] = monotonic() - self._started_at
         values.update(self._event_axis(context))
-        transitions = context.payload.get("transitions", self._latest_ingest.get("transitions"))
+        # An episode can precede its chunk's ingest event. WAL's legacy
+        # transitions value is a recovered delta, never a global step.
+        transitions = self._latest_ingest.get("transitions")
+        if context.name != "distributed/wal_recovery":
+            transitions = context.payload.get("transitions", transitions)
         counters = context.payload.get("counters")
         if isinstance(counters, Mapping):
             transitions = counters.get("transitions", transitions)
+        transitions = context.payload.get("total_transitions", transitions)
+        transitions = context.payload.get("accepted_transitions_at_ingest", transitions)
         if transitions is not None:
             values["env/transitions"] = int(transitions)
 

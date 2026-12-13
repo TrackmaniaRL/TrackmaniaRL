@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from math import isclose
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 import torch
@@ -16,6 +16,7 @@ from trackmaniarl.distributed.coordinator_observability_validation import (
     _validate_observability_summary,
 )
 from trackmaniarl.distributed.protocol import transition_from_wire
+from trackmaniarl.distributed.trial_status import trial_status, validate_trial_status
 
 
 def _evaluation_admission_error(spec: Any, evaluations: list[Any]) -> str | None:
@@ -181,7 +182,9 @@ def _validate_episode_summary(value: object) -> None:
         raise ValueError(f"episode summary is missing {sorted(missing)}")
     _required_nonempty_string(value, "episode_id")
     _validate_episode_fields(value)
-    steps = _required_integer(value, "steps", minimum=1)
+    minimum = 0 if trial_status(value) in {"cancelled", "interrupted"} else 1
+    steps = _required_integer(value, "steps", minimum=minimum)
+    validate_trial_status(value, steps)
     _validate_observability_summary(value, "episode", steps)
     _validate_finite_tree(value, "episode summary")
 
@@ -235,6 +238,7 @@ def _validate_evaluation_summary(value: object) -> None:
     _validate_evaluation_outcome(value)
     steps = _required_integer(value, "steps", minimum=0)
     _required_integer(value, "policy_version", minimum=0)
+    validate_trial_status(value, steps)
     _validate_observability_summary(value, "evaluation", steps)
     _validate_finite_tree(value, "evaluation summary")
 
@@ -263,10 +267,10 @@ def _required_nonempty_string(value: Mapping[str, Any], key: str) -> str:
 
 
 def _required_integer(value: Mapping[str, Any], key: str, *, minimum: int) -> int:
-    result = value[key]
+    result: object = value[key]
     if isinstance(result, bool) or not isinstance(result, int) or result < minimum:
         raise TypeError(f"{key} must be an integer >= {minimum}")
-    return cast(int, result)
+    return result
 
 
 def _validate_fields(value: Mapping[str, Any], expected: frozenset[str], name: str) -> None:
@@ -313,14 +317,12 @@ def _validate_numeric_array(value: torch.Tensor | np.ndarray[Any, Any], name: st
         # Small decoded CPU leaves are checked without multiple Torch
         # dispatches/GIL handoffs per leaf across concurrent RPC threads.
         # This is a zero-copy view; every NaN/Inf is still rejected.
-        finite = np.isfinite(value.numpy(force=True)).all()
+        finite = bool(np.isfinite(value.numpy(force=True)).all())
+    elif isinstance(value, torch.Tensor):
+        finite = bool(torch.isfinite(value).all())
     else:
-        finite = (
-            torch.isfinite(value).all()
-            if isinstance(value, torch.Tensor)
-            else np.isfinite(value).all()
-        )
-    if not bool(finite):
+        finite = bool(np.isfinite(value).all())
+    if not finite:
         raise ValueError(f"{name} contains non-finite values")
 
 

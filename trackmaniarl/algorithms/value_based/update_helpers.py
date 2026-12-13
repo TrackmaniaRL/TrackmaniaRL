@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
+from trackmaniarl.algorithms._torch import backward_checked
 from trackmaniarl.algorithms.optimization import GradientClipStats
 from trackmaniarl.algorithms.value_based.batches import ValueBatchView
 from trackmaniarl.algorithms.value_based.objectives import ValueObjectiveContext
@@ -269,22 +270,29 @@ def optimize_update(
     learner: DiscreteValueLearner, inputs: OptimizationInputs
 ) -> tuple[torch.Tensor, torch.Tensor, GradientClipStats | None]:
     assert learner.scaler is not None
+    valid = torch.isfinite(inputs.loss)
+    if inputs.fraction is not None:
+        valid = valid & torch.isfinite(inputs.fraction.loss)
+    if not bool(valid):
+        raise FloatingPointError("non-finite value or fraction loss before optimizer step")
     _backward_losses(learner, inputs)
-    main_norm, adaptive_stats = _main_gradient_norm(learner)
     fraction_norm = _fraction_gradient_norm(learner)
+    main_norm, adaptive_stats = _main_gradient_norm(learner)
     _step_optimizers(learner)
     return main_norm, fraction_norm, adaptive_stats
 
 
 def _backward_losses(learner: DiscreteValueLearner, inputs: OptimizationInputs) -> None:
     assert learner.scaler is not None
-    learner.optimizer.zero_grad(set_to_none=True)
-    if learner.fraction_optimizer is not None:
-        learner.fraction_optimizer.zero_grad(set_to_none=True)
-    learner.scaler.scale(inputs.loss).backward()
-    if inputs.fraction is not None:
-        learner.scaler.scale(inputs.fraction.loss).backward()
-    learner.scaler.unscale_(learner.optimizer)
+    if inputs.fraction is None:
+        backward_checked(learner.scaler, (inputs.loss, learner.optimizer))
+        return
+    assert learner.fraction_optimizer is not None
+    backward_checked(
+        learner.scaler,
+        (inputs.loss, learner.optimizer),
+        (inputs.fraction.loss, learner.fraction_optimizer),
+    )
 
 
 def _main_gradient_norm(
@@ -298,7 +306,12 @@ def _main_gradient_norm(
         if learner.adaptive_gradient_clipper is not None
         else None
     )
-    hard_clip_norm = torch.nn.utils.clip_grad_norm_(main_parameters, learner.gradient_clip_norm)
+    assert learner.scaler is not None
+    hard_clip_norm = torch.nn.utils.clip_grad_norm_(
+        main_parameters,
+        learner.gradient_clip_norm,
+        error_if_nonfinite=True,
+    )
     main_norm = (
         hard_clip_norm if adaptive_stats is None else hard_clip_norm.new_tensor(adaptive_stats.norm)
     )
@@ -309,13 +322,16 @@ def _fraction_gradient_norm(learner: DiscreteValueLearner) -> torch.Tensor:
     if learner.fraction_optimizer is None:
         return torch.zeros((), device=learner.device)
     assert learner.scaler is not None
-    learner.scaler.unscale_(learner.fraction_optimizer)
     parameters = [
         parameter
         for group in learner.fraction_optimizer.param_groups
         for parameter in group["params"]
     ]
-    return torch.nn.utils.clip_grad_norm_(parameters, learner.fraction_gradient_clip_norm)
+    return torch.nn.utils.clip_grad_norm_(
+        parameters,
+        learner.fraction_gradient_clip_norm,
+        error_if_nonfinite=True,
+    )
 
 
 def _step_optimizers(learner: DiscreteValueLearner) -> None:

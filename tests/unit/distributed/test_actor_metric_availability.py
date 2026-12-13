@@ -17,6 +17,7 @@ from trackmaniarl.distributed.actor_spool import _spool_value
 from trackmaniarl.distributed.codec import WireCodec
 from trackmaniarl.distributed.coordinator_evaluation import _evaluation_batch_stats
 from trackmaniarl.distributed.coordinator_ingest import log_episode
+from trackmaniarl.distributed.coordinator_support import _Counters
 from trackmaniarl.distributed.coordinator_validation import _validate_submit_payload
 from trackmaniarl.distributed.protocol import PROTOCOL_VERSION
 from trackmaniarl.observability.wandb_metrics import _event_metrics
@@ -52,16 +53,18 @@ def test_nullable_summary_survives_wire_validation_and_ingest_log(
     records: list[tuple[str, dict[str, Any]]] = []
     coordinator = Mock(
         _metric_segment_id="test-segment",
-        counters=SimpleNamespace(
+        counters=_Counters(
             episodes=1, finishes=0, best_finish_time_s=0.0, updates=7, transitions=0
         ),
+        journal=SimpleNamespace(identity="test-journal"),
+        _recovering=False,
         run=SimpleNamespace(
             replay_store=[],
             logger=SimpleNamespace(log=lambda event, data, **_: records.append((event, data))),
         ),
     )
     with caplog.at_level(logging.INFO, logger="trackmaniarl.distributed.coordinator"):
-        log_episode(coordinator, payload, payload["episodes"][0])
+        log_episode(coordinator, payload, {**payload["episodes"][0], "journal_row_id": 1})
     assert records[0][1]["exploration_epsilon"] is None
     assert records[0][1]["q_margin/mean"] is None
     assert records[0][1]["start/brake_only_fraction"] is None
@@ -95,6 +98,18 @@ def test_start_pedals_and_progress_separate_early_decisions_from_final_state() -
     assert summary["start/gas_only_fraction"] == 0.2
     assert summary["start/neighbor_fraction"] == 1
     assert _event_metrics("train/episode", summary)["episode/start_brake_only_fraction"] == 0.8
+    sustained = EpisodeMetrics.from_policy(policy)
+    for _ in range(3000):
+        info = {"control_gas": 0.8, "control_brake": 0.4905}
+        sustained.record_diagnostics(37, policy, info)
+        sustained.record_reward(1.0, info)
+    overlap = _episode_summary(sustained, 3000)
+    assert overlap["start/both_fraction"] == 0.0
+    assert overlap["control/pedal_overlap_gt_025_fraction"] == 1.0
+    assert overlap["control/pedal_coverage"] == 1.0
+    projected = _event_metrics("train/episode", overlap)
+    assert projected["episode/control_pedal_overlap_gt_025_fraction"] == 1.0
+    assert projected["episode/control_pedal_coverage"] == 1.0
 
 
 def test_exploration_branch_is_measured_before_stabilization_and_hold_reset() -> None:

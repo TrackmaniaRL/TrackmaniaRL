@@ -11,9 +11,10 @@ from time import perf_counter
 from typing import TYPE_CHECKING, Any, cast
 
 from trackmaniarl.core.checkpoint_milestones import CheckpointProgress, preserve_milestones
-from trackmaniarl.core.checkpoints import prune_checkpoint_family
+from trackmaniarl.core.checkpoints import checkpoint_paths, prune_checkpoint_family
 from trackmaniarl.core.fingerprint import fingerprint_details, fingerprint_mismatch_details
 from trackmaniarl.core.training_support import restored_training_run_id
+from trackmaniarl.distributed.coordinator_history import load_with_identity, log_resume
 from trackmaniarl.distributed.coordinator_support import (
     _CheckpointWrite,
     _Counters,
@@ -108,6 +109,7 @@ class _CheckpointCallbacks:
                 coordinator.run.logger.log(
                     "train/checkpoint_milestone", {"path": str(path)}, step=self.update
                 )
+        _apply_checkpoint_retention(self.plan, self.update)
         # A leader checkpoint may be only one of two promotions for the same
         # evaluation and contains evaluated policy weights rather than the
         # current learner state. Only a full training checkpoint can retire WAL.
@@ -117,7 +119,6 @@ class _CheckpointCallbacks:
             except Exception as exc:
                 coordinator._log_wal_error("prune", exc)
                 raise
-        _apply_checkpoint_retention(self.plan, self.update)
         evaluated = self.plan.evaluated_policy
         if evaluated is None or not evaluated.suppress_events:
             _log_checkpoint_completed(self)
@@ -181,10 +182,13 @@ class _RestoreRequest:
 def checkpoint(
     coordinator: Coordinator,
     evaluated_policy: EvaluatedPolicyCheckpoint | None = None,
+    *,
+    training_completed: bool = False,
 ) -> Path:
     coordinator._checkpoint_writer.wait()
     plan = _checkpoint_plan(coordinator, evaluated_policy)
     state = _checkpoint_state(plan)
+    state["training_completed"] = training_completed and evaluated_policy is None
     callbacks = _CheckpointCallbacks(
         plan, coordinator.counters.journal_applied_frontier, coordinator.counters.updates
     )
@@ -223,6 +227,7 @@ def _checkpoint_state(plan: _CheckpointPlan) -> dict[str, Any]:
         "journal_id": coordinator.journal.identity,
         "run_fingerprint": coordinator.fingerprint,
         "training_run_id": coordinator.training_run_id,
+        "metric_segment_id": coordinator._metric_segment_id,
         "training_seed": coordinator.run.spec.training_seed,
         "fingerprint_manifest": _coordinator_fingerprint_manifest(coordinator),
         "learner": snapshot_value(_learner_state(plan)),
@@ -284,6 +289,11 @@ def _distributed_state(coordinator: Coordinator) -> dict[str, Any]:
         "transitions": counters.transitions,
         "episodes": counters.episodes,
         "finishes": counters.finishes,
+        "recent_finishes": list(counters.recent_finishes),
+        "valid_episodes": counters.valid_episodes,
+        "valid_finishes": counters.valid_finishes,
+        "interrupted_episodes": counters.interrupted_episodes,
+        "cancelled_episodes": counters.cancelled_episodes,
         "best_finish_time_s": counters.best_finish_time_s,
         "evaluations": counters.evaluations,
         "evaluation_finishes": counters.evaluation_finishes,
@@ -318,17 +328,17 @@ def restore_checkpoint(
     mode: ReplayRestoreMode = ReplayRestoreMode.FULL,
 ) -> None:
     request = _RestoreRequest(coordinator, path, mode)
-    state = coordinator.run.checkpoint_codec.load(path)
+    state, digest = load_with_identity(coordinator.run.checkpoint_codec, path)
     _validate_checkpoint_state(request, state)
     # A reset of replay still uses the source optimizer and trained weights.
     coordinator.training_run_id = restored_training_run_id(state, coordinator.run.spec)
     if request.mode is ReplayRestoreMode.LEARNER_ONLY:
         _restore_learner_only(request, state)
         coordinator._initialize_metrics()
-        return
-    distributed = _validated_distributed_state(request, state)
-    _restore_distributed(request, state, distributed)
-    coordinator._initialize_metrics()
+    else:
+        distributed = _validated_distributed_state(request, state)
+        _restore_distributed(request, state, distributed)
+    log_resume(coordinator, path, mode.value, state, digest)
 
 
 def _validate_checkpoint_state(request: _RestoreRequest, state: Mapping[str, Any]) -> None:
@@ -365,6 +375,8 @@ def _validate_checkpoint_keys(state: Mapping[str, Any]) -> None:
             "training_learner",
             "training_run_id",
             "training_seed",
+            "training_completed",
+            "metric_segment_id",
         }
     )
     if missing or unexpected:
@@ -419,12 +431,35 @@ def _validated_distributed_state(
         distributed, getattr(request.coordinator.run.spec, "training", None)
     )
     _validate_journal(request.coordinator, state, distributed)
+    directory = request.coordinator.run.run_dir / "checkpoints"
+    if directory.is_dir():
+        latest = checkpoint_paths(directory)["distributed"]
+        if latest and int(latest.stem.rsplit("-", 1)[1]) > distributed["updates"]:
+            raise ValueError(
+                f"Cannot rewind training in place: a newer full checkpoint exists ({latest.name}). "
+                "Resume that checkpoint or use a consistent backup of the run and its journal."
+            )
     return distributed
 
 
 def _validate_distributed_keys(distributed: Mapping[str, Any]) -> None:
     missing = _DISTRIBUTED_KEYS - distributed.keys()
-    unexpected = distributed.keys() - _DISTRIBUTED_KEYS
+    statuses = {"valid_episodes", "valid_finishes", "interrupted_episodes", "cancelled_episodes"}
+    unexpected = distributed.keys() - _DISTRIBUTED_KEYS - {"recent_finishes"} - statuses
+    if statuses & distributed.keys() and (
+        any(type(distributed.get(k)) is not int or distributed[k] < 0 for k in statuses)
+        or distributed["valid_finishes"] > distributed["valid_episodes"]
+        or sum(distributed[k] for k in statuses - {"valid_finishes"})
+        > distributed.get("episodes", 0)
+    ):
+        raise ValueError("invalid episode status counters")
+    history = distributed.get("recent_finishes", [])
+    if (
+        not isinstance(history, list)
+        or len(history) > 100
+        or any(type(x) is not bool for x in history)
+    ):
+        raise ValueError("invalid rolling finish history")
     if missing or unexpected:
         raise ValueError(
             f"distributed runtime keys differ: missing={sorted(missing)}, "
@@ -468,6 +503,7 @@ def _restore_distributed(
     load_state_dict(coordinator.run.replay_store, state["replay_store"])
     load_state_dict(coordinator.run.sampler, state["sampler"])
     _restore_pending_promotions(coordinator, state, coordinator.counters.journal_applied_frontier)
+    coordinator._initialize_metrics()
     coordinator._recover_journal(coordinator.counters.journal_applied_frontier)
 
 

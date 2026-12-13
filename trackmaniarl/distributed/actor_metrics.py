@@ -75,6 +75,8 @@ class MarginTracker:
 class ControlUsageTracker:
     def __init__(self) -> None:
         self.gas_total = 0.0
+        self.gas_samples = self.brake_samples = self.steer_samples = 0
+        self.pedal_samples = self.overlap = 0
         self.brake_total = 0.0
         self.brake_taps = 0
         self.steer_abs_total = 0.0
@@ -89,10 +91,23 @@ class ControlUsageTracker:
         self.samples = 0
 
     def record(self, info: Mapping[str, Any]) -> None:
-        self.gas_total += float(info.get("control_gas", 0.0))
-        self.brake_total += float(info.get("control_brake", 0.0))
-        self.brake_taps += int(bool(info.get("control_brake_tap", False)))
-        self.steer_abs_total += abs(float(info.get("control_steer", 0.0)))
+        gas = _optional_measurement(info.get("control_gas"))
+        brake = _optional_measurement(info.get("control_brake"))
+        steer = _optional_measurement(info.get("control_steer"))
+        tap = bool(info.get("control_brake_tap", False))
+        self.brake_taps += int(tap)
+        if gas is not None and 0 <= gas <= 1:
+            self.gas_total += gas
+            self.gas_samples += 1
+        if brake is not None and 0 <= brake <= 1:
+            self.brake_total += brake
+            self.brake_samples += 1
+            if gas is not None and 0 <= gas <= 1:
+                self.pedal_samples += 1
+                self.overlap += int(not tap and gas > 0.25 and brake > 0.25)
+        if steer is not None and -1 <= steer <= 1:
+            self.steer_abs_total += abs(steer)
+            self.steer_samples += 1
         self._record_race_time(info)
         self.controller_ms_values.append(float(info.get("controller_apply_ms", 0.0)))
         self.telemetry_wait_ms_values.append(float(info.get("telemetry_wait_ms", 0.0)))
@@ -116,10 +131,9 @@ class ControlUsageTracker:
         race_count = len(self.race_ms_values)
         p99, maximum = _race_time_tail(self.race_ms_values)
         summary = {
-            "control_gas_fraction": self.gas_total / self.samples,
-            "control_brake_fraction": self.brake_total / self.samples,
+            "control_pedal_measurement_count": float(self.pedal_samples),
+            "control_pedal_coverage": self.pedal_samples / self.samples,
             "control_brake_tap_fraction": self.brake_taps / self.samples,
-            "control_steer_abs_mean": self.steer_abs_total / self.samples,
             "step_race_time_ms_mean": self.race_ms_total / race_count if race_count else 0.0,
             "step_race_time_ms_p99": p99,
             "step_race_time_ms_max": maximum,
@@ -132,6 +146,14 @@ class ControlUsageTracker:
                 else 0.0
             ),
         }
+        if self.gas_samples:
+            summary["control_gas_fraction"] = self.gas_total / self.gas_samples
+        if self.brake_samples:
+            summary["control_brake_fraction"] = self.brake_total / self.brake_samples
+        if self.steer_samples:
+            summary["control_steer_abs_mean"] = self.steer_abs_total / self.steer_samples
+        if self.pedal_samples:
+            summary["control_pedal_overlap_gt_025_fraction"] = self.overlap / self.pedal_samples
         summary.update(self._timing_summary())
         return summary
 
@@ -489,11 +511,19 @@ def _control_summary(info: Mapping[str, Any]) -> dict[str, float]:
 
 
 def _control_usage_summary(info: Mapping[str, Any]) -> dict[str, float]:
+    keys = (
+        "gas_fraction",
+        "brake_fraction",
+        "brake_tap_fraction",
+        "steer_abs_mean",
+        "pedal_coverage",
+        "pedal_measurement_count",
+        "pedal_overlap_gt_025_fraction",
+    )
     return {
-        "control/gas_fraction": float(info.get("control_gas_fraction", 0.0)),
-        "control/brake_fraction": float(info.get("control_brake_fraction", 0.0)),
-        "control/brake_tap_fraction": float(info.get("control_brake_tap_fraction", 0.0)),
-        "control/steer_abs_mean": float(info.get("control_steer_abs_mean", 0.0)),
+        f"control/{key}": val
+        for key in keys
+        if (val := _optional_measurement(info.get(f"control_{key}"))) is not None
     }
 
 

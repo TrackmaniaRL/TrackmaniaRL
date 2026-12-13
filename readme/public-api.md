@@ -30,7 +30,12 @@ training counters and evaluation. Fresh runs use the first unused directory
 with a numbered suffix when needed. Resume reuses the saved attempt. Use `initial_policy(spec)` for a fresh
 baseline. `evaluate(actor, environment_factory, trials=4, seed=1000000)`
 reports mean reward and trial count, with a default cap of 2,000 steps per
-episode. Use the benchmark commands for lap times, failures and race clocks.
+episode. Set `details=True` for counts of `terminated`, `truncated` and `capped`
+trials plus zero-based `trial/0/steps` and `trial/0/return` entries for each
+trial. Capped trials contribute their partial return. An environment ending
+on the final allowed step counts as an environment ending. Both environment
+flags can be true on the same step. Use the benchmark commands for lap times,
+failures and race clocks.
 
 `checkpoint_paths(directory)` and `trackmaniarl checkpoints DIRECTORY` inspect
 one run's `checkpoints/` folder. A missing family gives `None` (JSON `null`).
@@ -47,7 +52,10 @@ the learner state at save time for recovery. Resuming that file restores the
 training state from that later point. Exporting it extracts the evaluated
 weights. A standalone inference bundle cannot resume training.
 The automatic export from `fit` is the final local policy. Custom policies
-without state export and import yield `policy_path=None`.
+without state export and import yield `policy_path=None`. Before writing a
+bundle the exporter reconstructs a CPU session and loads its policy state.
+If this fails during `fit`, the optional export is skipped with a warning.
+Explicit `export_policy` reports the error to the caller.
 
 ```python
 from trackmaniarl import checkpoint_paths, export_policy, load_policy
@@ -75,7 +83,22 @@ bundles and configurations. Component imports and deserialization can run code.
 Implement the protocols documented in the SDK and place custom code in your own
 installed package. Select it using `package.module:ClassName` and component
 `kwargs`. See the [examples](../examples/README.md) for a custom environment,
-reward and encoder. Custom components do not require changes to the library.
+reward and encoder. For `cpu_dqn(encoder=...)` use a top-level class from an
+importable module. A script or notebook class in `__main__` cannot be
+reconstructed by another interpreter.
+
+At inference, learner setup receives `seed`, `total_transitions`, `model_factory`,
+`feature_pipeline` and `restoring_checkpoint=True`. Training alone supplies
+`run_dir`. Older policy bundles can omit `total_transitions`. A custom learner
+can declare `checkpoint_progress = ("updates", "training", "update_count")`
+to check the local update counter against its nested state during resume
+and export. Use `"transitions"` as the first entry for a transition clock.
+
+`resolve_run` validates the input again and protects the resolved configuration
+including nested dictionaries and lists. For checkpoint metadata use
+`run.spec.model_dump(mode="json")` to get ordinary Python containers.
+To change the configuration, start from
+`run.spec.model_copy(deep=True)`, edit the copy and resolve a new run.
 
 `trackmaniarl.commands`, underscore-prefixed helpers and runtime implementation
 modules are internal. Import public names through the facades above when available.

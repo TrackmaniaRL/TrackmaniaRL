@@ -21,6 +21,8 @@ class EvaluationObservability:
     issued_control_counts: dict[str, int] = field(default_factory=dict)
     issued_control_measurement_count: int = 0
     issued_gas_sum: float = 0.0
+    issued_brake_sum: float = 0.0
+    issued_pedal_overlap_count: int = 0
     step_race_times_ms: list[float] = field(default_factory=list)
     step_race_time_invalid_measurements: int = 0
     telemetry_skipped_frames_total: int = 0
@@ -55,7 +57,7 @@ class EvaluationObservability:
             isfinite(gas)
             and 0 <= gas <= 1
             and isfinite(brake)
-            and -1 <= brake <= 1
+            and (brake == -1 or 0 <= brake <= 1)
             and isfinite(steer)
             and -1 <= steer <= 1
         ):
@@ -64,6 +66,9 @@ class EvaluationObservability:
         self.issued_control_counts[key] = self.issued_control_counts.get(key, 0) + 1
         self.issued_control_measurement_count += 1
         self.issued_gas_sum += gas
+        # The tap sentinel (-1) is tracked separately from continuous braking.
+        self.issued_brake_sum += max(0.0, brake)
+        self.issued_pedal_overlap_count += int(gas > 0.25 and brake > 0.25)
 
     def _record_vision_timing(self, info: Mapping[str, Any]) -> None:
         for key, destination in (
@@ -104,7 +109,7 @@ class EvaluationObservability:
 
     def annotated_result(self, result: EvaluationResult, step_count: int) -> EvaluationResult:
         steps = max(step_count, 1)
-        measured = self._control_result(result, steps)
+        measured = self._control_result(replace(result, steps=step_count), steps)
         return self._vision_result(self._telemetry_result(measured, steps))
 
     def _vision_result(self, result: EvaluationResult) -> EvaluationResult:
@@ -130,6 +135,13 @@ class EvaluationObservability:
             issued_control_counts=dict(self.issued_control_counts),
             issued_control_measurement_count=self.issued_control_measurement_count,
             issued_control_measurements_valid=self.issued_control_measurement_count == steps,
+            issued_brake_mean=self.issued_brake_sum / self.issued_control_measurement_count
+            if self.issued_control_measurement_count
+            else None,
+            issued_pedal_overlap_gt_025_fraction=self.issued_pedal_overlap_count
+            / self.issued_control_measurement_count
+            if self.issued_control_measurement_count
+            else None,
             issued_gas_mean=(
                 self.issued_gas_sum / self.issued_control_measurement_count
                 if self.issued_control_measurement_count

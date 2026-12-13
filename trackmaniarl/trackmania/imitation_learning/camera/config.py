@@ -68,6 +68,9 @@ def camera_identity(spec: RunSpec) -> dict[str, Any]:
     if environment is None:
         raise ValueError("camera policy requires a vision environment")
     settings = environment.kwargs["config"]
+    compact = settings.get("compact_action_ids")
+    if compact is not None and list(compact) != list(range(78)):
+        raise ValueError("driving BC requires the canonical environment action space")
     pipeline = spec.components.feature_pipeline
     features = DrivingVisionConfig.model_validate(pipeline.kwargs.get("config", {}))
     ids = spec.components.learner.kwargs.get("policy_action_ids")
@@ -85,7 +88,7 @@ def camera_identity(spec: RunSpec) -> dict[str, Any]:
         "version": "driving-vision-v1",
         "pipeline": pipeline.class_path,
         "features": features.model_dump(mode="json"),
-        "capture": environment.kwargs["capture"],
+        "capture": environment.model_dump(mode="json")["kwargs"]["capture"],
         "interval_ms": settings["decision_interval_ms"],
         "map_uid": settings["expected_map_uid"],
         "actions": np.asarray(select_brake_tap_actions(None)[1]).tolist(),

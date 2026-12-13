@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 
@@ -211,7 +211,7 @@ def _switch_distances(switches: np.ndarray) -> np.ndarray:
     left = indices[np.maximum(insertion - 1, 0)]
     right = indices[np.minimum(insertion, len(indices) - 1)]
     distances = np.minimum(np.abs(positions - left), np.abs(right - positions))
-    return cast(np.ndarray, distances)
+    return np.asarray(distances)
 
 
 def _convert_transition(

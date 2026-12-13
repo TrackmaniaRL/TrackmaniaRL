@@ -65,7 +65,9 @@ def candidate_from_stats(stats: Mapping[str, float]) -> EvaluationCandidate:
         median_time_s=float(stats["finish_time_median_s"] or 0.0),
         mean_time_s=float(stats["finish_time_mean_s"] or 0.0),
         policy_version=int(stats["policy_version"]),
-        race_clock_complete=stats.get("race_clock_complete") == 1.0,
+        race_clock_complete=(
+            stats.get("race_clock_complete") == 1.0 and stats.get("plan_complete", 1.0) == 1.0
+        ),
         max_step_race_time_ms=float(stats["step_race_time_ms_max"]),
         step_race_time_measurements_valid=(
             float(stats.get("step_race_time_measurements_valid", 0.0)) == 1.0

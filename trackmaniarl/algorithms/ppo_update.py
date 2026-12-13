@@ -2,11 +2,20 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 import torch
 
+from trackmaniarl.algorithms._torch import backward_checked
+from trackmaniarl.algorithms.batch_validation import (
+    checked_observations,
+    continuous_actions,
+    real_tensor,
+    validate_ids,
+    validate_samples,
+)
 from trackmaniarl.algorithms.ppo_support import (
     AdvantageInputs,
     _flatten_samples,
@@ -21,7 +30,10 @@ from trackmaniarl.core.data import TrainingBatch
 
 class PPOUpdateOwner(Protocol):
     model: Any
-    optimizer: torch.optim.Optimizer
+
+    @property
+    def optimizer(self) -> torch.optim.Optimizer: ...
+
     scaler: Any
     device: torch.device
     observation_normalizer: _ObservationNormalizer
@@ -110,14 +122,22 @@ class _TrainingOutcome:
 class PPOUpdater:
     def __init__(self, owner: PPOUpdateOwner) -> None:
         self.owner = owner
+        self.reward_normalizer = owner.reward_normalizer
+        self.started_optimizer = False
 
     def update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], int]:
+        batch = _validated_rollout(batch)
+        # Keep the live moments and discounted carry untouched on any failure.
+        self.reward_normalizer = deepcopy(self.owner.reward_normalizer)
+        observations = deepcopy(self.owner.observation_normalizer)
         prepared = self._prepare_batch(batch)
+        if prepared.latent_actions.shape != batch.actions.shape:
+            raise ValueError("PPO latent actions must match the sampled action shape")
         flat = self._flat_batch(prepared)
+        observations.update(prepared.raw_observations, prepared.sample_dimensions)
         outcome = self._optimize_epochs(flat)
-        self.owner.observation_normalizer.update(
-            prepared.raw_observations, prepared.sample_dimensions
-        )
+        self.owner.reward_normalizer = self.reward_normalizer
+        self.owner.observation_normalizer = observations
         return self._metrics(outcome), prepared.rewards.numel()
 
     def _prepare_batch(self, batch: TrainingBatch) -> _PreparedBatch:
@@ -147,7 +167,7 @@ class PPOUpdater:
     def _normalize_rewards(
         self, rewards: torch.Tensor, ends: torch.Tensor, gamma: float
     ) -> torch.Tensor:
-        normalizer = self.owner.reward_normalizer
+        normalizer = self.reward_normalizer
         if rewards.ndim == 2:
             return normalizer.normalize(rewards, ends, gamma)
         # Flat transitions have no history and cannot supply carry for the next update.
@@ -187,9 +207,11 @@ class PPOUpdater:
 
     def _advantages(self, prepared: _PreparedBatch) -> tuple[torch.Tensor, torch.Tensor]:
         with torch.no_grad():
+            # PPO's frame encoders expect the same single sample axis used in minibatches.
+            successors = _flatten_samples(prepared.next_observations, prepared.rewards)
             next_values = _scalar_field(
-                self.owner.model.value(prepared.next_observations), "next values", prepared.rewards
-            )
+                self.owner.model.value(successors), "next values", prepared.rewards.reshape(-1)
+            ).reshape_as(prepared.rewards)
             advantages, returns = generalized_advantage_estimate(
                 AdvantageInputs(
                     prepared.rewards,
@@ -200,6 +222,8 @@ class PPOUpdater:
                     self.owner.gae_lambda,
                 )
             )
+            if not bool(torch.isfinite(advantages).all() & torch.isfinite(returns).all()):
+                raise FloatingPointError("non-finite PPO advantages or returns")
             if advantages.numel() == 1:
                 return advantages, returns
             scale = advantages.std(unbiased=False).clamp_min(1e-8)
@@ -258,6 +282,10 @@ class PPOUpdater:
             value = self._value_loss(values, batch)
             total = policy + self.owner.value_coefficient * value
             total -= self.owner.entropy_coefficient * entropy.mean()
+        if not bool(
+            torch.isfinite(total) & torch.isfinite(ratio).all() & torch.isfinite(log_ratio).all()
+        ):
+            raise FloatingPointError("non-finite PPO likelihood ratio or loss")
         return _Losses(policy, value, entropy, total, ratio, log_ratio)
 
     def _policy_loss(self, ratio: torch.Tensor, advantages: torch.Tensor) -> torch.Tensor:
@@ -274,10 +302,13 @@ class PPOUpdater:
 
     def _optimize(self, loss: torch.Tensor) -> None:
         owner = self.owner
-        owner.optimizer.zero_grad(set_to_none=True)
-        owner.scaler.scale(loss).backward()
-        owner.scaler.unscale_(owner.optimizer)
-        torch.nn.utils.clip_grad_norm_(owner.model.parameters(), owner.max_gradient_norm)
+        backward_checked(owner.scaler, (loss, owner.optimizer))
+        torch.nn.utils.clip_grad_norm_(
+            owner.model.parameters(),
+            owner.max_gradient_norm,
+            error_if_nonfinite=True,
+        )
+        self.started_optimizer = True
         owner.scaler.step(owner.optimizer)
         owner.scaler.update()
 
@@ -321,4 +352,23 @@ def _behavior_tensor(batch: TrainingBatch, key: str, device: torch.device) -> to
     value = batch.metadata.get(key)
     if value is None:
         raise ValueError(f"PPO batch is missing {key} captured by EpisodeCollector")
-    return torch.as_tensor(value, dtype=torch.float32, device=device)
+    tensor = real_tensor(torch.as_tensor(value, device=device), key)
+    if not bool(torch.isfinite(tensor).all()):
+        raise FloatingPointError(f"non-finite PPO {key}")
+    return tensor
+
+
+def _validated_rollout(batch: TrainingBatch) -> TrainingBatch:
+    rewards = _tensor(batch.rewards, "rewards")
+    batch = replace(
+        batch,
+        bootstrap_discounts=_scalar_field(
+            batch.bootstrap_discounts, "bootstrap_discounts", rewards
+        ),
+        terminated=_scalar_field(batch.terminated, "terminated", rewards),
+        truncated=_scalar_field(batch.truncated, "truncated", rewards),
+    )
+    validate_samples(batch)
+    validate_ids(batch.transition_ids, rewards.numel())
+    continuous_actions(batch)
+    return checked_observations(batch, batch.bootstrap_discounts)

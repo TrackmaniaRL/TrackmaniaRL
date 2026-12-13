@@ -62,7 +62,8 @@ def test_policy_snapshot_is_identical_and_replacement_is_atomic() -> None:
 
     reference = PolicyReference(_Policy(1), epsilon=1.0, version=0)
     before = reference.get()
-    reference.replace(_Policy(2), epsilon=0.1, version=7)
+    reference.replace(_Policy(2), epsilon=0.1, version=7, generation="second")
+    assert reference.snapshot()[1:] == (0.1, 7, "second")
     after = reference.get()
     assert (before[0].act(None), before[1:]) == (1, (1.0, 0))
     assert (after[0].act(None), after[1:]) == (2, (0.1, 7))

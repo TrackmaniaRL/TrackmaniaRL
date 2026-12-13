@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any, cast
 
 import numpy as np
 import pytest
 import torch
 
+from tests.unit.core import _replay_boundary_cases as cases
 from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, PriorityUpdate, Transition
 from trackmaniarl.core.replay import (
@@ -36,7 +38,15 @@ def _step(index: int, episode: str = "run", *, demo: bool = False) -> Transition
 
 def test_demo_minimum_and_maximum_gate_sampling_without_advancing_rng(
     subtests: pytest.Subtests,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    with subtests.test("demo cache across wraps and cold restore"):
+        cases.assert_demo_cache(monkeypatch)
+    with subtests.test("protected capacity budget"):
+        cases.assert_protection_preflight()
+    for capacity in (4, 7, 8):
+        with subtests.test(validation_capacity=capacity):
+            cases.assert_validation_capacity(capacity)
     sampler = DemoMixSampler(
         IdentityFeaturePipeline(), min_demo_fraction=0.25, max_demo_fraction=0.5
     )
@@ -81,6 +91,8 @@ def test_demo_minimum_and_maximum_gate_sampling_without_advancing_rng(
 
 
 def test_per_mass_and_next_draw_survive_large_priority_decay(subtests: pytest.Subtests) -> None:
+    with subtests.test("atomic feedback and resize"):
+        cases.assert_atomic_priorities()
     store = InMemoryReplayStore(2)
     for index in range(4):
         store.append(_step(index))
@@ -159,7 +171,9 @@ def test_quota_rounding_to_zero_restores_all_per_support() -> None:
         sampler.sample(store, request)
 
 
-def test_per_reports_actual_probabilities_and_normalized_weights() -> None:
+def test_per_reports_actual_probabilities_and_normalized_weights(subtests: pytest.Subtests) -> None:
+    with subtests.test("uniform mixture within strata for both replay backends"):
+        cases.assert_stratified_probabilities()
     store = InMemoryReplayStore(2)
     for index in range(2):
         store.append(_step(index))
@@ -186,6 +200,18 @@ def test_rejected_shape_and_public_history_leave_ring_intact() -> None:
     store = InMemoryReplayStore(2)
     for index in range(2):
         store.append(_step(index))
+    revision = store.changes_since(None)[0]
+    for malformed in (
+        replace(_step(2), info={"is_demo": np.array([True, False])}),
+        replace(_step(2), step=cast(Any, 1.5)),
+        replace(_step(2), reward=float("nan")),
+        replace(_step(2), truncated=cast(Any, 1)),
+    ):
+        with pytest.raises(ValueError, match="Replay"):
+            store.append(malformed)
+        assert store.changes_since(revision) == (revision, [])
+        assert store.contains(0)
+        assert store.available_ids() == [0, 1]
     for item in store.next_history_observations(1, 1, 2):
         item.fill_(999)
     with pytest.raises(TypeError, match="leaf shape"):
@@ -202,7 +228,28 @@ def test_rejected_shape_and_public_history_leave_ring_intact() -> None:
     assert store.history_ids(101, 2) == [100, 101]
 
 
-def test_history_does_not_cross_a_terminal_out_of_order() -> None:
+def test_history_does_not_cross_a_terminal_out_of_order(subtests: pytest.Subtests) -> None:
+    for anonymous in (True, False):
+        with subtests.test(anonymous=anonymous):
+            broken = InMemoryReplayStore(4)
+            for i in (0, 7):
+                broken.append(replace(_step(i), episode_id=None if anonymous else "A"))
+            assert not broken.is_n_step_eligible(0, 2)
+            with pytest.raises(RuntimeError, match="complete n-step"):
+                broken.materialize_n_step([0], BatchRequest(1, n_step=2))
+            features = IdentityFeaturePipeline()
+            for sampler in (SequenceSampler(features, 2), PrioritizedSampler(features)):
+                assert not sampler.can_sample(broken, BatchRequest(1, 2))
+    with subtests.test("closed step"):
+        closed = InMemoryReplayStore(4)
+        terminal = replace(_step(0), terminated=True)
+        closed.append(terminal)
+        with pytest.raises(ValueError, match="duplicate replay episode step"):
+            closed.append(terminal)
+    with subtests.test("partial plugin replay"):
+        cases.assert_plugin_readiness()
+    with subtests.test("interleaved protected sequence on wrap"):
+        cases.assert_protected_history()
     store = InMemoryReplayStore(8)
     for index in [1, 2]:
         store.append(replace(_step(index), terminated=True))

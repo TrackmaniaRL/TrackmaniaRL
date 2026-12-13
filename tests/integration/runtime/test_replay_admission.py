@@ -118,13 +118,18 @@ def test_credit_starvation_is_visible_and_padding_enables_updates(tmp_path: Path
     try:
         with pytest.raises(RuntimeError, match="eligible=0, longest_episode=2, pending_credit=8"):
             Trainer(run).train()
-        assert not list((run.run_dir / "checkpoints").glob("*.pt"))
+        (saved,) = (run.run_dir / "checkpoints").glob("*.pt")
+        state = run.checkpoint_codec.load(saved)
+        assert not state["training_completed"]
+        assert state["counters"]["updates"] == 0
+        assert state["counters"]["transitions"] == state["counters"]["fractional_updates"] == 8
     finally:
         run.logger.close()
     padded = resolve_run(_local_spec(tmp_path / "padded", allow_padded_history=True))
     try:
         result = Trainer(padded).train()
         assert result.updates == 8
+        assert padded.checkpoint_codec.load(result.checkpoints[-1])["training_completed"]
     finally:
         padded.logger.close()
 

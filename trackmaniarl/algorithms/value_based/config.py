@@ -31,6 +31,7 @@ class DiscreteValueOptions(TypedDict, total=False):
     model_initialization_checkpoint: str | Path | None
     warm_start_submodules: tuple[str, ...]
     warm_start_required_tensors: tuple[str, ...]
+    warm_start_action_prior: bool
     freeze_warm_start_during_offline_pretraining: bool
     base_dir: str | Path
     execution: TorchExecutionConfig | Mapping[str, Any] | None
@@ -60,6 +61,7 @@ class DiscreteValueConfig:
     model_initialization_checkpoint: str | Path | None = None
     warm_start_submodules: tuple[str, ...] = ("encoder", "temporal")
     warm_start_required_tensors: tuple[str, ...] = ()
+    warm_start_action_prior: bool = False
     freeze_warm_start_during_offline_pretraining: bool = False
     base_dir: str | Path = "."
     execution: TorchExecutionConfig | Mapping[str, Any] | None = None

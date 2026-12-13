@@ -45,11 +45,11 @@ The default IQN project continues to use lidar features.
 | QR-DQN | Supported composition of `DiscreteValueLearner` | Discrete distributional value learning with fixed quantile locations | Uniform or prioritized replay, single-step or sequences | Local and distributed | Exact v2 resume and composite warm start |
 | IQN | Supported composition of `DiscreteValueLearner`, generated Trackmania default | Discrete implicit quantile value learning, optional upper-CVaR action evaluation | Uniform or prioritized replay, single-step or sequences | Local and distributed | Exact v2 resume and composite warm start |
 | FQF | Supported composition of `DiscreteValueLearner` with uniform pair regression | Discrete learned-fraction distributional value learning | Uniform or prioritized replay, single-step or sequences | Local and distributed | Exact v2 resume, fraction optimizer state and composite warm start |
-| SAC | Supported `SoftActorCritic`, built-in key `soft_actor_critic` | Continuous off-policy actor-critic | Uniform or PER, `sequence_length: 1`, `n_step: 1` | Local and distributed | Resume with optimizers, no partial warm start |
-| REDQ / randomized-ensemble SAC | **Research, track verification pending.** `RandomizedEnsembleSAC`, built-in key `randomized_ensemble_sac` | Continuous off-policy ensemble actor-critic | Uniform or PER, `sequence_length: 1`, `n_step: 1` | Local and distributed | Resume including target RNG/update count, no partial warm start |
-| TQC | Supported `TruncatedQuantileCritic`, built-in key `truncated_quantile_critic` | Continuous off-policy distributional actor-critic | Uniform or PER, `sequence_length: 1`, `n_step: 1` | Local and distributed | Resume including alpha, no partial warm start |
-| PPO | Supported learner `ProximalPolicyOptimization`, built-in key `proximal_policy_optimization`, first-party telemetry and vision factories | Continuous on-policy GAE/PPO | Latest contiguous rollout through `OnPolicySequenceSampler` | Local `trackmaniarl train` only, distributed learner/actor rejects it | Exact local resume at restart-safe episode boundaries, no partial warm start |
-| Stable discrete SAC (SD-SAC) | Supported `StableDiscreteSoftActorCritic`, built-in key `stable_discrete_soft_actor_critic`. Experimental forward-KL and entropy-matched variants | Discrete off-policy categorical actor with twin all-action critics | Uniform or PER, `sequence_length: 1`, `n_step: 1` | Local and distributed | Resume including alpha, no partial warm start |
+| SAC | Supported `SoftActorCritic`, built-in key `soft_actor_critic` | Continuous off-policy actor-critic | Uniform or PER, `sequence_length: 1`, `n_step: 1` | Local and distributed | Resume with optimizers, [BC encoder initialization](bc-transfer.md) |
+| REDQ / randomized-ensemble SAC | **Research, map finishes reported.** `RandomizedEnsembleSAC`, built-in key `randomized_ensemble_sac` | Continuous off-policy ensemble actor-critic | Uniform or PER, `sequence_length: 1`, `n_step: 1` | Local and distributed | Resume including target RNG/update count, [BC encoder initialization](bc-transfer.md) |
+| TQC | Supported `TruncatedQuantileCritic`, built-in key `truncated_quantile_critic` | Continuous off-policy distributional actor-critic | Uniform or PER, `sequence_length: 1`, `n_step: 1` | Local and distributed | Resume including alpha, [BC encoder initialization](bc-transfer.md) |
+| PPO | Supported learner `ProximalPolicyOptimization`, built-in key `proximal_policy_optimization`, first-party telemetry and vision factories | Continuous on-policy GAE/PPO | Latest contiguous rollout through `OnPolicySequenceSampler` | Local `trackmaniarl train` only, distributed learner/actor rejects it | Exact local resume at restart-safe episode boundaries, [BC encoder initialization](bc-transfer.md) |
+| Stable discrete SAC (SD-SAC) | Supported `StableDiscreteSoftActorCritic`, built-in key `stable_discrete_soft_actor_critic`. Experimental forward-KL and entropy-matched variants | Discrete off-policy categorical actor with twin all-action critics | Uniform or PER, `sequence_length: 1`, `n_step: 1` | Local and distributed | Resume including alpha, [BC encoder initialization](bc-transfer.md) |
 | Behavior cloning (BC) | Public Trackmania offline-supervised lifecycle, `BehaviorCloningLearner` | Compact discrete categorical policy, offline demonstrations/recovery data | No RL replay or WAL, deterministic lap/episode split and contiguous feature histories | Local `bc-train`, closed-loop `bc-benchmark` | `bc-latest.pt` exact resume, `bc-best-validation.pt` promotion candidate, compatible encoder/temporal tensors can warm-start unified RL |
 | DAgger | Public `dagger-collect` data-collection workflow, not a learner | Student compact discrete BC policy plus trajectory-tracking teacher | Writes weighted recovery `.npz`, feed it back to BC with `--recovery` | Local live Trackmania only | Starts from a BC checkpoint, output is a dataset, not a resumable optimizer checkpoint |
 | DQfD-style objectives | Opt-in `DemonstrationMarginObjective` and `DemonstrationCrossEntropyObjective` inside `DiscreteValueLearner`, **not full DQfD** | Discrete off-policy TD plus demo-only auxiliary losses, offline pretraining is available | Demo-aware replay flags, PER supports sequences, `DemoMixSampler` is single-step | Offline pretrain, then local or distributed off-policy RL | Unified v2 exact resume, objectives are part of the checkpoint contract |
@@ -367,8 +367,7 @@ or PER works. The replicable actor policy supports local and distributed runs
 when the factory is installed everywhere.
 
 **State, parameters, metrics and failures.** Exact resume stores online/target
-models, actor/critic/alpha optimizers, log-alpha, scaler and RNG. There is no
-partial warm-start loader. Key parameters are `learning_rate`, `target_tau`,
+models, actor/critic/alpha optimizers, log-alpha, scaler and RNG. Compatible BC encoders support [initialization](bc-transfer.md). Key parameters are `learning_rate`, `target_tau`,
 `entropy_coefficient`, `target_entropy` and
 `learn_entropy_coefficient`. Metrics are `loss/actor`, `loss/critic`,
 `loss/entropy` and `state/alpha`. Missing model members, a sequence length above
@@ -410,8 +409,8 @@ training:
 ### REDQ / RandomizedEnsembleSAC
 
 **Status and intuition.** `RandomizedEnsembleSAC` is an experimental
-REDQ-style SAC learner. Track verification is pending. The ongoing campaign
-has yet to report a map finish. Its final outcome is unknown.
+REDQ-style SAC learner. The campaign operator reports map finishes.
+No independently verified time or success rate is asserted here.
 The learner trains every critic against the minimum of a randomly selected
 target subset and updates the actor on the ensemble mean at a configurable
 interval. It uses a fixed scalar or one temperature per action. `TelemetryRedqModelFactory`
@@ -430,8 +429,7 @@ the template. Check actual run settings and update counts before comparing
 training progress.
 
 **State, parameters, metrics and failures.** Resume includes models,
-optimizers, `update_count`, target-subset RNG, scaler and learner RNG. No
-partial warm start. Key knobs are ensemble size in the custom factory,
+optimizers, `update_count`, target-subset RNG, scaler and learner RNG. Compatible BC encoders support [initialization](bc-transfer.md). Key knobs are ensemble size in the custom factory,
 `target_subset_size`, `policy_update_interval`, `target_tau`, fixed
 `entropy_coefficient`, learning rate and runtime update ratio. Setup rejects
 a subset larger than the ensemble.
@@ -505,7 +503,7 @@ three control bounds. Training is online off-policy, `sequence_length: 1`,
 uniform/PER, local/distributed.
 
 **State, parameters, metrics and failures.** Resume includes models, actor,
-critic and alpha optimizers, log-alpha, scaler and RNG. No partial warm start.
+critic and alpha optimizers, log-alpha, scaler and RNG. Compatible BC encoders support [initialization](bc-transfer.md).
 Key knobs are factory `critics`/`quantiles`, learner
 `top_quantiles_to_drop_per_critic`, `target_tau`, learning rate, entropy
 coefficient and target entropy. Metrics are `loss/actor`, `loss/critic`,
@@ -585,7 +583,7 @@ observation and reward normalizers, processed-transition count, scaler, RNG,
 and trainer counters. On-policy replay/sampler state is intentionally absent.
 Resume restarts at a recorded episode boundary. It checks normalizer counts,
 finite moments, non-negative variances and observation paths and shapes.
-There is no partial warm start.
+Compatible BC encoders support [initialization](bc-transfer.md).
 Key knobs are clip epsilons, `gae_lambda`, entropy/value coefficients, update
 epochs, minibatch size, `target_kl`, normalization clips and gradient norm.
 Monitor `loss/policy`, `loss/value`, `state/entropy`, `state/approx_kl`,
@@ -671,8 +669,7 @@ must align its output with the environment contract. Training is online
 off-policy, single-step only, uniform/PER and local/distributed.
 
 **State, parameters, metrics and failures.** Resume stores online/target
-models, three optimizers when alpha is learned, alpha, scaler and RNG. No
-partial warm start. Key knobs are `q_clip_epsilon`,
+models, three optimizers when alpha is learned, alpha, scaler and RNG. Compatible BC encoders support [initialization](bc-transfer.md). Key knobs are `q_clip_epsilon`,
 `entropy_penalty_coefficient`, `target_entropy`, `entropy_coefficient`,
 `target_tau` and learning rate. Metrics are `loss/actor`, `loss/critic`,
 `loss/entropy` and `state/alpha`. Missing probability/all-action interfaces,
@@ -939,7 +936,7 @@ continue from the checkpoint path printed by that command with
   Trackmania reference. Compare the paired IQN recipe under the same seed,
   replay, update budget and evaluation suite.
 - Use SAC or TQC for continuous three-control telemetry baselines.
-  Keep REDQ results separate while track verification is pending.
+  Keep REDQ results separate until independent benchmark verification.
 - Use PPO only when synchronous local on-policy collection and its lower data
   reuse are acceptable. Do not route it to distributed actor/learner commands.
 - Use `run-sd-sac.yaml` for the supported discrete actor-critic baseline.

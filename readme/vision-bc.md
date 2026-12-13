@@ -124,11 +124,10 @@ workflows. Their geometry and state labels do not supply RGB images to camera BC
 
 ## Transfer to an RL image model
 
-Pass `bc-best-validation.pt` to `--model-initialization-checkpoint` to start
-a new composite Q, QR, IQN or FQF run. Match the CNN channels and feature
-dimensions in both configurations. This path copies compatible encoder and
-temporal tensors and leaves the new value head untouched. Check
-`warm-start.json` for the tensors that matched and those that didn't.
+All nine RL families can initialize compatible encoders from the selected
+`bc-best-validation.pt` policy. See [BC to RL](bc-transfer.md) for the sensor
+matrix, actor and critic selection, optional discrete action preferences,
+compatibility checks and resume behavior.
 
 The [camera IQN example](driving-workflows.md#train-a-camera-policy-from-recorded-laps)
 uses a separate export command. It also initializes the advantage head from

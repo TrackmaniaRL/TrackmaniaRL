@@ -1,0 +1,49 @@
+"""Observation semantics shared by paired BC and online sensor pipelines."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from typing import Any
+
+from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.trackmania.lidar_feature_setup import LidarFeatureConfig
+from trackmaniarl.trackmania.vision_environment import CaptureRegion
+from trackmaniarl.trackmania.window_capture import WindowCaptureConfig
+
+
+def sensor_metadata(
+    spec: RunSpec, *, images: dict[str, Any] | None = None, lidar: LidarFeatureConfig | None = None
+) -> dict[str, Any]:
+    env = spec.components.environment
+    settings = {} if env is None else env.model_dump(mode="json")["kwargs"]
+    config = settings.get("config", {})
+    contract: dict[str, Any] = {
+        "version": 1,
+        "decision_interval_ms": config.get("decision_interval_ms"),
+    }
+    if contract["decision_interval_ms"] is None:
+        contract["action_repeat_frames"] = config.get("action_repeat_frames", 4)
+    if images is not None:
+        contract["vision"] = images
+        window = settings.get("window_capture")
+        if window is not None:
+            contract["window_capture"] = WindowCaptureConfig.model_validate(window).model_dump(
+                mode="json"
+            )
+        else:
+            contract["capture"] = CaptureRegion.model_validate(
+                settings.get("capture") or {}
+            ).model_dump(mode="json")
+    if lidar is not None:
+        features = asdict(lidar)
+        # Map locations are run provenance, not encoder dimensions. Preserve
+        # the presence of pace features but never embed a machine-specific path.
+        for key in ("base_dir", "geometry_path", "expected_map_uid"):
+            features.pop(key)
+        features["pace_features"] = features.pop("pace_reference_path") is not None
+        features["reference_speed_offsets_m"] = list(features["reference_speed_offsets_m"])
+        contract["lidar"] = features
+    return {
+        "sensor_contract": contract,
+        "action_ids": list(config.get("compact_action_ids") or range(78)),
+    }

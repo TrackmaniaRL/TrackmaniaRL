@@ -56,7 +56,7 @@ def build_reward_trajectory(trajectory: np.ndarray) -> RewardTrajectory:
         raise ValueError("trajectory must have shape (points >= 2, coordinates >= 3)")
     if not np.isfinite(points).all():
         raise ValueError("trajectory points must be finite")
-    points = points[:, :3]
+    points = points[:, :3].copy()
     directions = np.diff(points, axis=0)
     lengths = np.linalg.norm(directions, axis=1)
     _validate_segments(directions, lengths)

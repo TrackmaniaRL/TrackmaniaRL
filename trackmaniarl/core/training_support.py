@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from math import isclose
 from pathlib import Path
 from typing import Any
@@ -32,13 +33,18 @@ def update_credit(spec: RunSpec, credit: float, accepted: range) -> float:
     """Accrue credit after warmup, independently of when replay can spend it."""
     training = spec.training
     start = max(training.warmup_transitions, accepted.start)
+    if spec.distributed.strict_update_budget:
+        # Only whole online updates consume this credit. Reconstruct that counter
+        # from the saved balance, independently of offline pretraining steps.
+        rate = Decimal(str(training.updates_per_transition))
+        previous = start - training.warmup_transitions
+        spent = round(previous * rate - Decimal(str(credit)))
+        return float((previous + max(0, accepted.stop - start)) * rate - spent)
     credit += max(0, accepted.stop - start) * training.updates_per_transition
     # Ten single-row chunks at UTD 0.1 must also earn one whole update.
     nearest = round(credit)
     if nearest > 0 and isclose(credit, nearest, rel_tol=0.0, abs_tol=1e-12):
         credit = float(nearest)
-    if spec.distributed.strict_update_budget:
-        return credit
     return min(credit, float(spec.distributed.max_update_credit))
 
 

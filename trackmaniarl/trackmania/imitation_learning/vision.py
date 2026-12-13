@@ -14,6 +14,7 @@ from torch import nn
 from trackmaniarl.builtins.features import GymnasiumObservationCollator
 from trackmaniarl.core.contracts import ModelContract
 from trackmaniarl.core.data import Transition
+from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.actions import select_brake_tap_actions
 from trackmaniarl.trackmania.imitation_learning.model_contract import BehaviorCloningModel
 from trackmaniarl.trackmania.multimodal import LidarVisionFeaturePipeline, LidarVisionSensorEncoder
@@ -31,6 +32,11 @@ class VisionBehaviorCloningPipeline:
         self.config = self.images.config
         self.observation_space = spaces.Dict({"images": self.images.observation_space})
         self._collator = GymnasiumObservationCollator(self.observation_space)
+
+    def warm_start_metadata(self, spec: RunSpec) -> dict[str, Any]:
+        from trackmaniarl.trackmania.transfer import sensor_metadata
+
+        return sensor_metadata(spec, images=self.config.model_dump(mode="json"))
 
     def reset_episode(self) -> None:
         self.images.reset_episode()
@@ -156,6 +162,9 @@ class LidarVisionBehaviorCloningPipeline(VisionBehaviorCloningPipeline):
             {**sensor.observation_space.spaces, "images": self.images.observation_space}
         )
         self._collator = GymnasiumObservationCollator(self.observation_space)
+
+    def warm_start_metadata(self, spec: RunSpec) -> dict[str, Any]:
+        return self.paired.warm_start_metadata(spec)
 
     def reset_episode(self) -> None:
         self.paired.reset_episode()

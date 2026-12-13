@@ -6,10 +6,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from trackmaniarl.core.checkpoint_milestones import milestone_due
 from trackmaniarl.core.replay.readiness import validate_replay
 from trackmaniarl.core.runtime import prepare_run, record_run_attempt, resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.core.training import TrainingResult
+from trackmaniarl.distributed.coordinator_learning import close_admission
+from trackmaniarl.distributed.coordinator_metrics import emit_metrics_if_ready
 from trackmaniarl.distributed.coordinator_policy import PolicyPublicationMode, log_execution
 from trackmaniarl.distributed.coordinator_types import (
     CoordinatorConfig,
@@ -43,13 +46,13 @@ def _run_forever(coordinator: Coordinator) -> TrainingResult:
     validate_replay(coordinator.run, coordinator.counters.transitions)
     if coordinator.resume_checkpoint is None or coordinator.demo_paths:
         coordinator._offline_pretrain()
-    # Before acknowledging the first rollout, make sure the WAL already
-    # has a matching recovery point. Even the first update can be interrupted.
+    # This is the WAL recovery baseline, independent of optional final saves.
+    # Even the first update can be interrupted after an actor receives an ACK.
     if (
         coordinator.resume_checkpoint is None
         or coordinator.restore_mode is ReplayRestoreMode.LEARNER_ONLY
     ):
-        _save_recovery_checkpoint(coordinator)
+        coordinator._checkpoints.append(coordinator._checkpoint())
         coordinator._checkpoint_writer.wait()
     coordinator._publish_policy(PolicyPublicationMode.FORCED)
     coordinator._start_server()
@@ -103,15 +106,25 @@ def _log_runtime_ready(coordinator: Coordinator) -> None:
 
 def _run_learning(coordinator: Coordinator) -> TrainingResult:
     coordinator._learn()
-    _save_recovery_checkpoint(coordinator)
+    emit_metrics_if_ready(coordinator, final=True)
+    completed = (
+        coordinator.counters.transitions >= coordinator.run.spec.training.total_transitions
+        and not coordinator._external_stop_requested()
+        and coordinator._evaluation_stop_reason is None
+        and coordinator.counters.update_credit < 1.0
+        and not coordinator.journal.has_rows_after(coordinator.counters.journal_applied_frontier)
+    )
+    _save_recovery_checkpoint(coordinator, completed=completed)
     coordinator._checkpoint_writer.wait()
     return _training_result(coordinator, coordinator._checkpoints)
 
 
 def _save_interrupted_checkpoint(coordinator: Coordinator) -> None:
+    close_admission(coordinator)
     if not coordinator._checkpoint_safe:
         _preserve_recovery_point(coordinator)
         return
+    emit_metrics_if_ready(coordinator, final=True)
     _save_recovery_checkpoint(coordinator)
     _wait_for_checkpoint_writer(coordinator)
 
@@ -124,9 +137,17 @@ def _preserve_recovery_point(coordinator: Coordinator) -> None:
     _wait_for_checkpoint_writer(coordinator)
 
 
-def _save_recovery_checkpoint(coordinator: Coordinator) -> None:
-    if coordinator.run.spec.training.save_final_checkpoint:
-        path = coordinator._checkpoint()
+def _save_recovery_checkpoint(coordinator: Coordinator, *, completed: bool = False) -> None:
+    training = coordinator.run.spec.training
+    if training.save_final_checkpoint:
+        if completed and milestone_due(
+            training.checkpoint_milestones,
+            coordinator._last_checkpoint_transitions,
+            coordinator.counters.transitions,
+        ):
+            # A milestone is a historical snapshot, not completion evidence.
+            coordinator._checkpoint()
+        path = coordinator._checkpoint(training_completed=completed)
         if not coordinator._checkpoints or coordinator._checkpoints[-1] != path:
             coordinator._checkpoints.append(path)
 

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 
 from trackmaniarl.core.pytree import tree_snapshot
+from trackmaniarl.core.replay.store_checkpoint_validation import validate_links, validate_snapshot
 from trackmaniarl.core.replay.store_pace import validate_episode_sampling_paces
 from trackmaniarl.core.replay.store_support import _is_demo, _TreeColumns
 
@@ -114,17 +115,26 @@ def _snapshot_slots(
 
 
 def load_state_dict(store: InMemoryReplayStore, state: Mapping[str, Any]) -> None:
+    from trackmaniarl.core.replay.store import InMemoryReplayStore
+
     _validate_state(state)
+    validate_snapshot(state)
+    _validate_checkpoint_capacity(store, int(state["capacity"]))
+    # Stage only the destination columns. Keep the existing lock and revision
+    # so readers either see the old store or a completely validated snapshot.
+    candidate = InMemoryReplayStore(store.capacity)
+    candidate._size = int(state["size"])
+    candidate._next_index = int(state["next_index"])
+    if candidate._size:
+        _restore_entries(candidate, state)
+    _restore_metadata(candidate, state)
+    validate_links(candidate)
+    candidate._rebuild_reference_state()
+    candidate._rebuild_episode_steps()
     with store._lock:
-        _validate_checkpoint_capacity(store, int(state["capacity"]))
-        store._reset_arrays()
-        store._size = int(state["size"])
-        store._next_index = int(state["next_index"])
-        if store._size:
-            _restore_entries(store, state)
-        _restore_metadata(store, state)
-        store._rebuild_episode_steps()
-        store._rebuild_reference_state()
+        for name, value in vars(candidate).items():
+            if name not in {"_lock", "_revision", "_changes"}:
+                setattr(store, name, value)
         store._revision += 1
         store._changes.clear()
 
@@ -208,25 +218,6 @@ def _restore_metadata(store: InMemoryReplayStore, state: Mapping[str, Any]) -> N
     store._info = tree_snapshot(state["info"])
 
 
-def _reset_arrays(store: InMemoryReplayStore) -> None:
-    store._ids.fill(-1)
-    store._episode_codes.fill(-1)
-    store._steps.fill(-1)
-    store._previous_ids.fill(-1)
-    store._next_ids.fill(-1)
-    store._sampling_pace.fill(np.inf)
-    store._demo_flags.fill(False)
-    store._demo_count = 0
-    store._observations = None
-    store._actions = None
-    store._next_overrides.clear()
-    store._info.clear()
-    store._episode_steps.clear()
-    store._episode_terminal_steps.clear()
-    store._episode_refcounts.clear()
-    store._episode_sampling_paces.clear()
-
-
 def _rebuild_reference_state(store: InMemoryReplayStore) -> None:
     for transition_id in range(store._next_index - store._size, store._next_index):
         slot = transition_id % store.capacity
@@ -247,7 +238,10 @@ def _rebuild_episode_steps(store: InMemoryReplayStore) -> None:
         step = int(store._steps[slot])
         if code < 0 or step < 0:
             continue
-        store._episode_steps.setdefault(code, {})[step] = transition_id
+        steps = store._episode_steps.setdefault(code, {})
+        if step in steps:
+            raise ValueError("Duplicate episode step in replay checkpoint")
+        steps[step] = transition_id
         if store._terminated[slot] or store._truncated[slot]:
             store._episode_terminal_steps[code] = step
     for code in tuple(store._episode_terminal_steps):

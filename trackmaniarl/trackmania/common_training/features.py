@@ -125,7 +125,7 @@ class CommonFeaturePipeline:
         if values.shape != (6,) or not np.isfinite(values).all():
             raise ValueError("six actual finite kinematics fields required")
         with np.errstate(over="ignore"):
-            result = (values / COMMON_SCALES[:6]).astype(np.float32)
+            result = np.asarray(values / COMMON_SCALES[:6], dtype=np.float32)
         if not np.isfinite(result).all():
             raise ValueError("common6 observation overflows float32")
         return result

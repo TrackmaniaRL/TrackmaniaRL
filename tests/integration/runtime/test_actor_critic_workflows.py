@@ -7,12 +7,13 @@ import numpy as np
 import pytest
 import yaml
 
+from tests.integration.runtime._sensor_matrix import ALGORITHMS, assert_action, compact_model
 from tests.integration.trackmania.test_scaffold_evaluation import _evaluation_suite, _patch_geometry
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest, PolicyMode
 from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
 from trackmaniarl.core.training import Trainer
-from trackmaniarl.project.scaffold_run_templates import _trackmania_actor_critic_config
+from trackmaniarl.project.scaffold_run_templates import _trackmania_telemetry_config
 from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator
 
 
@@ -25,12 +26,7 @@ class TelemetryEnvironment:
         return np.zeros(33, dtype=np.float32), {}
 
     def step(self, action: Any) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
-        if isinstance(action, int):
-            assert 0 <= action < 78
-        else:
-            assert np.asarray(action).shape == (3,)
-            assert np.all(action >= np.array([0, 0, -1]))
-            assert np.all(action <= np.ones(3))
+        assert_action(action)
         self.steps += 1
         return (
             np.full(33, self.steps / 10.0, dtype=np.float32),
@@ -50,20 +46,19 @@ class TelemetryEnvironmentFactory:
 
 
 def _spec(algorithm: str, directory: Path) -> RunSpec:
-    config = yaml.safe_load(_trackmania_actor_critic_config(algorithm))
+    config = yaml.safe_load(_trackmania_telemetry_config(algorithm))
     config["artifacts_dir"] = str(directory)
     config.pop("evaluation")
     components = config["components"]
     components.pop("evaluator")
-    components["learner"]["kwargs"]["execution"] = {"device": "cpu"}
+    compact_model(components, algorithm)
     components["environment"] = {"class_path": f"{__name__}:TelemetryEnvironmentFactory"}
     components["replay_store"]["kwargs"] = {"capacity": 32}
-    model_kwargs: dict[str, Any] = {"hidden_dim": 8}
-    if algorithm == "redq":
-        model_kwargs["critic_count"] = 3
-    if algorithm == "tqc":
-        model_kwargs = {"config": {"hidden_dim": 8, "critics": 2, "quantiles": 5}}
-    components["model_factory"]["kwargs"] = model_kwargs
+    if algorithm == "ppo":
+        config["training"].update(
+            total_transitions=16, sequence_length=4, checkpoint_interval_updates=1
+        )
+        return RunSpec.model_validate(config)
     config["training"].update(
         total_transitions=16,
         batch_size=2,
@@ -80,7 +75,7 @@ def test_bundled_actor_critic_collects_updates_resumes_and_evaluates(
 ) -> None:
     _patch_geometry(monkeypatch)
     suite = _evaluation_suite(tmp_path, trials_per_map=2)
-    for algorithm in ("sac", "redq", "tqc", "sd-sac"):
+    for algorithm in ALGORITHMS:
         with subtests.test(algorithm=algorithm):
             _assert_telemetry_learning(_spec(algorithm, tmp_path / algorithm), suite)
 
@@ -89,7 +84,7 @@ def _assert_telemetry_learning(spec: RunSpec, suite: EvaluationSuiteSpec) -> Non
     run = resolve_run(spec)
     try:
         result = Trainer(run).train()
-        assert result.updates == 7
+        assert result.updates == (4 if getattr(run.learner, "on_policy", False) else 7)
         state = run.learner.state_dict()
         observation = run.feature_pipeline.transform_observation(np.zeros(33))
         policy_action = run.learner.policy().act(observation, PolicyMode.EVALUATION)

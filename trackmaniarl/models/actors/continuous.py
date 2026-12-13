@@ -64,6 +64,8 @@ class GaussianActor(nn.Module):
         """Score exact pre-squash actions and estimate bounded-policy entropy."""
 
         distribution = self._distribution(observation)
+        if latent_actions.shape != distribution.loc.shape:
+            raise ValueError("GaussianActor latent actions must match the distribution shape")
         log_probability = self._log_probability(distribution, latent_actions)
         entropy_sample = -self._log_probability(distribution, distribution.rsample())
         return log_probability, entropy_sample

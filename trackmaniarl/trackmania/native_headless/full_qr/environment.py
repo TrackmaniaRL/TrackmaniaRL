@@ -221,6 +221,13 @@ class FullQrEnvironment:
                 raise
             raise NativeLifecycleError("full QR step failed; no transition returned") from error
 
+    def release_idle_session(self) -> None:
+        """Release reusable native resources while the actor waits for credit."""
+        release = getattr(self.provider, "release_idle_session", None)
+        if callable(release) and not self._closed:
+            release()
+            self._ended = True
+
     def _validate_action(self, action: int) -> None:
         if isinstance(action, bool) or not isinstance(action, Integral) or not 0 <= action < 78:
             raise ValueError("one of the historical 78 actions is required")
@@ -295,6 +302,7 @@ class FullQrEnvironment:
             "progress_m": self._reward.progress_m,
             "progress_pct": self._reward.progress_pct,
             **reward_result_info(result),
+            "control/issued_command": [gas, -1.0 if brake_tap else brake, step.issued_steering],
             "control_gas": gas,
             "control_brake": brake,
             "control_brake_tap": brake_tap,

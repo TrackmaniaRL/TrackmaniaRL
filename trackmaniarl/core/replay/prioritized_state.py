@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextlib import nullcontext
 from math import isfinite
+from random import Random
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -36,6 +37,7 @@ def update_priorities(sampler: PrioritizedSampler, update: PriorityUpdate) -> No
         return
     transaction = store.sampling_transaction() if _is_incremental_store(store) else nullcontext()
     with transaction, sampler._lock:
+        pending: list[tuple[int, float]] = []
         for transition_id, priority in zip(update.transition_ids, update.priorities, strict=True):
             if store is not sampler._replay_store or not store.contains(transition_id):
                 continue
@@ -51,32 +53,29 @@ def update_priorities(sampler: PrioritizedSampler, update: PriorityUpdate) -> No
                 raise ValueError("PER priorities must be finite")
             # Future rows inherit the maximum. Bound mass by the full ring,
             # matching restore even while the replay is still filling.
-            _validate_mass(sampler, value, sampler._tree.size if sampler._tree else len(store))
+            prioritized_index.validate_mass(
+                sampler, value, sampler._tree.size if sampler._tree else len(store)
+            )
+            pending.append((transition_id, value))
+        for transition_id, value in pending:
             sampler._maximum_priority = max(sampler._maximum_priority, value)
             if sampler._tree is None:
                 sampler._fallback_priorities[transition_id] = value
                 continue
+            slot = transition_id % sampler._tree.size
             sampler._priorities[slot] = value
             prioritized_index._set_slot_weight(sampler, slot)
 
 
-def _validate_mass(sampler: PrioritizedSampler, value: float, size: int) -> None:
-    try:
-        mass = value**sampler.alpha
-    except OverflowError as exc:
-        raise ValueError("PER priority produces an overflowing sampling weight") from exc
-    if not mass > 0 or not isfinite(mass * sampler.elite_priority_boost * max(1, size)):
-        raise ValueError("PER priority must yield a positive finite sampling weight")
-
-
 def _synchronize_fallback(sampler: PrioritizedSampler, transition_ids: list[TransitionId]) -> None:
     active = set(transition_ids)
+    prioritized_index.validate_mass(sampler, sampler._maximum_priority, len(active))
     sampler._fallback_priorities = {
         index: priority
         for index, priority in sampler._fallback_priorities.items()
         if index in active
     }
-    maximum = max(sampler._fallback_priorities.values(), default=1.0)
+    maximum = sampler._maximum_priority
     for index in active:
         sampler._fallback_priorities.setdefault(index, maximum)
 
@@ -95,9 +94,12 @@ def state_dict(sampler: PrioritizedSampler) -> dict[str, Any]:
 
 def load_state_dict(sampler: PrioritizedSampler, state: Mapping[str, Any]) -> None:
     _validate_state(state)
-    _load_array_state(sampler, state)
-    _reset_runtime_index(sampler)
-    sampler._rng.setstate(state["rng"])
+    rng = Random(0)
+    rng.setstate(state["rng"])
+    with sampler._lock:
+        _load_array_state(sampler, state)
+        _reset_runtime_index(sampler)
+        sampler._rng = rng
 
 
 def _validate_state(state: Mapping[str, Any]) -> None:
@@ -111,10 +113,17 @@ def _validate_state(state: Mapping[str, Any]) -> None:
 
 def _load_array_state(sampler: PrioritizedSampler, state: Mapping[str, Any]) -> None:
     priorities = np.array(state["priorities"], dtype=np.float64)
-    slots = np.array(state["slot_ids"], dtype=np.int64)
+    slots = np.array(state["slot_ids"])
+    if slots.dtype != np.int64:
+        raise ValueError("Invalid PER checkpoint slot identifiers")
     if priorities.ndim != 1 or slots.shape != priorities.shape:
         raise ValueError("Invalid PER checkpoint array shape")
-    if not np.all(np.isfinite(priorities)) or np.any(priorities[slots >= 0] <= 0):
+    active_slots = np.flatnonzero(slots >= 0)
+    if np.any(slots < -1) or (
+        slots.size and np.any(slots[active_slots] % slots.size != active_slots)
+    ):
+        raise ValueError("Invalid PER checkpoint slot identifiers")
+    if not np.all(np.isfinite(priorities)) or np.any(priorities[active_slots] <= 0):
         raise ValueError("Invalid PER checkpoint priorities")
     fallback = cast(Mapping[Any, Any], state["fallback_priorities"])
     restored = {int(key): float(value) for key, value in fallback.items()}
@@ -126,7 +135,12 @@ def _load_array_state(sampler: PrioritizedSampler, state: Mapping[str, Any]) -> 
         or any(not isfinite(p) or not 0 < p <= maximum for p in restored.values())
     ):
         raise ValueError("Invalid PER checkpoint priorities")
-    _validate_mass(sampler, maximum, max(slots.size, len(restored)))
+    size = max(slots.size, len(restored))
+    prioritized_index.validate_mass(sampler, maximum, size)
+    if active_slots.size:
+        prioritized_index.validate_mass(sampler, float(priorities[active_slots].min()), size)
+    if restored:
+        prioritized_index.validate_mass(sampler, min(restored.values()), size)
     sampler._priorities, sampler._slot_ids = priorities, slots
     sampler._fallback_priorities = restored
     sampler._maximum_priority = maximum

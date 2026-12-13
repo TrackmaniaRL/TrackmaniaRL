@@ -10,11 +10,13 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
+import logging
 import os
 import stat
 from collections.abc import Iterable, Mapping
 from contextlib import ExitStack
 from pathlib import Path
+from time import perf_counter
 from typing import IO, Any, BinaryIO, cast
 from uuid import uuid4
 
@@ -60,12 +62,24 @@ def preflight_hard_links(directory: Path, purpose: str, *, fresh: bool = False) 
                     cleanup.callback(_remove_probe_directory, path)
             stage = directory / f".tmrl-link-{uuid4().hex}.stage"
             target = stage.with_suffix(".published")
+            started = perf_counter()
             stage.touch(mode=0o600, exist_ok=False)
             cleanup.callback(stage.unlink)
             os.link(stage, target)
             cleanup.callback(target.unlink)
             if not stage.samefile(target):
                 raise OSError("the published name does not share the staged file")
+            elapsed_ms = (perf_counter() - started) * 1000
+            log = logging.getLogger(__name__)
+            log.info("%s metadata probe (create, link, stat) took %.3f ms", purpose, elapsed_ms)
+            if elapsed_ms >= 10:
+                log.warning(
+                    "%s storage metadata probe took %.3f ms at %s. Compare local storage "
+                    "before training, especially on WSL mounted drives.",
+                    purpose,
+                    elapsed_ms,
+                    directory,
+                )
     except (OSError, NotImplementedError) as error:
         raise TrainingStorageError(
             f"{purpose} requires writable storage with same-directory hard links (os.link) "

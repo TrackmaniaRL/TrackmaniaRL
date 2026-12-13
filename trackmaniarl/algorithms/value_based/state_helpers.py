@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import json
 import warnings
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from trackmaniarl.core.checkpoints import (
@@ -19,7 +17,7 @@ from trackmaniarl.models.composite import CompositeValueModel
 
 if TYPE_CHECKING:
     from trackmaniarl.algorithms.value_based.learner import DiscreteValueLearner
-    from trackmaniarl.models.loading import WarmStartOptions, WarmStartReport
+    from trackmaniarl.models.loading import WarmStartOptions
 
 
 def state_dict(learner: DiscreteValueLearner) -> Mapping[str, Any]:
@@ -218,7 +216,7 @@ def load_warm_start(learner: DiscreteValueLearner) -> None:
         _warm_start_options(learner),
     )
     if learner.run_dir is not None:
-        _write_warm_start_report(learner.run_dir, report)
+        report.record(learner.run_dir)
 
 
 def _warm_start_options(learner: DiscreteValueLearner) -> WarmStartOptions:
@@ -228,26 +226,5 @@ def _warm_start_options(learner: DiscreteValueLearner) -> WarmStartOptions:
         submodules=learner.warm_start_submodules,
         required_tensors=learner.warm_start_required_tensors,
         metadata=learner.warm_start_metadata,
+        action_prior=learner.warm_start_action_prior,
     )
-
-
-def _write_warm_start_report(run_dir: Path, report: WarmStartReport) -> None:
-    manifest = run_dir / "manifest.json"
-    if not manifest.is_file():
-        raise FileNotFoundError(f"run manifest must exist before warm-start setup: {manifest}")
-    report.write(run_dir / "warm-start.json")
-    _record_warm_start_manifest(manifest, report)
-
-
-def _record_warm_start_manifest(path: Path, report: WarmStartReport) -> None:
-    manifest = json.loads(path.read_text(encoding="utf-8"))
-    manifest["warm_start"] = {
-        "source": report.source,
-        "matched": list(report.matched),
-        "missing": list(report.missing),
-        "unexpected": list(report.unexpected),
-        "shape_mismatch": list(report.shape_mismatch),
-    }
-    temporary = path.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
-    temporary.replace(path)

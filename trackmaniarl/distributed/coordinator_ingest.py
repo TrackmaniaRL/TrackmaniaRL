@@ -16,13 +16,15 @@ from trackmaniarl.distributed.coordinator_evaluation import (
     recover_evaluation_stop,
     timed_race_finish,
 )
-from trackmaniarl.distributed.coordinator_learning import ready_to_update
+from trackmaniarl.distributed.coordinator_history import RecoveryHistory, log_history
+from trackmaniarl.distributed.coordinator_learning import ready_to_update, settle_recovery_credit
 from trackmaniarl.distributed.coordinator_support import snapshot_value
 from trackmaniarl.distributed.coordinator_validation import (
     _evaluation_admission_error,
     _validate_submit_payload,
 )
 from trackmaniarl.distributed.protocol import transition_from_wire
+from trackmaniarl.distributed.trial_status import trial_status
 
 if TYPE_CHECKING:
     from trackmaniarl.distributed.coordinator import Coordinator
@@ -129,7 +131,7 @@ def ingest(coordinator: Coordinator, value: Mapping[str, Any], row_id: int) -> N
         )
         coordinator.journal.stage_evaluation_promotion(row_id, evidence)
     _ingest_evaluation_snapshot(coordinator, value, evaluations)
-    _ingest_evaluation_summaries(coordinator, value, evaluations)
+    _ingest_evaluation_summaries(batch, evaluations)
     coordinator.counters.journal_applied_frontier = row_id
     _finish_ingest(batch, evaluations)
     coordinator._checkpoint_safe = True
@@ -150,8 +152,8 @@ def _append_transitions(batch: _IngestBatch) -> None:
         replace(row, info=replay_info_for_transition(row.info, pipeline=pipeline))
         for row in batch.transitions
     ]
-    for transition in prepared:
-        batch.coordinator.run.replay_store.append(transition)
+    if prepared:
+        batch.coordinator._replay_admission.append(batch.coordinator.run.replay_store, prepared)
     batch.coordinator.counters.transitions += len(batch.transitions)
 
 
@@ -206,26 +208,20 @@ def _ingest_evaluation_snapshot(
         coordinator._evaluation_policy_states[versions.pop()] = snapshot_value(policy_state)
 
 
-def _ingest_evaluation_summaries(
-    coordinator: Coordinator,
-    value: Mapping[str, Any],
-    evaluations: list[dict[str, Any]],
-) -> None:
-    for summary in evaluations:
-        _ingest_evaluation_summary(coordinator, value, summary)
+def _ingest_evaluation_summaries(batch: _IngestBatch, evaluations: list[dict[str, Any]]) -> None:
+    for position, summary in enumerate(evaluations):
+        _ingest_evaluation_summary(batch, {**summary, "journal_position": position})
 
 
-def _ingest_evaluation_summary(
-    coordinator: Coordinator, value: Mapping[str, Any], summary: dict[str, Any]
-) -> None:
+def _ingest_evaluation_summary(batch: _IngestBatch, summary: dict[str, Any]) -> None:
+    coordinator, value, row_id = batch.coordinator, batch.value, batch.row_id
     coordinator.counters.evaluations += 1
     finished = bool(summary["finished"])
     coordinator.counters.evaluation_finishes += int(finished)
     bucket_metrics = _evaluation_bucket_metrics(_EvaluationSummary(coordinator, summary, finished))
-    if coordinator._recovering:
-        return
     payload = {
         **summary,
+        "trial_status": trial_status(summary),
         "finish_time_s": summary["finish_time_s"] if finished else None,
         "index": coordinator.counters.evaluations,
         "finish_rate": coordinator.counters.evaluation_finishes / coordinator.counters.evaluations,
@@ -233,7 +229,7 @@ def _ingest_evaluation_summary(
         "actor_id": value["actor_id"],
         **_episode_provenance(coordinator, value, phase="evaluation"),
     }
-    coordinator.run.logger.log("eval/episode", payload, step=coordinator.counters.updates)
+    log_history(coordinator, "eval/episode", payload, row_id)
 
 
 def _evaluation_bucket_metrics(evaluation: _EvaluationSummary) -> dict[str, float]:
@@ -308,7 +304,9 @@ def log_episode(
     coordinator: Coordinator, value: Mapping[str, Any], summary: Mapping[str, Any]
 ) -> None:
     payload = _episode_payload(coordinator, value, summary)
-    coordinator.run.logger.log("train/episode", payload, step=coordinator.counters.updates)
+    log_history(coordinator, "train/episode", payload, summary["journal_row_id"])
+    if coordinator._recovering:
+        return
     progress_bins = _progress_bin_metrics(summary)
     if progress_bins:
         coordinator.run.logger.log(
@@ -325,6 +323,7 @@ def _episode_payload(
         "finish_time_s": summary["finish_time_s"] if summary["finished"] else None,
         "index": coordinator.counters.episodes,
         "finish_count": coordinator.counters.finishes,
+        **coordinator.counters.recent_finish_metrics(),
         "finish_rate": coordinator.counters.finishes / coordinator.counters.episodes,
         "best_finish_time_s": coordinator.counters.best_finish_time_s,
         "actor_id": value["actor_id"],
@@ -432,10 +431,16 @@ def _materialized_ingest(
 def recover_journal(coordinator: Coordinator, watermark: int) -> None:
     coordinator._recovering = True
     try:
+        coordinator._recovery_history = RecoveryHistory(coordinator)
         recovered_rows, recovered_transitions = _recover_rows(coordinator, watermark)
         _recover_pending_promotions(coordinator)
     finally:
+        coordinator._recovery_history = None
         coordinator._recovering = False
+    coordinator._recovered_credit = bool(
+        coordinator.run.spec.distributed.strict_update_budget
+        and coordinator.counters.update_credit >= 1
+    )
     if recovered_rows:
         _log_recovery(coordinator, watermark, (recovered_rows, recovered_transitions))
 
@@ -470,9 +475,16 @@ def _recover_rows(coordinator: Coordinator, watermark: int) -> tuple[int, int]:
     rows = 0
     transitions = 0
     for row_id, payload in coordinator._journal_rows(watermark, "recovery"):
-        value = coordinator._decode_journal_payload(payload, "recovery_decode")
-        validate_journal_payload(coordinator, value, "recovery_validation")
-        coordinator._ingest(value, row_id)
+        settle_recovery_credit(coordinator)
+        try:
+            value = coordinator._decode_journal_payload(payload, "recovery_decode")
+            validate_journal_payload(coordinator, value, "recovery_validation")
+            coordinator._ingest(value, row_id)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise ValueError(
+                f"Cannot replay journal {coordinator.journal.identity} row {row_id}: {exc}. "
+                "No row was skipped. Preserve the journal and restore from a consistent copy."
+            ) from exc
         rows += 1
         transitions += len(value["transitions"])
     return rows, transitions
@@ -482,6 +494,9 @@ def _log_recovery(coordinator: Coordinator, watermark: int, recovered: tuple[int
     payload = {
         "rows": recovered[0],
         "transitions": recovered[1],
+        "recovered_transitions": recovered[1],
+        "total_transitions": coordinator.counters.transitions,
+        "metric_segment_id": coordinator._metric_segment_id,
         "from_frontier": watermark,
         "to_frontier": coordinator.counters.journal_applied_frontier,
     }

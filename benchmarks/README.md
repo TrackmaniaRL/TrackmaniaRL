@@ -66,7 +66,11 @@ registry `plan` containing the path and SHA-256 of `plan.json`, copy its
 `checkpoint_rule` and include `planned_run_id` on every row. Use the planned
 variant ID as `condition`. Aggregation checks the complete roster, scenarios,
 splits, seeds, assets and evaluation budgets. The `final` rule also requires
-the latest policy at the checkpoint and at least the planned transition count.
+the latest policy, at least the planned transition count and an explicit
+`training_completed` marker after draining learner credit. A checkpoint
+saved on starvation, interruption or before a complete drain cannot qualify.
+The training fingerprint must match the generated plan. Reusing the same
+training identity or checkpoint digest across planned conditions fails.
 A completed actor batch may cross this threshold. Version zero counts as
 untrained even when saved by a later trainer. Verify the selection history
 for other rules separately. A matched registry cannot prove when
@@ -80,3 +84,12 @@ least two runs. Exploratory groups suppress both fields. Record the median
 and 90th percentile of peak progress separately from final progress while
 finishes remain rare. Time-based gates require the race clock. Elapsed host
 times are diagnostic. Install Matplotlib to use `--plot`.
+
+## Interpret missing times
+
+Finish rate includes all scheduled attempts. Inspect technical errors and
+trial status separately. The local summary omits a best, median or mean time
+when there are no finishes or a finish lacks a valid race clock. Time gates
+and their bootstrap use measured game time. The elapsed fallback is diagnostic.
+The same gates apply to policy, BC and demonstration benchmarks. Finish-rate
+thresholds use decimal arithmetic, so 14 of 25 meets 0.56 exactly.

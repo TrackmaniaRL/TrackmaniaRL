@@ -17,6 +17,12 @@ from trackmaniarl.algorithms._torch import (
     polyak_update,
     weighted_mean,
 )
+from trackmaniarl.algorithms.batch_validation import (
+    checked_observations,
+    validate_ids,
+    validate_samples,
+    validate_weights,
+)
 from trackmaniarl.algorithms.sac_config import SDSACConfig, SDSACOptions
 from trackmaniarl.algorithms.sac_support import (
     EntropyConfig,
@@ -148,6 +154,7 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
         super().__init__(
             model,
             model_factory=config.model_factory,
+            initialization=config,
             execution=config.execution,
             seed=config.seed,
         )
@@ -215,10 +222,6 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
         )
 
     def update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
-        with self.autocast():
-            return self._update(batch)
-
-    def _update(self, batch: TrainingBatch) -> tuple[Mapping[str, float], PriorityUpdate]:
         assert self.model is not None
         if batch.metadata.get("n_step", 1) != 1:
             raise ValueError("SD-SAC requires n_step=1; generic n-step omits intermediate entropy")
@@ -226,8 +229,9 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
         alpha = alpha_value(self.log_alpha, self.initial_entropy_coefficient, self.device)
         if alpha.numel() != 1 or not bool(torch.isfinite(alpha) & (alpha > 0)):
             raise ValueError("SD-SAC alpha must be finite and positive")
-        critic = self._critic_step(prepared, alpha)
-        policy = self._current_policy(prepared)
+        with self.autocast():
+            critic = self._critic_step(prepared, alpha)
+            policy = self._current_policy(prepared)
         if policy[0].shape[1] != critic.action_count:
             raise ValueError("SD-SAC current actor and critic action counts must match")
         self._optimize(critic.loss, self.critic_optimizer)
@@ -236,7 +240,9 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
         # redundant raw norm drifts. Match the value learner's Simba contract.
         project_hyperspherical_weights(self.model.q1)
         project_hyperspherical_weights(self.model.q2)
-        actor = self._actor_step(prepared, alpha, policy=policy)
+        # Leave the previous autocast cache before re-reading the updated critics.
+        with self.autocast():
+            actor = self._actor_step(prepared, alpha, policy=policy)
         self._optimize(actor.loss, self.actor_optimizer)
         project_hyperspherical_weights(self.model.actor)
         alpha_loss = self._entropy_loss(actor)
@@ -267,17 +273,6 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
             torch.int64,
         ):
             raise TypeError("SD-SAC actions must use an integer dtype, excluding bool")
-        for name in ("terminated", "truncated"):
-            if values[name].dtype != torch.bool:
-                raise TypeError(f"SD-SAC {name} must use bool dtype")
-        for name in ("rewards", "bootstrap_discounts"):
-            if values[name].is_complex() or values[name].dtype == torch.bool:
-                raise TypeError(f"SD-SAC {name} must contain real numeric values")
-        weights = batch.importance_weights
-        if weights is not None:
-            weights = _batch_vector(weights, "importance_weights", size)
-            if weights.is_complex() or weights.dtype == torch.bool:
-                raise TypeError("SD-SAC importance_weights must contain real numeric values")
         # _batch waits for asynchronous transfer before any tensor-value checks.
         normalized = self._batch(
             replace(
@@ -287,42 +282,17 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
                 bootstrap_discounts=values["bootstrap_discounts"],
                 terminated=values["terminated"],
                 truncated=values["truncated"],
-                importance_weights=weights,
             )
         )
-        prepared = replace(
-            discrete_batch(normalized),
-            actions=normalized.actions.long(),
-            weights=(
-                normalized.importance_weights.float()
-                if normalized.importance_weights is not None
-                else None
-            ),
-        )
-        valid = (
-            torch.isfinite(prepared.rewards).all()
-            & torch.isfinite(prepared.discounts).all()
-            & (prepared.discounts >= 0).all()
-            & (prepared.actions >= 0).all()
-        )
-        if prepared.weights is not None:
-            total = prepared.weights.sum()
-            valid = (
-                valid
-                & torch.isfinite(prepared.weights).all()
-                & (prepared.weights >= 0).all()
-                & torch.isfinite(total)
-                & (total > 0)
-            )
-        if not bool(valid):
-            raise ValueError(
-                "SD-SAC requires finite rewards/discounts, non-negative discounts/actions, "
-                "and finite non-negative importance_weights with positive finite sum"
-            )
-        if prepared.weights is not None:
-            # Preserve relative weights even below the shared mean's denominator floor.
-            prepared = replace(prepared, weights=prepared.weights / total)
-        return prepared
+        validate_ids(normalized.transition_ids, size)
+        validate_samples(normalized)
+        weights = validate_weights(normalized, size)
+        if weights is not None:
+            weights = weights / weights.sum()
+        if bool((normalized.actions < 0).any()):
+            raise ValueError("SD-SAC actions must be non-negative")
+        normalized = checked_observations(normalized, normalized.bootstrap_discounts)
+        return replace(discrete_batch(normalized), weights=weights)
 
     def _current_policy(self, batch: SACBatch) -> tuple[torch.Tensor, torch.Tensor]:
         policy = categorical_statistics(self.model.actor, batch.observations)
@@ -361,7 +331,7 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
                 else alpha.new_tensor(self.backup_entropy_coefficient)
             )
             next_value = (next_probabilities * (next_q - weight * next_log_probabilities)).sum(1)
-            terminal = batch.source.terminated.bool().reshape(-1) & batch.discounts.eq(0)
+            terminal = batch.discounts.eq(0)
             continuation = torch.where(terminal, torch.zeros_like(next_value), next_value)
             targets = batch.rewards + batch.discounts * continuation
             if not bool(torch.isfinite(continuation).all() & torch.isfinite(targets).all()):

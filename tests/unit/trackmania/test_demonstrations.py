@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pytest
+import torch
 
 from trackmaniarl.core.data import Transition
 from trackmaniarl.trackmania.actions import (
@@ -25,6 +27,7 @@ from trackmaniarl.trackmania.demonstrations import (
     save_demonstration,
 )
 from trackmaniarl.trackmania.environment import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.features import LidarFeaturePipeline
 from trackmaniarl.trackmania.geometry import BoundaryGeometry, build_geometry_asset
 from trackmaniarl.trackmania.geometry_types import GeometryBuildRequest
 from trackmaniarl.trackmania.telemetry import TelemetryFrame
@@ -139,11 +142,80 @@ def _lap_frames(*race_times_ms: float) -> list[np.ndarray]:
     return [idle, reset, *driven]
 
 
-def test_demonstration_round_trip_and_transition_conversion(tmp_path: Path) -> None:
+def _assert_recording_preserved(
+    tmp_path: Path, demo: Demonstration, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "raced.npz"
+    compress = np.savez_compressed
+
+    def rival(file: Any, **values: Any) -> None:
+        compress(file, **values)
+        target.write_bytes(b"rival recording")
+
+    def fail(file: Any, **values: Any) -> None:
+        file.write(b"incomplete")
+        raise OSError("failed recording")
+
+    with monkeypatch.context() as changes:
+        changes.setattr(np, "savez_compressed", rival)
+        with pytest.raises(FileExistsError):
+            save_demonstration(target.with_suffix(""), demo)
+        assert target.read_bytes() == b"rival recording"
+        changes.setattr(np, "savez_compressed", fail)
+        with pytest.raises(OSError, match="failed recording"):
+            save_demonstration(tmp_path / "partial.npz", demo)
+    assert not (tmp_path / "partial.npz").exists()
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def _assert_masked_history(tmp_path: Path, demo: Demonstration) -> None:
+    pipeline = LidarFeaturePipeline(
+        {
+            "geometry_path": tmp_path / "geometry.npz",
+            "history_length": 4,
+            "mask_current_control_inputs": True,
+        }
+    )
+    first = pipeline.transform_observation(demo.frames[0])["telemetry"]
+    assert torch.count_nonzero(first[:, 17:20]) == 0
+    second = pipeline.transform_observation(demo.frames[1])["telemetry"]
+    assert torch.count_nonzero(second[-1, 17:20]) == 0
+    assert torch.count_nonzero(second[-2, 17:20]) > 0
+    pipeline.reset_episode()
+    reset = pipeline.transform_observation(demo.frames[0])["telemetry"]
+    torch.testing.assert_close(reset, first)
+
+
+def _assert_invalid_recordings(path: Path) -> None:
+    with np.load(path, allow_pickle=False) as data:
+        valid = dict(data)
+    broken = path.with_name("broken.npz")
+    for field, value, message in (
+        ("actions", valid["actions"].astype(np.float32) + 0.25, "integers"),
+        ("action_repeat_frames", np.array(2.5), "integers"),
+        ("decision_interval_ms", np.array(float("inf")), "interval"),
+        ("finish_time_s", np.array(float("nan")), "timing"),
+        ("controls", valid["controls"] * 2, "control values"),
+    ):
+        np.savez(broken, **{**valid, field: value})
+        with pytest.raises(ValueError, match=message):
+            load_demonstration(broken)
+
+
+def test_demonstration_round_trip_and_transition_conversion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     geometry = _geometry(tmp_path)
     path = save_demonstration(tmp_path / "lap", _demonstration(geometry))
 
     loaded = load_demonstration(path)
+    original = path.read_bytes()
+    with pytest.raises(FileExistsError):
+        save_demonstration(path, loaded)
+    assert path.read_bytes() == original
+    _assert_recording_preserved(tmp_path, loaded, monkeypatch)
+    _assert_masked_history(tmp_path, loaded)
+    _assert_invalid_recordings(path)
     context = DemonstrationTransitionContext(_config(geometry), geometry)
     transitions = demonstration_transitions(path, _IdentityPipeline(), context)
 

@@ -119,6 +119,7 @@ class _PpoPolicy:
 class ProximalPolicyOptimization(TorchLearnerBase):
     """PPO with GAE, value clipping, KL stopping and bounded Gaussian actions."""
 
+    checkpoint_progress = ("transitions", "processed_transitions")
     accepted_model_contracts = frozenset({ModelContract.CONTINUOUS_ACTOR_VALUE})
     on_policy = True
 
@@ -131,6 +132,7 @@ class ProximalPolicyOptimization(TorchLearnerBase):
         super().__init__(
             model,
             model_factory=config.model_factory,
+            initialization=config,
             execution=config.execution,
             seed=config.seed,
         )
@@ -186,15 +188,30 @@ class ProximalPolicyOptimization(TorchLearnerBase):
                 "PPO actor must expose sample_with_latent() and evaluate_latent_actions()"
             )
         self.optimizer = torch.optim.Adam(self.model.parameters(), lr=self.learning_rate, eps=1e-5)
+        self._incomplete_cycle = False
+
+    def _require_complete_cycle(self) -> None:
+        if self._incomplete_cycle:
+            raise RuntimeError("incomplete PPO update, restore a checkpoint before continuing")
 
     def update(self, batch: TrainingBatch) -> Mapping[str, float]:
+        self._require_complete_cycle()
         batch = self._batch(batch)
+        updater = PPOUpdater(cast(PPOUpdateOwner, self))
+        previous_lr = self._current_learning_rate()
         self._anneal_learning_rate()
-        metrics, transition_count = PPOUpdater(cast(PPOUpdateOwner, self)).update(batch)
+        try:
+            metrics, transition_count = updater.update(batch)
+        except BaseException:
+            self._incomplete_cycle = updater.started_optimizer
+            for group in self.optimizer.param_groups:
+                group["lr"] = previous_lr
+            raise
         self.processed_transitions += transition_count
         return {**metrics, "state/learning_rate": self._current_learning_rate()}
 
     def policy(self) -> _PpoPolicy:
+        self._require_complete_cycle()
         assert self.model is not None
         return _PpoPolicy(
             self.model,
@@ -206,6 +223,7 @@ class ProximalPolicyOptimization(TorchLearnerBase):
         self.reward_normalizer.discounted_returns = None
 
     def state_dict(self) -> Mapping[str, Any]:
+        self._require_complete_cycle()
         assert self.model is not None
         return {
             "model": self.model.state_dict(),
@@ -236,6 +254,7 @@ class ProximalPolicyOptimization(TorchLearnerBase):
         self.processed_transitions = processed
         self._restore_scaler(state["scaler"])
         self._restore_rng(state["rng"])
+        self._incomplete_cycle = False
 
     def _anneal_learning_rate(self) -> None:
         if self.total_transitions is None:

@@ -31,6 +31,28 @@ class _Counters:
     journal_applied_frontier: int = 0
     policy_version: int = 0
     actor_sequences: dict[str, int] = field(default_factory=dict)
+    recent_finishes: list[bool] = field(default_factory=list)
+    valid_episodes: int = 0
+    valid_finishes: int = 0
+    interrupted_episodes: int = 0
+    cancelled_episodes: int = 0
+
+    def recent_finish_metrics(self) -> dict[str, float]:
+        count = len(self.recent_finishes)
+        classified = self.valid_episodes + self.interrupted_episodes + self.cancelled_episodes
+        result: dict[str, float] = {
+            "finish_rate_window_episodes": count,
+            "valid_episodes": self.valid_episodes,
+            "interrupted_episodes": self.interrupted_episodes,
+            "cancelled_episodes": self.cancelled_episodes,
+        }
+        if count:
+            result["finish_rate_last_100"] = sum(self.recent_finishes) / count
+        if classified:
+            result["environment_availability"] = self.valid_episodes / classified
+        if self.valid_episodes:
+            result["finish_rate_valid"] = self.valid_finishes / self.valid_episodes
+        return result
 
 
 @dataclass(frozen=True, slots=True)

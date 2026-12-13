@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
+from hashlib import sha256
 from typing import Any
 
 import numpy as np
@@ -36,6 +37,33 @@ from trackmaniarl.trackmania.imitation_learning.recovery import (
 )
 
 
+def _observation_digest(lap: BehaviorCloningLap) -> bytes:
+    """Identify a complete effective episode independently of labels or weights."""
+    digest = sha256()
+    metadata = {
+        SAMPLE_WEIGHT_KEY,
+        STUDENT_ACTION_KEY,
+        INTERVENTION_KEY,
+        STATE_ERROR_KEY,
+        "expert_previous_action",
+        "previous_action",
+    }
+    for observation in lap.observations:
+        for key in sorted(observation.keys() - metadata):
+            tensor = observation[key].detach().cpu().contiguous()
+            digest.update(repr((key, tensor.shape, tensor.dtype)).encode())
+            digest.update(tensor.reshape(-1).view(torch.uint8).numpy())
+    return digest.digest()
+
+
+def validate_disjoint_laps(
+    training: Sequence[BehaviorCloningLap], validation: Sequence[BehaviorCloningLap]
+) -> None:
+    held_out = {_observation_digest(lap) for lap in validation}
+    if any(_observation_digest(lap) in held_out for lap in training):
+        raise ValueError("duplicate effective episode in behavior cloning training and validation")
+
+
 def split_behavior_cloning_laps(
     laps: Sequence[BehaviorCloningLap], seed: int
 ) -> tuple[list[BehaviorCloningLap], list[BehaviorCloningLap]]:
@@ -53,6 +81,7 @@ def split_behavior_cloning_laps(
         training_indices[0] = elite_index
     validation = [laps[index] for index in validation_indices]
     training = [laps[index] for index in training_indices]
+    validate_disjoint_laps(training, validation)
     return training, validation
 
 

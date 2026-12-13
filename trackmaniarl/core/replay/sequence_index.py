@@ -5,7 +5,11 @@ from __future__ import annotations
 from itertools import pairwise
 from random import Random
 
-from trackmaniarl.core.replay.store_support import _IncrementalReplayStore, _ReplayChange
+from trackmaniarl.core.replay.store_support import (
+    _IncrementalReplayStore,
+    _ReplayChange,
+    has_episode_id,
+)
 from trackmaniarl.core.replay.structures import _SumTree
 
 
@@ -66,6 +70,7 @@ class SequenceIndex:
         history = self.store.history_ids(candidate, self.length)
         if (
             self.store.contains(candidate)
+            and (self.length == 1 or has_episode_id(self.store, candidate))
             and self.store.is_n_step_eligible(candidate, self.n_step)
             and len(set(history)) == self.length
             # Out-of-order episode data can leave a predecessor pointer to a

@@ -14,7 +14,6 @@ _OBSERVABILITY_FIELDS = {
     "timing/step_race_ms_p99",
     "timing/step_race_ms_max",
     "timing/step_race_measurement_count",
-    "control/brake_tap_fraction",
     "controller_apply_ms_mean",
     "controller_apply_ms_max",
     "telemetry_wait_ms_mean",
@@ -40,8 +39,8 @@ def _validate_observability_summary(value: Mapping[str, Any], name: str, steps: 
         for key in _OBSERVABILITY_FIELDS
     }
     fraction = _skipped_frame_fraction(value, name)
-    brake_tap_fraction = _brake_tap_fraction(value, name)
-    if steps == 0 and (any(observed.values()) or fraction > 0.0 or brake_tap_fraction > 0.0):
+    _validate_controls(value, name, steps)
+    if steps == 0 and (any(observed.values()) or fraction > 0.0):
         raise ValueError(f"{name} timing and frame metrics require at least one step")
     _validate_skipped_frame_counts(observed, name)
     _validate_step_race_time_tail(observed, name)
@@ -81,12 +80,21 @@ def _skipped_frame_fraction(value: Mapping[str, Any], name: str) -> float:
     return fraction
 
 
-def _brake_tap_fraction(value: Mapping[str, Any], name: str) -> float:
-    key = "control/brake_tap_fraction"
-    fraction = _validate_nonnegative_number(value[key], f"{name} {key}")
-    if fraction > 1.0:
-        raise ValueError(f"{name} {key} must be at most one")
-    return fraction
+def _validate_controls(value: Mapping[str, Any], name: str, steps: int) -> None:
+    for key in (
+        "control/brake_tap_fraction",
+        "control/pedal_overlap_gt_025_fraction",
+        "control/pedal_coverage",
+    ):
+        if key in value:
+            fraction = _validate_nonnegative_number(value[key], f"{name} {key}")
+            if fraction > 1.0 or (steps == 0 and fraction > 0.0):
+                raise ValueError(f"{name} {key} must be a measured fraction")
+    key = "control/pedal_measurement_count"
+    if key in value:
+        count = _validate_nonnegative_number(value[key], f"{name} {key}")
+        if not count.is_integer() or count > steps:
+            raise ValueError(f"{name} pedal measurement count cannot exceed steps")
 
 
 def _validate_skipped_frame_counts(observed: Mapping[str, float], name: str) -> None:

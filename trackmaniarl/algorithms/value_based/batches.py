@@ -6,6 +6,12 @@ from dataclasses import dataclass
 
 import torch
 
+from trackmaniarl.algorithms.batch_validation import (
+    checked_observations,
+    validate_ids,
+    validate_samples,
+    validate_weights,
+)
 from trackmaniarl.core.data import TrainingBatch
 
 
@@ -38,13 +44,25 @@ class ValueBatchView:
     gamma: float
 
     @classmethod
-    def from_batch(cls, batch: TrainingBatch) -> ValueBatchView:
+    def from_batch(cls, batch: TrainingBatch, *, ragged_rows: int | None = None) -> ValueBatchView:
+        validate_samples(batch, padded=_tensor(batch.rewards, "rewards").ndim == 2)
         values = _batch_values(batch)
         metadata = _batch_metadata(batch, values)
         _validate_layout(values, metadata)
         batch_size, time_steps = values.rewards.shape
+        validate_ids(batch.transition_ids, batch_size, batch_size * time_steps)
+        validate_ids(
+            batch.metadata.get("priority_transition_ids", batch.transition_ids), batch_size
+        )
+        validate_weights(batch, batch_size)
+        try:
+            checked = checked_observations(batch, values.discounts[:, -1], ragged_rows=ragged_rows)
+        except FloatingPointError as error:
+            # Preserve the priority-validation contract while rejecting invalid
+            # features before a forward pass can advance model or RNG state.
+            raise ValueError(f"priorities must be finite: {error}") from error
         return cls(
-            batch,
+            checked,
             values.actions,
             values.rewards,
             values.discounts,
@@ -127,9 +145,11 @@ def _batch_metadata(batch: TrainingBatch, values: _BatchValues) -> _BatchMetadat
         return _BatchMetadata(torch.ones_like(values.rewards, dtype=torch.bool), 1.0, 1)
     if not isinstance(batch.masks, torch.Tensor) or batch.masks.shape != values.rewards.shape:
         raise ValueError("sequence batch requires boolean masks with shape (batch, time)")
-    return _BatchMetadata(
-        batch.masks.bool(), float(batch.metadata["gamma"]), int(batch.metadata["n_step"])
-    )
+    gamma = batch.metadata["gamma"]
+    n_step = batch.metadata["n_step"]
+    if isinstance(gamma, bool) or not 0 <= gamma <= 1 or type(n_step) is not int:
+        raise ValueError("sequence requires gamma in [0, 1] and integer n_step")
+    return _BatchMetadata(batch.masks, float(gamma), n_step)
 
 
 def _validate_layout(values: _BatchValues, metadata: _BatchMetadata) -> None:

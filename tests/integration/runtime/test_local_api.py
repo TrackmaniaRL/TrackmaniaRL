@@ -12,9 +12,16 @@ import torch
 from torch import nn
 
 import trackmaniarl as tm
+from tests.integration.runtime._api_boundary_cases import (
+    assert_counter_validation,
+    assert_immutable_spec,
+    assert_plugin_policy_roundtrip,
+    assert_score_endings,
+)
 from trackmaniarl.cli import entrypoint
 from trackmaniarl.core.builtins import TorchCheckpointCodec
 from trackmaniarl.core.checkpoints import prune_checkpoint_family
+from trackmaniarl.core.contracts import ReplicablePolicy
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.fingerprint import run_fingerprint
 from trackmaniarl.core.runtime import resolve_run
@@ -53,6 +60,8 @@ def test_cpu_learning_resume_and_export(tmp_path: Path) -> None:
         "fastest-eval": None,
     }
     original = tm.load_policy(trained.policy_path)
+    assert_counter_validation(tmp_path, trained.last_checkpoint)
+    assert_score_endings(original)
     path = tm.export_policy(config, trained.last_checkpoint, tmp_path / "driver.pt")
     exported = tm.load_policy(path)
     original_bytes = path.read_bytes()
@@ -79,6 +88,10 @@ def test_cpu_learning_resume_and_export(tmp_path: Path) -> None:
 
 
 def test_encoder_override_and_inference_contract(tmp_path: Path) -> None:
+    script_encoder = type("ScriptEncoder", (NarrowEncoder,), {"__module__": "__main__"})
+    with pytest.raises(ValueError, match="importable top-level encoder"):
+        tm.cpu_dqn(encoder=script_encoder)
+    assert_plugin_policy_roundtrip(tmp_path)
     spec = tm.cpu_dqn(encoder=NarrowEncoder, bonus=3)
     result = tm.fit(spec, directory=tmp_path)
     assert result.policy_path
@@ -136,6 +149,7 @@ def test_fit_rejects_unsupported_options_before_creating_a_run(tmp_path: Path) -
     with pytest.raises(ValueError, match="Stop file already exists"):
         tm.fit(spec, directory=tmp_path, stop_file=stop)
     assert not (tmp_path / spec.artifacts_dir).exists()
+    assert_immutable_spec(tmp_path)
 
 
 def test_cpu_inference_setup_preserves_process_state(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -171,9 +185,9 @@ def test_later_promotion_wins_even_for_an_older_policy(
     families = ("best-eval", "fastest-eval")
     for family in families:
         first = directory / f"{family}-policy-00000008-at-update-00000012.pt"
-        better = directory / f"{family}-policy-00000004-at-update-00000012.pt"
+        earlier_version = directory / f"{family}-policy-00000004-at-update-00000012.pt"
         first.touch()
-        better.touch()
+        earlier_version.touch()
         os.utime(first, (1_500_000_000, 1_500_000_000))
     leaders = tm.checkpoint_paths(directory)
     for family in families:
@@ -205,7 +219,9 @@ def test_export_uses_exact_evaluated_weights_and_version_zero(tmp_path: Path) ->
     with closing(run.logger):
         try:
             coordinator._prepare_training()
-            candidate = run.learner.policy().export_state()
+            policy = run.learner.policy()
+            assert isinstance(policy, ReplicablePolicy)
+            candidate = policy.export_state()
             _advance_learner(coordinator)
             leader = coordinator._checkpoint(
                 EvaluatedPolicyCheckpoint(candidate, 0, EvaluationCheckpointKind.RELIABLE)

@@ -240,13 +240,16 @@ def policy(
     context: grpc.ServicerContext[Any, Any],
 ) -> BytesValue:
     value = coordinator._request(message, context)
-    _validate_fields(value, _POLICY_FIELDS, "policy request")
+    fields = _POLICY_FIELDS | ({"policy_generation"} if "policy_generation" in value else set())
+    _validate_fields(value, fields, "policy request")
     profile = coordinator.journal.actor_profile(
         _required_nonempty_string(value, "actor_id"),
         len(coordinator.run.spec.distributed.epsilon_profiles),
     )
     with coordinator._lock:
         current = _required_integer(value, "current_version", minimum=-1)
+        if value.get("policy_generation") != coordinator._policy_generation:
+            current = -1
         payload = _policy_response(coordinator, profile, current)
         return coordinator._response(payload, context)
 
@@ -256,6 +259,7 @@ def _policy_response(coordinator: Coordinator, profile: int, current: int) -> di
     spec = coordinator.run.spec.distributed
     return {
         "policy_version": version,
+        "policy_generation": coordinator._policy_generation,
         "snapshot": coordinator._policy_payload if current != version else b"",
         "epsilon": coordinator._epsilon(profile),
         "collect_allowed": (

@@ -24,6 +24,7 @@ from trackmaniarl.distributed.actor_errors import ActorEnvironmentError
 from trackmaniarl.distributed.actor_metrics import EpisodeMetrics, summarize_episode
 from trackmaniarl.distributed.actor_protocols import CollectionRuntime
 from trackmaniarl.distributed.actor_requests import EnvironmentReset, SpoolRequest
+from trackmaniarl.distributed.trial_status import trial_status
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +69,7 @@ class TrainingEpisode:
     episode_id: str
     metrics: EpisodeMetrics
     steps: int = 0
+    generation: str = ""
 
 
 @dataclass(slots=True)
@@ -97,7 +99,7 @@ def collect(runtime: CollectionRuntime, environment: Any, pipeline: Any) -> None
     validate_endpoint_step_limit(pipeline, environment, runtime.spec.training.max_episode_steps)
     actor_watchdog.arm(runtime)
     context = CollectionContext(runtime, environment, pipeline)
-    if not _prewarm_initial_policy(context):
+    if not _wait_for_update_budget(context) or not _prewarm_initial_policy(context):
         return
     episode = 0
     while not runtime.stop.is_set():
@@ -108,7 +110,7 @@ def collect(runtime: CollectionRuntime, environment: Any, pipeline: Any) -> None
         try:
             _run_training_episode(context, state)
         except (TimeoutError, ConnectionError, EnvironmentPausedError) as exc:
-            _handle_training_interruption(context, state.version, exc)
+            _handle_training_interruption(context, state, exc)
             episode += 1
             continue
         _finish_training_episode(context, state)
@@ -149,7 +151,12 @@ def _start_training_episode(context: CollectionContext, episode: int) -> Trainin
         return None
     reset_pipeline(context.pipeline)
     prepared = context.pipeline.transform_observation(observation)
-    policy, epsilon, version = runtime._policy()
+    reference = getattr(runtime, "_policy_ref", None)
+    if reference is None:
+        policy, epsilon, version = runtime._policy()
+        generation = ""
+    else:
+        policy, epsilon, version, generation = reference.snapshot()
     reset_policy(policy)
     episode_id = f"{runtime.actor_id}/{runtime.session_id}/{episode:08d}"
     return TrainingEpisode(
@@ -159,6 +166,7 @@ def _start_training_episode(context: CollectionContext, episode: int) -> Trainin
         version,
         episode_id,
         EpisodeMetrics.from_policy(policy),
+        generation=generation,
     )
 
 
@@ -171,6 +179,9 @@ def _wait_for_update_budget(context: CollectionContext) -> bool:
         release = getattr(context.environment, "release_controls", None)
         if callable(release):
             release()
+        release_idle = getattr(context.environment, "release_idle_session", None)
+        if callable(release_idle):
+            release_idle()
     while not runtime.collect_allowed.is_set():
         if runtime.stop.wait(0.2):
             return False
@@ -289,13 +300,14 @@ def _transition_info(state: TrainingEpisode, step: PolicyStep) -> dict[str, Any]
         **dict(step.info),
         **step.policy_info,
         "policy_version": state.version,
+        **({"policy_generation": state.generation} if state.generation else {}),
         "actor_epsilon": state.epsilon,
     }
 
 
 def _handle_training_interruption(
     context: CollectionContext,
-    version: int,
+    state: TrainingEpisode,
     exc: TimeoutError | ConnectionError | EnvironmentPausedError,
 ) -> None:
     runtime = context.runtime
@@ -312,7 +324,7 @@ def _handle_training_interruption(
         else "telemetry_interruption"
     )
     _truncate_interrupted_rollout(context.buffers, reason=reason)
-    context.buffers.flush(runtime, version)
+    _finish_training_episode(context, state, reason=reason)
 
 
 def _truncate_interrupted_rollout(
@@ -333,16 +345,24 @@ def _truncate_interrupted_rollout(
     )
 
 
-def _finish_training_episode(context: CollectionContext, state: TrainingEpisode) -> None:
-    if context.runtime.stop.is_set() and context.buffers.transitions:
-        last = context.buffers.transitions[-1]
-        if not last.terminated and not last.truncated:
-            _truncate_interrupted_rollout(context.buffers, reason="actor_shutdown")
+def _finish_training_episode(
+    context: CollectionContext, state: TrainingEpisode, *, reason: str | None = None
+) -> None:
+    if reason is None and context.runtime.stop.is_set():
+        last = context.buffers.transitions[-1] if context.buffers.transitions else None
+        if last is None or not (last.terminated or last.truncated):
+            reason = "actor_shutdown"
+            _truncate_interrupted_rollout(context.buffers, reason=reason)
     info = state.metrics.summary_info(state.epsilon, state.version, state.steps)
+    if reason is not None:
+        info["termination_reason"] = reason
     summary = {
         **context.runtime._summary(state.metrics.total_reward, info, state.steps),
         "episode_id": state.episode_id,
     }
+    if state.generation:
+        summary["policy_generation"] = state.generation
+    summary["trial_status"] = trial_status(summary)
     context.buffers.summaries.append(summary)
     context.buffers.flush(context.runtime, state.version)
 

@@ -10,14 +10,17 @@ supported learner/replay/model combinations.
 | `init`, `inspect-config`, `validate` | Supported project setup and offline validation |
 | `track check`, boundary/trajectory recording, geometry building, `track from-ghost` | Own-map asset workflow; ghost corridors approximate the driven line rather than physical track walls |
 | `train`, `resume`, `smoke`, `learner`, `actor` | Supported asynchronous off-policy workflow |
-| PPO `train`, `resume`, `smoke`, `benchmark` | Supported local on-policy workflow with telemetry and CNN vision factories. Use local commands, not distributed actor/learner commands |
+| PPO `train`, `resume`, `smoke`, `benchmark` | Supported local on-policy workflow with telemetry, LiDAR, camera or paired inputs. Distributed PPO is unsupported |
 | DQN, QR-DQN, IQN, FQF | Supported discrete value learners. See [graph profiles](../readme/graph-recipes.md) for one-step uniform QR-DQN and IQN |
 | SAC, TQC, base stable discrete SAC | Supported one-step off-policy actor-critics. SD-SAC with entropy matching or forward KL remains experimental |
-| REDQ | Research implementation. Training verification is pending, with no confirmed finish so far |
+| REDQ | Research implementation. Map finishes reported by the campaign operator. Independent benchmark verification pending |
 | `fit`, `evaluate`, `export_policy`, `load_policy` | [Local Python API](../readme/public-api.md) for learning, evaluation and trusted policy bundles |
 | RGB vision pipeline, frame stacking, CNN encoder | Supported library components, optional desktop capture via `[vision]`, see [vision setup](../readme/vision.md) |
 | `benchmark`, optional window recording | Supported checkpoint evaluation, Windows-only recorder |
 | `track record-demo`, `offline-pretrain`, `bc-train`, `bc-benchmark` | Supported demonstration and imitation workflows, subject to documented data contracts |
+| [BC initialization](../readme/bc-transfer.md) | Compatible LiDAR, camera and paired encoders for all nine families. Temporal weights require matching value-model cores. Algorithm-specific support levels still apply |
+| Unsupported BC combinations | No built-in telemetry-only BC preset, continuous supervised policy head, or recurrent BC adapter for actor-critic learners. Discrete priors require matching action IDs |
+| Experimental variants | Width-weighted FQF, SD-SAC comparison profile, per-axis REDQ temperatures and the dedicated driving camera workflow require separate evaluation |
 | `track record-recovery` | Guarded, opt-in human intervention collection, requires an attentive human |
 | `recovery-finetune` | Supported incident-gated graph adapter training with held-out selection and policy-only checkpoints, not an arbitrary-model trainer |
 | `demo-benchmark`, `diagnose expert` | Diagnostic expert replay/policy comparison, distinct from learned-policy benchmarking |
@@ -33,8 +36,8 @@ supported learner/replay/model combinations.
 
 ## What the evidence covers
 
-The project maintainer reports map completions with eight learners. This
-covers DQN, QR-DQN, IQN, FQF, PPO, SAC, TQC and base SD-SAC. The portfolio's
+The earlier campaign covered DQN, QR-DQN, IQN, FQF, PPO, SAC, TQC and base
+SD-SAC. The operator has since reported REDQ finishes as well. The portfolio's
 historical headless trials reused one training seed (17) and a 50 ms decision
 interval. Thirty deterministic attempts with the same weights measure
 repeatability under that setup. They cannot establish a ranking across seeds

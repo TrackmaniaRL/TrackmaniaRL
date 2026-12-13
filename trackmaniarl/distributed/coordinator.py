@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from queue import Queue
-from threading import RLock
+from threading import Condition, RLock
 from time import monotonic
 from typing import Any
 from uuid import uuid4
@@ -30,6 +30,8 @@ from trackmaniarl.distributed import (
     coordinator_support,
 )
 from trackmaniarl.distributed.codec import WireCodec
+from trackmaniarl.distributed.coordinator_history import RecoveryHistory
+from trackmaniarl.distributed.coordinator_replay_admission import ReplayAdmission
 from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
 from trackmaniarl.distributed.journal import RolloutJournal
 from trackmaniarl.distributed.protocol import (
@@ -88,6 +90,12 @@ class Coordinator:
     def _initialize_transport(self) -> None:
         self._lock = RLock()
         self._submission_decode_lock = RLock()
+        self._admission = Condition(self._lock)
+        self._active_submissions: set[tuple[str, int]] = set()
+        self._replay_admission = ReplayAdmission()
+        self._admission_closed = False
+        self._policy_generation = uuid4().hex
+        self._recovered_credit = False
         self._policy_payload = b""
         self._last_policy_publish = 0.0
         self._last_policy_update = -1
@@ -132,6 +140,7 @@ class Coordinator:
         self._consecutive_evaluation_passes = 0
         self._evaluation_stop_reason: str | None = None
         self._recovering = False
+        self._recovery_history: RecoveryHistory | None = None
         self._checkpoint_writer = coordinator_support._AsyncCheckpointWriter(
             self.run.checkpoint_codec
         )

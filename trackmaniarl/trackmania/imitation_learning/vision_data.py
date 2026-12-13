@@ -63,6 +63,10 @@ class VisionDemonstration:
             raise ValueError("vision demo timestamps must be finite, nonnegative and increasing")
         if not np.isfinite(self.finish_time_s) or self.finish_time_s <= 0:
             raise ValueError("vision demo requires a finite positive finish time")
+        interval = self.contract.decision_interval_ms or 10.0 * self.contract.action_repeat_frames
+        gaps = np.diff(np.append(self.timestamps_ms.astype(np.float64), self.finish_time_s * 1000))
+        if count < 2 or self.timestamps_ms[0] > max(500.0, interval) or np.any(gaps > 2 * interval):
+            raise ValueError("incomplete vision episode or missing decision frames")
         if self.timestamps_ms[-1] >= self.finish_time_s * 1000:
             raise ValueError("vision demo frames must precede the episode finish")
 
@@ -112,6 +116,8 @@ def load_vision_demonstration(path: str | Path) -> VisionDemonstration:
             raise ValueError("unsupported vision demonstration format")
         if set(metadata) != {"format", "contract", "finish_time_s"}:
             raise ValueError("invalid vision demonstration metadata")
+        if type(metadata["finish_time_s"]) not in (int, float):
+            raise ValueError("invalid vision finish time")
         demonstration = VisionDemonstration(
             data["frames"],
             data["actions"],
@@ -147,8 +153,7 @@ def load_vision_behavior_cloning_laps(request: VisionLapLoadRequest) -> list[Beh
         # Copies of one episode must not leak into both training and validation.
         digest = hashlib.sha256()
         digest.update(str(demonstration.frames.shape).encode())
-        for values in (demonstration.frames, demonstration.actions.astype(np.int64)):
-            digest.update(np.ascontiguousarray(values).tobytes())
+        digest.update(np.ascontiguousarray(demonstration.frames).tobytes())
         identity = digest.digest()
         if identity in seen:
             raise ValueError("duplicate vision episode would leak across the dataset split")

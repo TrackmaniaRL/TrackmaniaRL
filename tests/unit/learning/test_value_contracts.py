@@ -16,17 +16,21 @@ from tests.unit._composite_value_fixtures import (
     _sequence_batch,
     _value_model,
 )
+from tests.unit.learning._algorithm_fixtures import _assert_batch_guards
 from trackmaniarl.algorithms import DiscreteValueLearner
+from trackmaniarl.algorithms.value_based.targets import inverse_rescale_value, rescale_value
 from trackmaniarl.algorithms.value_based.updater import ValueUpdater
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.models.composite import CompositeValueModel
+from trackmaniarl.models.contracts import ValueSupport
 from trackmaniarl.models.encoders import StructuredMlpSensorEncoder
 from trackmaniarl.models.encoders.driving_stack import DrivingStackEncoder
 from trackmaniarl.models.encoders.driving_vision import DrivingVisionEncoder
 from trackmaniarl.models.factory import CompositeValueModelFactory
+from trackmaniarl.models.strategies import TargetWeightedFractionStrategy
 from trackmaniarl.models.temporal import GruTemporalCore, ZeroGatedResidualGruTemporalCore
 from trackmaniarl.project.scaffold_run_templates import _trackmania_vision_config
 from trackmaniarl.trackmania.actions import TrackmaniaActionSelector
@@ -87,6 +91,14 @@ def test_masked_double_q_selects_online_then_bootstraps_from_frozen_target() -> 
     torch.testing.assert_close(forward.predictions.flatten(), torch.tensor([9.0, 1.0]))
     torch.testing.assert_close(forward.targets.flatten(), batch.rewards + torch.tensor([0.0, 3.6]))
     assert not forward.targets.requires_grad
+    positive = torch.logspace(-8, 4, 512)
+    values = torch.cat((-positive.flip(0), torch.zeros(1), positive))
+    transformed = rescale_value(values)
+    assert (transformed.diff() > 0).all()
+    torch.testing.assert_close(transformed, -transformed.flip(0), rtol=0, atol=0)
+    reference = (1 + values.double().abs()).sqrt() - 1 + 1e-3 * values.double().abs()
+    torch.testing.assert_close(transformed, reference.float() * values.sign(), rtol=1e-6, atol=0)
+    torch.testing.assert_close(inverse_rescale_value(transformed), values, rtol=1e-6, atol=0)
 
 
 def test_discrete_actions_checked_before_indexing_or_learning(subtests: pytest.Subtests) -> None:
@@ -100,6 +112,10 @@ def test_discrete_actions_checked_before_indexing_or_learning(subtests: pytest.S
     for kind in _HEADS:
         learner = DiscreteValueLearner(_value_model(kind), execution=_CPU)
         learner.setup({"seed": 17})
+        with subtests.test(guard=kind):
+            _assert_batch_guards(
+                DiscreteValueLearner(_value_model(kind), execution=_CPU), _batch(2)
+            )
         for action, error, message in invalid:
             with subtests.test(head=kind, action=action):
                 with pytest.raises(error, match=message):
@@ -115,6 +131,62 @@ def test_recurrent_updates_train_hidden_weights_and_sync_only_at_interval(
     for kind in _HEADS:
         with subtests.test(head=kind):
             _check_recurrent_update(kind, batch)
+    with subtests.test(head="weighted-target-v1"):
+        _check_weighted_target(batch)
+
+
+def _check_weighted_target(batch: TrainingBatch) -> None:
+    model = _value_model("fqf")
+    strategy = TargetWeightedFractionStrategy(6, fraction_count=4)
+    model.strategy = strategy
+    model.temporal = GruTemporalCore(6, 6)
+    learner = DiscreteValueLearner(model, execution=_CPU, burn_in=1)
+    learner.setup({"seed": 17})
+    assert model.execution_manifest()["regression_rule"] == "weighted-target-v1"
+    original = _value_model("fqf")
+    original.temporal = GruTemporalCore(6, 6)
+    baseline = DiscreteValueLearner(original, execution=_CPU, burn_in=1)
+    baseline.setup({"seed": 17})
+    with pytest.raises(ValueError, match="fingerprint"):
+        learner.load_state_dict(baseline.state_dict())
+    with torch.no_grad():
+        learner.target_model.strategy.proposal.bias[0] = 3.0
+    updater = ValueUpdater(learner)
+    forward = updater._forward_step(updater._batch_step(batch))
+    actual = updater._value_loss(forward)
+    expected = strategy.regression_loss(
+        forward.predictions,
+        forward.targets,
+        forward.current_support,
+        target_support=forward.target_support,
+    )
+    per_row = (expected * forward.batch.valid).sum(1) / forward.batch.valid.sum(1)
+    torch.testing.assert_close(actual, per_row.mean())
+    learner.update(batch)
+    with pytest.raises(ValueError, match="fingerprint"):
+        baseline.load_state_dict(learner.state_dict())
+
+    pred = torch.zeros(1, 2, requires_grad=True)
+    target = torch.tensor([[-2.0, 2.0]])
+    points = torch.tensor([[0.25, 0.75]], requires_grad=True)
+    support = ValueSupport(points, torch.full_like(points, 0.5))
+    for masses, expected_gradient in (([0.5, 0.5], [0.125, -0.125]), ([0.9, 0.1], [0.325, 0.075])):
+        weights = torch.tensor([masses], requires_grad=True)
+        loss = strategy.regression_loss(
+            pred, target, support, target_support=ValueSupport(points, weights)
+        )
+        torch.testing.assert_close(loss, torch.tensor([0.75]))
+        grad, tau_grad, mass_grad = torch.autograd.grad(
+            loss, (pred, points, weights), allow_unused=True
+        )
+        torch.testing.assert_close(grad, torch.tensor([expected_gradient]))
+        assert tau_grad is None
+        assert mass_grad is None
+    for invalid in ([0.5], [0.1, 0.1], [1.1, -0.1], [torch.nan, 0.5], [torch.inf, 0.1]):
+        with pytest.raises(ValueError, match="mass"):
+            strategy.regression_loss(
+                pred, target, support, target_support=ValueSupport(points, torch.tensor([invalid]))
+            )
 
 
 def _check_recurrent_update(kind: str, batch: TrainingBatch) -> None:

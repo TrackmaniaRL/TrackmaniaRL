@@ -26,10 +26,39 @@ class DrivingReplayContext:
     pipeline: FeaturePipeline
 
 
+def _check_step_coverage(gap: float, interval: float) -> None:
+    if gap > interval + 1e-6:
+        raise ValueError(f"camera replay gap {gap} ms exceeds labelled window {interval} ms")
+
+
+def validate_recordings(
+    paths: tuple[Path, ...], context: DrivingReplayContext, allowed: list[int]
+) -> None:
+    import torch
+
+    from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
+    from trackmaniarl.trackmania.imitation_learning.camera.dataset import (
+        iter_episodes,
+        require_deployable_labels,
+    )
+
+    if not isinstance(context.pipeline, DrivingVisionFeaturePipeline):
+        raise ValueError("camera replay requires driving vision features")
+    contract, _ = build_recording_contract(context.config, context.capture)
+    mask = torch.tensor(allowed, dtype=torch.long)
+    for episode in iter_episodes(paths, context.pipeline, contract):
+        require_deployable_labels(episode, mask)
+        _check_step_coverage(episode.max_gap_ms, float(contract["interval_ms"]))
+
+
 def load_demonstration_transitions(
     path: str | Path, context: DrivingReplayContext
 ) -> list[Transition]:
     config = context.config
+    if config.compact_action_ids is not None and tuple(config.compact_action_ids) != tuple(
+        range(78)
+    ):
+        raise ValueError("camera replay requires the canonical environment action space")
     pipeline_config = getattr(context.pipeline, "config", None)
     if getattr(pipeline_config, "control_history", "measured") == "issued":
         raise ValueError(
@@ -39,6 +68,10 @@ def load_demonstration_transitions(
     expected, points = build_recording_contract(config, context.capture)
     data = load_recording(Path(path), expected)
     frames, telemetry, actions = data["frames"], data["telemetry"], data["actions"]
+    _check_step_coverage(
+        float(np.max(np.diff(data["timestamps_ms"].astype(np.float64)))),
+        float(expected["interval_ms"]),
+    )
     finish_time = float(data["finish_time_s"])
     pipeline = context.pipeline
     reset = getattr(pipeline, "reset_episode", None)

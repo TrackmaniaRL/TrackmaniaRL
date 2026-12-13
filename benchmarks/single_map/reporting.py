@@ -44,15 +44,17 @@ def write_report(result: dict[str, Any], output: Path, *, plot: bool = False) ->
             writer.writeheader()
             writer.writerows(rows)
     lines = [
-        r"\begin{tabular}{lrrrr}",
-        r"Condition & Trials & Finish rate & Cost & Median (s) \\",
+        r"\begin{tabular}{llllrrrr}",
+        r"Run & Map & Seed & Condition & Trials & Finish rate & Cost & Median (s) \\",
         r"\hline",
     ]
     for row in result["runs"]:
+        cost = "--" if row["normalized_cost"] is None else f"{row['normalized_cost']:.3f}"
         median = "--" if row["median_finish_s"] is None else f"{row['median_finish_s']:.2f}"
         lines.append(
+            f"{_tex(row['run_id'])} & {_tex(row['map_id'])} & {_tex(row['training_seed'])} & "
             f"{_tex(row['condition'])} & {row['trials']} & {row['finish_rate']:.3f} & "
-            f"{row['normalized_cost']:.3f} & {median} " + r"\\"
+            f"{cost} & {median} " + r"\\"
         )
     lines.append(r"\end{tabular}")
     (output / "table.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")

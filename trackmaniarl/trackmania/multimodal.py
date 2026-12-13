@@ -12,6 +12,7 @@ from torch import nn
 
 from trackmaniarl.builtins.features import GymnasiumObservationCollator
 from trackmaniarl.core.data import Transition
+from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.encoders import LidarSensorConfig, LidarSensorEncoder
 from trackmaniarl.trackmania.features import LidarFeaturePipeline
 from trackmaniarl.trackmania.lidar_feature_setup import LidarFeatureConfig
@@ -36,6 +37,15 @@ class LidarVisionFeaturePipeline:
             {"lidar": self.lidar.observation_space, "images": self.vision.observation_space}
         )
         self._collator = GymnasiumObservationCollator(self.observation_space)
+
+    def warm_start_metadata(self, spec: RunSpec) -> dict[str, Any]:
+        from trackmaniarl.trackmania.transfer import sensor_metadata
+
+        return sensor_metadata(
+            spec,
+            images=self.vision.config.model_dump(mode="json"),
+            lidar=self.lidar._transfer_config,
+        )
 
     def reset_episode(self) -> None:
         self.lidar.reset_episode()
@@ -65,6 +75,8 @@ class LidarVisionFeaturePipeline:
 
 class BatchedLidarSensorEncoder(nn.Module):
     """Use the frame lidar encoder with batch and optional sequence axes."""
+
+    bc_encoder_path = "sensor"
 
     def __init__(self, config: LidarSensorConfig | Mapping[str, Any]) -> None:
         super().__init__()

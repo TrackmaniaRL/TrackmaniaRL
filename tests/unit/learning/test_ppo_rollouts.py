@@ -21,13 +21,14 @@ from trackmaniarl.algorithms.ppo_support import (
     _RewardNormalizer,
     generalized_advantage_estimate,
 )
-from trackmaniarl.algorithms.ppo_update import PPOUpdater
+from trackmaniarl.algorithms.ppo_update import PPOUpdater, _Minibatch
 from trackmaniarl.core.builtins import TensorFeaturePipeline
 from trackmaniarl.core.collector import FixedStepRolloutCollector, RolloutCollectionConfig
 from trackmaniarl.core.data import BatchRequest, TrainingBatch, Transition
 from trackmaniarl.core.replay import InMemoryReplayStore, OnPolicySequenceSampler
 from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.models.encoders import ConvolutionalSensorEncoder, MlpSensorEncoder
 from trackmaniarl.project.scaffold_run_templates import (
     _trackmania_ppo_config,
     _trackmania_sensor_config,
@@ -47,11 +48,13 @@ def _learner(**kwargs: Any) -> ProximalPolicyOptimization:
     return learner
 
 
-def _rollout(learner: ProximalPolicyOptimization, rewards: list[float]) -> TrainingBatch:
+def _rollout(
+    learner: ProximalPolicyOptimization, rewards: list[float], shape: tuple[int, ...] = (4,)
+) -> TrainingBatch:
     policy = learner.policy()
     store = InMemoryReplayStore(len(rewards))
     for step, reward in enumerate(rewards):
-        observation = torch.full((4,), float(step))
+        observation = torch.full(shape, float(step))
         action, info = policy.act_with_info(observation)
         store.append(
             Transition(
@@ -96,6 +99,57 @@ def test_ppo_normalized_returns_are_independent_of_rollout_partition() -> None:
 
     torch.testing.assert_close(torch.cat([part(0), part(1)], dim=1), whole)
     assert whole[0, 1].item() == pytest.approx(2 / 0.95, rel=0.001)
+    _check_rollout_guards()
+
+
+def _check_rollout_guards() -> None:
+    learner = _learner()
+    batch = _rollout(learner, [0.0, 1.0] * 4)
+    state = deepcopy(learner.state_dict())
+    meta = batch.metadata
+    bad = (
+        replace(batch, masks=torch.zeros_like(batch.rewards, dtype=torch.bool)),
+        replace(batch, rewards=batch.rewards * torch.nan),
+        replace(batch, next_observations=batch.next_observations * torch.inf),
+        replace(batch, actions=batch.actions[..., :1]),
+        replace(
+            batch,
+            metadata={**meta, "behavior_latent_actions": meta["behavior_latent_actions"][..., :1]},
+        ),
+        replace(batch, metadata={**meta, "behavior_values": batch.rewards * torch.nan}),
+        replace(
+            batch,
+            metadata={**meta, "behavior_log_probabilities": torch.full_like(batch.rewards, -110)},
+        ),
+    )
+    for sample in bad:
+        with pytest.raises((ValueError, FloatingPointError)):
+            learner.update(sample)
+        for key in (
+            "optimizer",
+            "model",
+            "reward_normalizer",
+            "observation_normalizer",
+            "processed_transitions",
+        ):
+            torch.testing.assert_close(learner.state_dict()[key], state[key], rtol=0, atol=0)
+    # A failure after a successful minibatch must not create a resumable state.
+    count = 0
+
+    def overflow_second(grad: torch.Tensor) -> torch.Tensor:
+        nonlocal count
+        count += 1
+        return grad if count == 1 else grad * torch.nan
+
+    hook = learner.model.actor.mean.bias.register_hook(overflow_second)
+    with pytest.raises(RuntimeError, match="non-finite"):
+        learner.update(batch)
+    hook.remove()
+    with pytest.raises(RuntimeError, match="restore"):
+        learner.state_dict()
+    learner.load_state_dict(state)
+    learner.update(batch)
+    assert learner.processed_transitions == 8
 
 
 def test_restored_reward_carry_is_owned_and_finite() -> None:
@@ -106,6 +160,7 @@ def test_restored_reward_carry_is_owned_and_finite() -> None:
     for restored in copies:
         restored.load_state_dict(state)
     copies[0].normalize(torch.tensor([[3.0]]), torch.tensor([[False]]), 0.9)
+    assert copies[1].discounted_returns is not None
     assert state["discounted_returns"].item() == copies[1].discounted_returns.item() == 1
     with pytest.raises(ValueError, match="discounted returns"):
         initial.load_state_dict({**state, "discounted_returns": torch.tensor([torch.nan])})
@@ -149,7 +204,7 @@ def test_legacy_observation_statistics_checked_against_resolved_pipeline(tmp_pat
     run = resolve_run(ppo_spec(tmp_path))
     try:
         run.learner.setup(run.learner_context())
-        state = deepcopy(run.learner.state_dict())
+        state = deepcopy(dict(run.learner.state_dict()))
         state["processed_transitions"] = 1
         normalizer = state["observation_normalizer"]
         normalizer.pop("shapes")
@@ -170,7 +225,8 @@ class _ColumnValue(nn.Module):
         self.value = value
 
     def forward(self, observations: torch.Tensor) -> torch.Tensor:
-        return self.value(observations).unsqueeze(-1)
+        values: torch.Tensor = self.value(observations)
+        return values.unsqueeze(-1)
 
 
 def test_single_column_values_do_not_broadcast_across_actions_or_time() -> None:
@@ -180,6 +236,22 @@ def test_single_column_values_do_not_broadcast_across_actions_or_time() -> None:
     learner.model.value = _ColumnValue(learner.model.value)
     columns = learner.update(_rollout(learner, [1.0, 2.0, 3.0, 2.0, 0.0, -1.0]))
     assert columns == pytest.approx(flat)
+    for shape in ((4,), (3, 16, 16)):
+
+        def encoder(dimensions: tuple[int, ...]) -> nn.Module:
+            if len(dimensions) == 1:
+                return MlpSensorEncoder(4, 16, 8)
+            return ConvolutionalSensorEncoder(3, 16, 8)
+
+        model = ContinuousPpoModel()
+        model.actor.encoder = encoder(shape)
+        model.value.encoder = encoder(shape)
+        learner = ProximalPolicyOptimization(
+            model, update_epochs=1, minibatch_size=2, execution={"device": "cpu"}
+        )
+        learner.setup({"seed": 17})
+        learner.update(_rollout(learner, [1.0, 0.0, -1.0], shape))
+        assert learner.processed_transitions == 3
 
 
 def test_single_step_actor_gradient_tracks_reward_sign() -> None:
@@ -191,6 +263,42 @@ def test_single_step_actor_gradient_tracks_reward_sign() -> None:
         learner.update(_rollout(learner, [reward]))
         changes.append(bias.detach() - initial)
     assert torch.all(changes[0] * changes[1] < 0)
+    _check_singleton_returns()
+    _check_clipped_losses()
+
+
+def _check_singleton_returns() -> None:
+    learner = _learner(normalize_rewards=False)
+    updater = PPOUpdater(learner)
+    prepared = updater._prepare_batch(_rollout(learner, [1.0]))
+    r = torch.ones(1, 1)
+    terminal = replace(prepared, old_values=0 * r)
+    advantage, returns = updater._advantages(terminal)
+    torch.testing.assert_close(advantage, r)
+    torch.testing.assert_close(returns, r)
+    learner.model.value = nn.Linear(4, 1)
+    with torch.no_grad():
+        learner.model.value.weight.zero_()
+        learner.model.value.bias.fill_(4.0)
+    truncated = replace(prepared, old_values=2 * r, discounts=0.5 * r)
+    advantage, returns = updater._advantages(truncated)
+    torch.testing.assert_close(advantage, r)
+    torch.testing.assert_close(returns, 3 * r)
+
+
+def _check_clipped_losses() -> None:
+    updater = PPOUpdater(_learner())
+    ratios = torch.tensor([1.5, 0.5], requires_grad=True)
+    policy = updater._policy_loss(ratios, torch.tensor([1.0, -1.0]))
+    torch.testing.assert_close(policy, torch.tensor(-0.2))
+    (gradient,) = torch.autograd.grad(policy, ratios)
+    torch.testing.assert_close(gradient, torch.zeros(2))
+    z = torch.zeros(1)
+    sample = _Minibatch(z, z, z, z, z, torch.ones(1))
+    value = updater._value_loss(torch.ones(1), sample)
+    torch.testing.assert_close(value, torch.tensor(0.32))
+    # Moving away from the return must use the worse, unclipped error.
+    torch.testing.assert_close(updater._value_loss(-torch.ones(1), sample), torch.tensor(2.0))
 
 
 def test_gae_time_axis_stops_at_truncation_and_keeps_independent_rows() -> None:

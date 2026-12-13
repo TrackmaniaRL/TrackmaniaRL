@@ -1,4 +1,4 @@
-"""Safe module-level warm starts for composite value models."""
+"""Module-level warm starts for value and actor-critic models."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import torch
 
 from trackmaniarl.core.builtins import TorchCheckpointCodec
 from trackmaniarl.core.checkpoints import validate_policy_checkpoint_v2
+from trackmaniarl.models import bc_transfer
 from trackmaniarl.models.composite import CompositeValueModel
 
 
@@ -28,12 +29,24 @@ class WarmStartReport:
         temporary.write_text(json.dumps(asdict(self), indent=2, sort_keys=True), encoding="utf-8")
         temporary.replace(path)
 
+    def record(self, run_dir: Path) -> None:
+        path = run_dir / "manifest.json"
+        if not path.is_file():
+            raise FileNotFoundError(f"run manifest must exist before warm-start setup: {path}")
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        self.write(run_dir / "warm-start.json")
+        manifest["warm_start"] = asdict(self)
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+        temporary.replace(path)
+
 
 @dataclass(frozen=True, slots=True)
 class WarmStartOptions:
     submodules: tuple[str, ...] = ("encoder", "temporal", "head", "strategy")
     required_tensors: tuple[str, ...] = ()
     metadata: Mapping[str, Any] | None = None
+    action_prior: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,19 +70,27 @@ def warm_start_composite_model(
 ) -> WarmStartReport:
     _validate_options(options, checkpoint)
     payload = TorchCheckpointCodec().load(checkpoint)
-    # A converted policy can depend on non-tensor contracts such as its input
-    # preprocessing and action table. Check them before applying any weights.
-    for key in payload.get("required_warm_start_metadata", ()):
-        if options.metadata is None or key not in options.metadata or key not in payload:
-            raise ValueError(f"warm-start requires metadata for {key}")
-        if payload[key] != options.metadata[key]:
-            raise ValueError(f"warm-start {key} differs from the active run")
+    _validate_metadata(payload, options)
+    if payload.get("schema_version") == "trackmaniarl-bc-policy-v2":
+        return _load_bc(model, _BCSource(checkpoint, payload), options)
+    if options.action_prior:
+        raise ValueError("an action prior requires a BC policy")
     source = _source_state(payload)
     target = {name: value.detach().clone() for name, value in model.state_dict().items()}
     matches = _apply_tensors(target, source, options)
     if not matches.matched:
         raise ValueError("warm-start checkpoint has no compatible model tensors")
     report = _warm_start_report(_WarmStartState(checkpoint, target, source, options), matches)
+    if "camera_identity" in payload:
+        modules = {"encoder", "temporal", "head"}
+
+        def relevant(name: str) -> bool:
+            return name.partition(".")[0] in modules
+
+        expected = {name for name in target if relevant(name)}
+        supplied = {name for name in source if relevant(name)}
+        if expected != supplied or not expected.issubset(matches.matched):
+            raise ValueError("camera warm-start requires complete, shape-compatible model tensors")
     model.load_state_dict(target, strict=True)
     return report
 
@@ -161,3 +182,64 @@ def _flatten_modules(online: Mapping[str, Any]) -> dict[str, torch.Tensor]:
                 raise ValueError(f"warm-start tensor {module}.{name} is not a tensor")
             flattened[f"{module}.{name}"] = value
     return flattened
+
+
+@dataclass(frozen=True, slots=True)
+class _BCSource:
+    path: Path
+    payload: Mapping[str, Any]
+
+
+def _validate_metadata(payload: Mapping[str, Any], options: WarmStartOptions) -> None:
+    required = set(payload.get("required_warm_start_metadata", ()))
+    if "camera_identity" in payload or (options.metadata and "camera_identity" in options.metadata):
+        required.add("camera_identity")
+    if "sensor_contract" in payload:
+        required.add("sensor_contract")
+    for key in required:
+        if options.metadata is None or key not in options.metadata or key not in payload:
+            raise ValueError(f"warm-start requires metadata for {key}")
+        if payload[key] != options.metadata[key]:
+            raise ValueError(f"warm-start {key} differs from the active run")
+
+
+def warm_start_actor_critic(
+    model: torch.nn.Module, checkpoint: Path, options: WarmStartOptions
+) -> WarmStartReport:
+    payload = TorchCheckpointCodec().load(checkpoint)
+    if payload.get("schema_version") != "trackmaniarl-bc-policy-v2":
+        raise ValueError("actor-critic initialization requires a selected BC policy")
+    _validate_metadata(payload, options)
+    return _load_bc(model, _BCSource(checkpoint, payload), options)
+
+
+def _load_bc(
+    model: torch.nn.Module, source: _BCSource, options: WarmStartOptions
+) -> WarmStartReport:
+    state = _source_state(source.payload)
+    mapped = bc_transfer.representation(model, state, options.submodules)
+    if type(options.action_prior) is not bool:
+        raise ValueError("warm_start_action_prior must be a boolean")
+    if options.action_prior:
+        branch = "encoder" if isinstance(model, CompositeValueModel) else "actor"
+        if branch not in options.submodules:
+            raise ValueError("BC action prior requires the policy encoder")
+        temporal = any(k.startswith("temporal.") for k in state) or (
+            isinstance(model, CompositeValueModel) and bool(model.temporal.state_dict())
+        )
+        if temporal and "temporal" not in options.submodules:
+            raise ValueError("BC action prior requires the matching temporal core")
+        mapped.update(bc_transfer.action_prior(model, source.payload["learner"], options.metadata))
+    missing = sorted(set(options.required_tensors) - mapped.keys())
+    if missing:
+        raise ValueError(f"warm-start is missing required tensors: {missing}")
+    target = model.state_dict()
+    for name, tensor in mapped.items():
+        dest = target.get(name)
+        if dest is None or dest.dtype != tensor.dtype or dest.shape != tensor.shape:
+            raise ValueError(f"BC warm-start requires shape-compatible tensors: {name}")
+        if not bool(torch.isfinite(tensor).all()):
+            raise ValueError(f"warm-start tensor {name} contains non-finite values")
+    # Validate all branches before a single mutation. Copy into independent parameters.
+    model.load_state_dict(mapped, strict=False)
+    return WarmStartReport(str(source.path), tuple(sorted(mapped)), (), (), ())

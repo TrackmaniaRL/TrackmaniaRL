@@ -28,6 +28,7 @@ from trackmaniarl.core.replay.store_support import (
     _is_incremental_store as _is_incremental_store,
 )
 from trackmaniarl.core.replay.store_support import _ReplayChange, _TreeColumns
+from trackmaniarl.core.replay.store_validation import ReplaySchema, validate_transition
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,8 +103,7 @@ class InMemoryReplayStore:
             return transition_id
 
     def _append_locked(self, transition: Transition) -> tuple[TransitionId, Transition | None]:
-        if transition.next_observation is None and not transition.terminated:
-            raise ValueError("Nonterminal replay transitions require a next observation")
+        is_demo = validate_transition(transition)
         self._allocate_columns(transition)
         assert self._observations is not None
         assert self._actions is not None
@@ -112,12 +112,13 @@ class InMemoryReplayStore:
         info = cast(dict[str, Any], tree_snapshot(dict(transition.info)))
         pace = store_pace.transition_sampling_pace(self, transition.episode_id, info)
         next_observation = tree_snapshot(transition.next_observation)
-        if transition.step is not None and not 0 <= transition.step <= np.iinfo(np.int64).max:
-            raise ValueError("Replay step must be a nonnegative int64")
-        episode_code = self._episode_code(transition.episode_id)
-        previous_id = self._previous_transition(transition, episode_code)
         transition_id = self._next_index
         slot = transition_id % self.capacity
+        # Reject before allocating a new episode code in the live index.
+        if self._demo_flags[slot] and self._demo_count * 2 >= self.capacity:
+            raise RuntimeError("replay capacity is too small to protect demonstration transitions")
+        episode_code = self._episode_code(transition.episode_id)
+        previous_id = self._previous_transition(transition, episode_code)
         evicted = self._evict_slot(slot, episode_code)
         context = _AppendContext(transition_id, slot, episode_code, previous_id, evicted)
         self._observations.write(slot, observations)
@@ -125,7 +126,7 @@ class InMemoryReplayStore:
         self._sampling_pace[slot] = pace
         self._next_overrides[transition_id] = next_observation
         self._write_transition(context, transition)
-        self._write_transition_metadata(context, info)
+        self._write_transition_metadata(context, info, is_demo=is_demo)
         self._complete_append(context, transition)
         resurrected = None if evicted is None else evicted.resurrected
         return transition_id, resurrected
@@ -152,8 +153,6 @@ class InMemoryReplayStore:
     def _protected_demo(self, evicted: TransitionId, slot: int) -> Transition | None:
         if not self._demo_flags[slot]:
             return None
-        if self._demo_count * 2 >= self.capacity:
-            raise RuntimeError("replay capacity is too small to protect demonstration transitions")
         self._demo_count -= 1
         return self._resurrectable_transition(evicted, slot)
 
@@ -170,9 +169,8 @@ class InMemoryReplayStore:
         self._next_ids[slot] = -1
 
     def _write_transition_metadata(
-        self, context: _AppendContext, transition_info: dict[str, Any]
+        self, context: _AppendContext, transition_info: dict[str, Any], *, is_demo: bool
     ) -> None:
-        is_demo = _is_demo(transition_info)
         self._demo_flags[context.slot] = is_demo
         self._demo_count += int(is_demo)
         if context.episode_code >= 0:
@@ -231,6 +229,44 @@ class InMemoryReplayStore:
 
         with self._lock:
             yield
+
+    def validate_online_capacity(self, remaining: int) -> None:
+        """Fail before collection if the online budget would evict a protected row."""
+        with self._lock:
+            if self._demo_count * 2 < self.capacity or not remaining:
+                return
+            first_demo = next(
+                item for item in self.available_id_range() if self._demo_flags[item % self.capacity]
+            )
+            if self._next_index + remaining > first_demo + self.capacity:
+                raise ValueError(
+                    "Replay capacity is too small to protect demonstration transitions "
+                    f"({self._demo_count} demonstrations, capacity {self.capacity}, "
+                    f"{remaining} online writes remaining)"
+                )
+
+    def validation_schema(self) -> ReplaySchema | None:
+        with self._lock:
+            if self._observations is None or self._actions is None:
+                return None
+            return ReplaySchema(self._observations.schema(), self._actions.schema())
+
+    def has_episode_id(self, transition_id: TransitionId) -> bool:
+        with self._lock:
+            return (
+                self.contains(transition_id)
+                and int(self._episode_codes[transition_id % self.capacity]) >= 0
+            )
+
+    def contains_episode_step(self, episode_id: str, step: int) -> bool:
+        with self._lock:
+            code = self._episode_codes_by_name.get(episode_id)
+            if code is None:
+                return False
+            steps = self._episode_steps.get(code)
+            if steps is not None:
+                return step in steps
+            return 0 <= step <= self._episode_terminal_steps.get(code, -1)
 
     def _allocate_columns(self, transition: Transition) -> None:
         if self._observations is None:
@@ -333,9 +369,6 @@ class InMemoryReplayStore:
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         store_state.load_state_dict(self, state)
-
-    def _reset_arrays(self) -> None:
-        store_state._reset_arrays(self)
 
     def _rebuild_reference_state(self) -> None:
         store_state._rebuild_reference_state(self)

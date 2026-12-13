@@ -333,7 +333,9 @@ off-policy runtime:
 - warm-start loads only named submodules and always produces a match report.
 - only exact name, shape and dtype matches are copied.
 - zero matches and missing required tensors are errors.
-- prefix remapping and partial-shape copying are unsupported.
+- BC initialization requires every selected tensor. A batched LiDAR wrapper
+  explicitly identifies its frame encoder through `bc_encoder_path`.
+  See [BC transfer](bc-transfer.md) for supported targets and action priors.
 - pre-2.0 checkpoints are rejected. Warm-start accepts current compressed
   checkpoints only.
 

@@ -77,7 +77,20 @@ def test_wandb_tracker_maps_training_metrics(
     )
     tracker.log("train/progress_bin", {"00_05/action_count": 100}, step=7)
     tracker.log("train/episode", {"index": 1, "return": 3.0, "reward/time": -1.5}, step=7)
-    tracker.log("train/episode", {"index": 2, "return": 4.0}, step=7)
+    tracker.log(
+        "train/episode",
+        {
+            "index": 2,
+            "return": 4.0,
+            "accepted_transitions_at_ingest": 531,
+            "finish_rate_last_100": 0.5,
+            "finish_rate_window_episodes": 2,
+            "control/pedal_coverage": 1.0,
+            "control/pedal_overlap_gt_025_fraction": 0.125,
+        },
+        step=7,
+    )
+    tracker.log("distributed/wal_recovery", {"transitions": 2, "total_transitions": 533}, step=7)
     tracker.close()
 
     assert run.finished == [0]
@@ -94,6 +107,11 @@ def test_wandb_tracker_maps_training_metrics(
     episodes = [item for item in run.logged if "episode/return" in item]
     assert [item["env/episode"] for item in episodes] == [1, 2]
     assert episodes[0]["episode/reward_time"] == -1.5
+    assert episodes[1]["env/transitions"] == 531
+    assert episodes[1]["episode/finish_rate_last_100"] == 0.5
+    assert episodes[1]["episode/control_pedal_overlap_gt_025_fraction"] == 0.125
+    recovery = _metric_event(run, "health/wal_recoveries")
+    assert recovery["env/transitions"] == 533
 
 
 def _finished_evaluation() -> EvaluationResult:
@@ -105,6 +123,7 @@ def _finished_evaluation() -> EvaluationResult:
         1.0,
         50.0,
         steps=2,
+        finish_time_source="race_clock",
         controller_apply_ms=2.25,
         telemetry_wait_ms=49.0,
         control_brake_tap_fraction=0.5,
@@ -126,6 +145,12 @@ def test_wandb_tracker_maps_evaluation_metrics(
         "finish_rate": 0.75,
         "trials": 4,
         "control_gas_fraction_mean": 0.8,
+        "control_pedal_coverage_mean": 1.0,
+        "control_pedal_overlap_gt_025_fraction_mean": 0.25,
+        "eval/issued_pedal_overlap_gt_025_fraction": 0.125,
+        "eval/collision_signal_observed_fraction": 0.5,
+        "eval/collision_signal_episode_fraction": 1.0,
+        "eval/crash_terminal_rate": 0.0,
         "step_race_time_ms_max": 75.0,
         "step_race_time_measurement_count": 40.0,
         "step_race_time_expected_measurement_count": 40.0,
@@ -141,6 +166,11 @@ def test_wandb_tracker_maps_evaluation_metrics(
     evaluation = _metric_event(run, "evaluation/finish_rate")
     assert evaluation["eval/batch"] == 1
     assert evaluation["evaluation/finish_rate"] == 0.75
+    assert evaluation["evaluation/collision_signal_observed_fraction"] == 0.5
+    assert evaluation["evaluation/collision_signal_episode_fraction"] == 1.0
+    assert evaluation["evaluation/crash_terminal_rate"] == 0.0
+    assert evaluation["evaluation/control_pedal_overlap_gt_025_fraction_mean"] == 0.25
+    assert evaluation["evaluation/issued_pedal_overlap_gt_025_fraction"] == 0.125
     assert evaluation["evaluation/step_race_time_measurements_valid"] == 1.0
     suite = next(item for item in run.logged if item.get("eval/batch") == 2)
     assert suite["evaluation/finish_rate"] == 0.5

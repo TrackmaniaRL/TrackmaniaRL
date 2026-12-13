@@ -22,13 +22,13 @@ from trackmaniarl.core.evaluation_checkpoint import (
     record_evaluation,
 )
 from trackmaniarl.core.fingerprint import fingerprint_details, fingerprint_mismatch_details
+from trackmaniarl.core.local_progress import validate_local_progress
 from trackmaniarl.core.runtime import ResolvedRun
 from trackmaniarl.core.training_loop import run_training
 from trackmaniarl.core.training_support import (
     TrainingCounters,
     _load_state_dict,
     _state_dict,
-    restored_training_run_id,
 )
 from trackmaniarl.core.training_support import (
     TrainingResult as TrainingResult,
@@ -38,9 +38,6 @@ from trackmaniarl.core.training_support import episode_metrics as _extract_episo
 _CHECKPOINT_SCHEMA_VERSION = "2.0"
 _CHECKPOINT_KEYS = frozenset(
     {"schema_version", "run_fingerprint", "learner", "replay_store", "sampler", "counters"}
-)
-_COUNTER_KEYS = frozenset(
-    {"transitions", "updates", "episodes", "fractional_updates", "next_episode_index"}
 )
 
 
@@ -145,21 +142,38 @@ class Trainer:
                 snapshot, self.run.spec.training.evaluation_snapshot_retention
             )
 
+    def _training_completed(self, counters: TrainingCounters) -> bool:
+        return (
+            not self.stop_requested()
+            and counters.transitions >= self.run.spec.training.total_transitions
+            and counters.fractional_updates < 1
+            and counters.updates > 0
+        )
+
     def _snapshot_for_final_evaluation(self, counters: TrainingCounters) -> Path | None:
         setter = getattr(self.run.evaluator, "set_checkpoint", None)
         if not callable(setter):
             return None
         snapshot = create_evaluation_snapshot_with(
             self.run.run_dir,
-            lambda path: self.run.checkpoint_codec.save(self._checkpoint_state(counters), path),
+            lambda path: self.run.checkpoint_codec.save(
+                {
+                    **self._checkpoint_state(counters),
+                    "training_completed": self._training_completed(counters),
+                },
+                path,
+            ),
             self.run.spec.training.evaluation_snapshot_retention,
         )
         setter(snapshot)
         return snapshot
 
-    def _write_checkpoint(self, counters: TrainingCounters) -> Path:
+    def _write_checkpoint(
+        self, counters: TrainingCounters, *, training_completed: bool = False
+    ) -> Path:
         path = self._checkpoint_path(counters.updates)
         state = self._checkpoint_state(counters)
+        state["training_completed"] = training_completed
         self._log("train/checkpoint", {"path": str(path)}, counters)
         try:
             self.run.checkpoint_codec.save(state, path)
@@ -238,7 +252,7 @@ class Trainer:
 
     def _restore_checkpoint(self, state: Mapping[str, Any]) -> Mapping[str, Any]:
         learner_state, counters = self._validated_checkpoint(state)
-        self.training_run_id = restored_training_run_id(state, self.run.spec)
+        self.training_run_id = validate_local_progress(self.run.spec, self.run.learner, state)
         self.run.learner.load_state_dict(learner_state)
         if not self.on_policy:
             _load_state_dict(self.run.replay_store, state["replay_store"])
@@ -265,7 +279,6 @@ class Trainer:
         if not isinstance(state.get("pending_periodic_evaluation", False), bool):
             raise ValueError("pending periodic evaluation must be a boolean")
         self._validate_replay_state(state)
-        self._validate_checkpoint_counters(counters)
         return learner_state, counters
 
     @staticmethod
@@ -277,6 +290,7 @@ class Trainer:
             - {
                 "fingerprint_manifest",
                 "pending_periodic_evaluation",
+                "training_completed",
                 "training_run_id",
                 "training_seed",
             }
@@ -295,15 +309,6 @@ class Trainer:
             raise ValueError(f"Training checkpoint is missing: {names}")
         if not self.on_policy and any(state[name] is None for name in required):
             raise ValueError("Off-policy checkpoint is missing replay or sampler state")
-
-    def _validate_checkpoint_counters(self, counters: Mapping[str, Any]) -> None:
-        missing = _COUNTER_KEYS - counters.keys()
-        unexpected = counters.keys() - _COUNTER_KEYS
-        if missing or unexpected:
-            raise ValueError(
-                f"Training checkpoint counter keys differ: missing={sorted(missing)}, "
-                f"unexpected={sorted(unexpected)}"
-            )
 
     def _next_episode_index(self, completed_episodes: int) -> int:
         if not self.on_policy:

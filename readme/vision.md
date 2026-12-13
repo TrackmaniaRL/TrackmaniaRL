@@ -53,6 +53,9 @@ uv run trackmaniarl benchmark run-ppo-vision.yaml artifacts/RUN/checkpoints/CHEC
 round trip without opening the game or capturing the desktop. For telemetry PPO,
 use `run-ppo.yaml`. It does not need the vision extra.
 
+For all 36 generated profiles and the nine BC initialization paths, see
+[Camera observations and imitation learning](bc-transfer.md).
+
 ## Image observations
 
 `trackmaniarl.trackmania.vision:VisionFeaturePipeline` accepts RGB `uint8` arrays

@@ -143,8 +143,11 @@ def _unavailable_source_snapshot() -> dict[str, str]:
     return {"status": "unavailable", "reason": "source snapshot unavailable"}
 
 
-def _append_environment_snapshot(run: ResolvedRun) -> None:
+def _append_environment_snapshot(run: ResolvedRun, *, training_seed: int | None = None) -> None:
     snapshot = _environment_snapshot(run)
+    if training_seed is not None:
+        snapshot["evaluation_seed"] = run.spec.training_seed
+        snapshot["training_seed"] = training_seed
     try:
         source = capture_source_snapshot(run.run_dir / "source-provenance")
         # The full file manifest is saved beside the archive, not repeated per attempt.
@@ -187,10 +190,10 @@ def ensure_run_manifest(run: ResolvedRun) -> Path:
     return target
 
 
-def record_run_attempt(run: ResolvedRun) -> None:
+def record_run_attempt(run: ResolvedRun, *, training_seed: int | None = None) -> None:
     """Append environment and resolved execution details for one initialized attempt."""
 
-    _append_environment_snapshot(run)
+    _append_environment_snapshot(run, training_seed=training_seed)
 
 
 def write_run_manifest(run: ResolvedRun) -> Path:

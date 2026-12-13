@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 import torch
 
+from tests.unit.core._replay_boundary_cases import assert_position_gradients
 from tests.unit.core._replay_sampler_support import (
     _EpisodeSpec,
     _paced_store,
@@ -36,7 +37,7 @@ def _assert_final_n_step_targets(store: InMemoryReplayStore, batch: TrainingBatc
 
 def _assert_expert_sequences(store: InMemoryReplayStore, batch: TrainingBatch) -> None:
     priority_ids = batch.metadata["priority_transition_ids"]
-    for row, expert in enumerate(batch.metadata["expert_demo_flags"]):
+    for row, expert in enumerate(batch.metadata["anchor_expert_demo_flags"]):
         if expert:
             history = batch.transition_ids[row * 3 : (row + 1) * 3]
             assert all(store.demo_flags(list(history)))
@@ -135,6 +136,10 @@ def test_prioritized_sequence_builds_full_n_step_return_only_on_the_final_step()
 def test_expert_quotas_draw_only_eligible_sequences_across_annealing(
     subtests: pytest.Subtests,
 ) -> None:
+    for flags in ((False, False, True), (True, True, False), (True,)):
+        for burn_in in (0, 1):
+            with subtests.test(flags=flags, burn_in=burn_in):
+                assert_position_gradients(flags, burn_in)
     store = _mixed_demo_store()
     annealed = _annealed_expert_sampler()
     for sampler, step, fraction in (
@@ -147,7 +152,7 @@ def test_expert_quotas_draw_only_eligible_sequences_across_annealing(
             batch = _scheduled_batch(sampler, store, step)
             assert batch.metadata["replay/expert_demo_target_fraction"] == fraction
             if fraction:
-                assert sum(batch.metadata["expert_demo_flags"]) == 8 * fraction
+                assert sum(batch.metadata["anchor_expert_demo_flags"]) == 8 * fraction
                 assert batch.metadata["replay/expert_demo_sample_fraction"] == fraction
                 assert batch.metadata["replay/demo_sample_fraction"] >= fraction
             assert batch.importance_weights is not None

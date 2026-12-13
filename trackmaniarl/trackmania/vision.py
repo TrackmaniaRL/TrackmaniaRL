@@ -14,6 +14,7 @@ from torch.nn import functional as F
 
 from trackmaniarl.builtins.features import GymnasiumObservationCollator
 from trackmaniarl.core.data import Transition
+from trackmaniarl.core.spec import RunSpec
 
 
 class VisionConfig(BaseModel):
@@ -42,6 +43,11 @@ class VisionFeaturePipeline:
         shape = (self.config.channels, self.config.height, self.config.width)
         self.observation_space = spaces.Box(0.0, 1.0, shape=shape, dtype=np.float32)
         self._collator = GymnasiumObservationCollator(self.observation_space)
+
+    def warm_start_metadata(self, spec: RunSpec) -> dict[str, Any]:
+        from trackmaniarl.trackmania.transfer import sensor_metadata
+
+        return sensor_metadata(spec, images=self.config.model_dump(mode="json"))
 
     def reset_episode(self) -> None:
         self._frames.clear()
