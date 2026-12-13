@@ -1,8 +1,8 @@
-# TrackmaniaRL Vehicle State Copy Monitor
+# Vehicle Diagnostics – state copy
 
-This monitor compares the car's pose and velocity with the values in the
-player cache immediately before the game copies them. Loading it opens
-`127.0.0.1:19178`. Each plugin load allows one attempt to start a capture.
+The state copy mode compares the car's pose and velocity with the values in
+the player cache just before the game copies them. It uses port 19178.
+[Vehicle Diagnostics](README.md) allows one attempt per mode per load.
 
 The callback reads game data without sending controls. Starting a capture
 temporarily replaces seven bytes of game code. The monitor stops at 256

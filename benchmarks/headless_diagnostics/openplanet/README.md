@@ -11,13 +11,11 @@ untouched.
 | Plugin | Purpose |
 | --- | --- |
 | [Input Lag Control](InputLagControl/README.md) | Temporarily sets artificial input lag to zero and restores the original values. |
-| [Vehicle State Copy Monitor](VehicleStateCopyMonitor/README.md) | Samples position, orientation and velocity just before the game copies them to the player cache. |
-| [Vehicle Input Monitor](VehicleInputMonitor/README.md) | Samples throttle, brake and steering values as the game updates filtered steering. |
+| [Vehicle Diagnostics](VehicleDiagnostics/README.md) | Compare pose and velocity before the cache update, or sample controls when the game writes filtered steering. |
 
-The two monitors modify code in a specific game build during a measurement.
-Each accepts one measurement attempt per plugin load. Reload the monitor
-before the next run. Report IDs identify the measurement protocol.
-A sample cannot tell you which command from Python the game applied.
+Vehicle Diagnostics temporarily changes game code during a capture. Each
+mode accepts one attempt per plugin load. A sample cannot tell you which
+command from Python the game applied.
 
 ## Reading telemetry
 

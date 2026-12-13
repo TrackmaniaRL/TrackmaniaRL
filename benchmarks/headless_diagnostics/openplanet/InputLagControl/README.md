@@ -35,9 +35,11 @@ missing. If both maps are present, their UIDs must match.
 
 The plugin restores both fields on release, timeout, disconnect, a failed
 check, a protocol error or shutdown. It retries an incomplete restore before
-accepting another client. It records the baseline, applied values and
-restoration result in its storage folder. The client can save its own
-transcript. Check `restored_verified` before relying on a measurement.
+accepting another client. The plugin saves the baseline and applied values
+in its storage folder. If the first restore fails, it writes a
+`restore-pending` entry. It writes a separate `restored` entry only after
+reading back both original values. The client can save its own transcript.
+Check `restored_verified` before relying on a measurement.
 
 The plugin leaves `MaxSampleRate`, `PollingEnabled`, `IgnoreFocusForGamePads`,
 driving controls and physics alone. Removing artificial lag leaves delays

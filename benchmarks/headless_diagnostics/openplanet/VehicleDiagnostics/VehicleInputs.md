@@ -1,11 +1,9 @@
-# TrackmaniaRL Vehicle Input Monitor
+# Vehicle Diagnostics – vehicle inputs
 
-This monitor samples throttle, brake and steering values when the game writes
-the filtered steering value. Loading it opens `127.0.0.1:19180`. Starting a
-capture requires explicit acknowledgement that the monitor will temporarily
-modify game code. The monitor leaves controls, cached values, focus and
-settings untouched. Check the report for the exact build and restoration
-result before using a capture.
+This mode samples throttle, brake and steering when the game writes
+filtered steering. It uses port 19180. [Vehicle Diagnostics](README.md)
+requires explicit consent to change game code during a capture. It leaves
+controls, cached values, focus and settings untouched.
 
 These notes describe the original Windows experiment. The paths in angle
 brackets refer to private files. For training, see the [native headless guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/main/readme/headless-full-qr.md).
@@ -40,7 +38,7 @@ was consumed. No issued-command nonce is present in this game function.
 Sequential safe reads are not independently proved cross-thread atomic. This
 probe does not write floating-point controls or independently measure their
 preservation. The pinned Openplanet SSE save/restore bridge and ABI limits are
-documented in the [Vehicle State Copy Monitor guide](../VehicleStateCopyMonitor/README.md) and retained disassembly below.
+documented in the [state copy notes](StateCopy.md) and retained disassembly below.
 
 ## Static source proof
 
@@ -117,10 +115,10 @@ the attempt. A failed attempt still records the observed prefix.
 
 `scripts/input_consumer_probe.py` provides `InputConsumerProbeClient`,
 `verify_restoration` and `verify_capture`. It shares the connection timeout and
-status recovery logic with Vehicle State Copy Monitor. Each monitor checks
+status recovery logic with the state copy mode. Each mode checks
 its own protocol and restoration evidence.
 
-`scripts/input_consumer_live.py` selects this monitor with `ProbeRunContract`.
+`scripts/input_consumer_live.py` selects this mode with `ProbeRunContract`.
 It releases controls and closes the environment on failure. Optional
 on-demand samples at the phase boundaries include payload hex and timestamps.
 The requests affect timing and run separately from the monitor callback.

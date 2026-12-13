@@ -5,16 +5,39 @@ const uint PORT = 19177;
 const uint MAX_BYTES = 8192;
 const uint MAX_TTL_MS = 120000;
 
+class InputBaseline {
+    uint avg;
+    float variance;
+    uint sampleRate;
+    bool polling;
+    bool ignoreFocus;
+
+    void Read(CInputPort@ port) {
+        avg = port.FakeInputLagAvg;
+        variance = port.FakeInputLagVar;
+        sampleRate = port.MaxSampleRate;
+        polling = port.PollingEnabled;
+        ignoreFocus = port.IgnoreFocusForGamePads;
+    }
+
+    bool Restore(CInputPort@ port) {
+        if (port is null) return false;
+        // A failed setter must not prevent restoring the other field.
+        try { port.FakeInputLagAvg = avg; } catch { }
+        try { port.FakeInputLagVar = variance; } catch { }
+        try {
+            return port.FakeInputLagAvg == avg && port.FakeInputLagVar == variance;
+        } catch { return false; }
+    }
+}
+
 Net::Socket@ g_Server;
 Net::Socket@ g_Client;
 CInputPort@ g_InputPort;
 bool g_RestorePending = false;
+bool g_PendingJournalAttempted = false;
 bool g_LeaseActive = false;
-uint g_BaselineAvg = 0;
-float g_BaselineVar = 0;
-uint g_BaselineRate = 0;
-bool g_BaselinePolling = false;
-bool g_BaselineIgnoreFocus = false;
+InputBaseline g_Baseline;
 uint64 g_Deadline = 0;
 uint64 g_HandshakeDeadline = 0;
 uint g_Sequence = 0;
@@ -75,10 +98,11 @@ bool WriteJournal(const string &in stage, const string &in reason) {
     event["deadline_Time_Now_raw"] = g_Deadline;
     event["expected_map_uid"] = g_Map;
     event["actual_map_uid"] = CurrentMapUid();
-    event["baseline_avg"] = g_BaselineAvg;
-    event["baseline_var"] = g_BaselineVar;
+    event["baseline_avg"] = g_Baseline.avg;
+    event["baseline_var"] = g_Baseline.variance;
     event["restore_pending"] = g_RestorePending;
-    if (stage == "restored") event["restored_verified"] = !g_RestorePending;
+    if (stage == "restored" || stage == "restore-pending")
+        event["restored_verified"] = !g_RestorePending;
     auto actual = ReadSettings(g_InputPort);
     event["actual"] = actual;
     event["plugin_writes_only_profile_fields"] = true;
@@ -100,28 +124,21 @@ Json::Value@ RestoreLag(const string &in reason) {
     bool restored = !g_RestorePending;
     bool journalWritten = false;
     if (g_RestorePending) {
-        // A failed setter must not prevent restoring the other field.
-        if (g_InputPort !is null) {
-            try { g_InputPort.FakeInputLagAvg = g_BaselineAvg; }
-            catch { }
-            try { g_InputPort.FakeInputLagVar = g_BaselineVar; }
-            catch { }
-            try {
-                restored = g_InputPort.FakeInputLagAvg == g_BaselineAvg
-                    && g_InputPort.FakeInputLagVar == g_BaselineVar;
-            } catch { restored = false; }
-        }
+        restored = g_Baseline.Restore(g_InputPort);
         if (restored) g_RestorePending = false;
-        try { journalWritten = WriteJournal("restored", reason); }
-        catch { journalWritten = false; }
+        if (restored || !g_PendingJournalAttempted) {
+            g_PendingJournalAttempted = !restored;
+            try { journalWritten = WriteJournal(restored ? "restored" : "restore-pending", reason); }
+            catch { print("TrackmaniaRL Input Lag Control could not write the restore journal."); }
+        }
     }
     g_LeaseActive = false;
     auto response = MakeReply("restored");
     response["reason"] = reason;
     response["restored_verified"] = restored;
     response["journal_written"] = journalWritten;
-    response["baseline_avg"] = g_BaselineAvg;
-    response["baseline_var"] = g_BaselineVar;
+    response["baseline_avg"] = g_Baseline.avg;
+    response["baseline_var"] = g_Baseline.variance;
     auto actual = ReadSettings(g_InputPort);
     response["actual"] = actual;
     return response;
@@ -168,93 +185,109 @@ void RejectRequest(const string &in code) {
     Disconnect("protocol-error:" + code);
 }
 
-void HandleRequest(const string &in text) {
-    auto request = Json::Parse(text);
+string ValidateEnvelope(Json::Value@ request) {
     if (request is null || request.GetType() != Json::Type::Object) {
-        RejectRequest("object-required"); return;
+        return "object-required";
     }
     if (!request.HasKey("protocol") || request["protocol"].GetType() != Json::Type::String
         || string(request["protocol"]) != PROTOCOL
         || !request.HasKey("op") || request["op"].GetType() != Json::Type::String
         || !request.HasKey("sequence") || request["sequence"].GetType() != Json::Type::Number) {
-        RejectRequest("protocol-required"); return;
+        return "protocol-required";
     }
     int sequence = request["sequence"];
     double sequenceExact = request["sequence"];
     if (sequence <= 0 || double(sequence) != sequenceExact || uint(sequence) != g_Sequence + 1) {
-        RejectRequest("sequence-replay-or-gap"); return;
+        return "sequence-replay-or-gap";
     }
-    g_Sequence = uint(sequence);
-    string op = string(request["op"]);
-    if (op == "acquire") {
-        string[] keys = {"protocol", "op", "sequence", "nonce", "profile",
-            "controller_mutex_held", "expected_map_uid", "ttl_ms", "expected_baseline"};
-        string[] baselineKeys = {"avg", "var"};
-        if (!HasExactKeys(request, keys) || !HasExactKeys(request["expected_baseline"], baselineKeys)
-            || request["nonce"].GetType() != Json::Type::String
-            || request["profile"].GetType() != Json::Type::String
-            || request["controller_mutex_held"].GetType() != Json::Type::String
-            || request["expected_map_uid"].GetType() != Json::Type::String
-            || request["ttl_ms"].GetType() != Json::Type::Number
-            || request["expected_baseline"]["avg"].GetType() != Json::Type::Number
-            || request["expected_baseline"]["var"].GetType() != Json::Type::Number) {
-            RejectRequest("exact-acquire-shape-required"); return;
-        }
-        if (g_LeaseActive || g_RestorePending) { RejectRequest("already-active"); return; }
-        string nonce = string(request["nonce"]);
-        if (!CanUseNonce(nonce)) { RejectRequest("nonce-replay-or-invalid"); return; }
-        string profile = string(request["profile"]);
-        string mutex = string(request["controller_mutex_held"]);
-        string expectedMap = string(request["expected_map_uid"]);
-        int ttl = request["ttl_ms"];
-        double ttlExact = request["ttl_ms"];
-        if (profile != PROFILE_NAME || mutex != MUTEX
-            || expectedMap.Length == 0 || expectedMap.Length > 128
-            || ttl <= 0 || double(ttl) != ttlExact || uint(ttl) > MAX_TTL_MS) {
-            RejectRequest("profile-scope-or-ttl-invalid"); return;
-        }
-        auto port = CurrentPort();
-        if (port is null || !port.IsFocused || CurrentMapUid() != expectedMap) {
-            RejectRequest("focus-map-or-port-unavailable"); return;
-        }
-        int avg = request["expected_baseline"]["avg"];
-        double avgExact = request["expected_baseline"]["avg"];
-        float variance = request["expected_baseline"]["var"];
-        if (avg < 0 || double(avg) != avgExact || uint(avg) != port.FakeInputLagAvg || variance != port.FakeInputLagVar) {
-            RejectRequest("baseline-changed"); return;
-        }
-        @g_InputPort = port;
-        g_BaselineAvg = port.FakeInputLagAvg;
-        g_BaselineVar = port.FakeInputLagVar;
-        g_BaselineRate = port.MaxSampleRate;
-        g_BaselinePolling = port.PollingEnabled;
-        g_BaselineIgnoreFocus = port.IgnoreFocusForGamePads;
-        g_Nonce = nonce;
-        g_Map = expectedMap;
-        g_Deadline = Time::Now + uint(ttl);
-        g_UsedNonces.InsertLast(nonce);
-        if (!WriteJournal("baseline", "acquire")) {
-            RejectRequest("baseline-journal-failed"); return;
-        }
-        g_RestorePending = true;
-        port.FakeInputLagAvg = 0;
-        port.FakeInputLagVar = 0.0f;
-        if (port.FakeInputLagAvg != 0 || port.FakeInputLagVar != 0.0f) {
-            RejectRequest("apply-readback-failed"); return;
-        }
-        g_LeaseActive = true;
-        if (!WriteJournal("applied", "acquire")) {
-            RejectRequest("applied-journal-failed"); return;
-        }
-        auto response = MakeReply("applied");
-        response["baseline_avg"] = g_BaselineAvg;
-        response["baseline_var"] = g_BaselineVar;
-        response["ttl_ms"] = ttl;
-        auto actual = ReadSettings(port);
-        response["actual"] = actual;
-        if (!Send(response)) Disconnect("write-failed");
-        return;
+    return "";
+}
+
+bool HasAcquisitionFields(Json::Value@ request) {
+    string[] keys = {"protocol", "op", "sequence", "nonce", "profile",
+        "controller_mutex_held", "expected_map_uid", "ttl_ms", "expected_baseline"};
+    string[] baselineKeys = {"avg", "var"};
+    return HasExactKeys(request, keys) && HasExactKeys(request["expected_baseline"], baselineKeys)
+        && request["nonce"].GetType() == Json::Type::String
+        && request["profile"].GetType() == Json::Type::String
+        && request["controller_mutex_held"].GetType() == Json::Type::String
+        && request["expected_map_uid"].GetType() == Json::Type::String
+        && request["ttl_ms"].GetType() == Json::Type::Number
+        && request["expected_baseline"]["avg"].GetType() == Json::Type::Number
+        && request["expected_baseline"]["var"].GetType() == Json::Type::Number;
+}
+
+string ValidateAcquisition(Json::Value@ request, CInputPort@ port) {
+    if (!HasAcquisitionFields(request)) return "exact-acquire-shape-required";
+    if (g_LeaseActive || g_RestorePending) return "already-active";
+    string nonce = string(request["nonce"]);
+    if (!CanUseNonce(nonce)) return "nonce-replay-or-invalid";
+    string profile = string(request["profile"]);
+    string mutex = string(request["controller_mutex_held"]);
+    string expectedMap = string(request["expected_map_uid"]);
+    int ttl = request["ttl_ms"];
+    double ttlExact = request["ttl_ms"];
+    if (profile != PROFILE_NAME || mutex != MUTEX
+        || expectedMap.Length == 0 || expectedMap.Length > 128
+        || ttl <= 0 || double(ttl) != ttlExact || uint(ttl) > MAX_TTL_MS) {
+        return "profile-scope-or-ttl-invalid";
     }
+    if (port is null || !port.IsFocused || CurrentMapUid() != expectedMap) {
+        return "focus-map-or-port-unavailable";
+    }
+    int avg = request["expected_baseline"]["avg"];
+    double avgExact = request["expected_baseline"]["avg"];
+    float variance = request["expected_baseline"]["var"];
+    if (avg < 0 || double(avg) != avgExact || uint(avg) != port.FakeInputLagAvg || variance != port.FakeInputLagVar) {
+        return "baseline-changed";
+    }
+    return "";
+}
+
+void Acquire(Json::Value@ request) {
+    auto port = CurrentPort();
+    string error = ValidateAcquisition(request, port);
+    if (error.Length > 0) { RejectRequest(error); return; }
+    int ttl = request["ttl_ms"];
+    @g_InputPort = port;
+    g_Baseline.Read(port);
+    g_Nonce = string(request["nonce"]);
+    g_Map = string(request["expected_map_uid"]);
+    g_Deadline = Time::Now + uint(ttl);
+    g_UsedNonces.InsertLast(g_Nonce);
+    if (!WriteJournal("baseline", "acquire")) {
+        RejectRequest("baseline-journal-failed"); return;
+    }
+    g_PendingJournalAttempted = false;
+    g_RestorePending = true;
+    port.FakeInputLagAvg = 0;
+    port.FakeInputLagVar = 0.0f;
+    if (port.FakeInputLagAvg != 0 || port.FakeInputLagVar != 0.0f) {
+        RejectRequest("apply-readback-failed"); return;
+    }
+    g_LeaseActive = true;
+    if (!WriteJournal("applied", "acquire")) {
+        RejectRequest("applied-journal-failed"); return;
+    }
+    auto response = MakeReply("applied");
+    response["baseline_avg"] = g_Baseline.avg;
+    response["baseline_var"] = g_Baseline.variance;
+    response["ttl_ms"] = ttl;
+    auto actual = ReadSettings(port);
+    response["actual"] = actual;
+    if (!Send(response)) Disconnect("write-failed");
+}
+
+void SendStatus() {
+    auto response = MakeReply("active");
+    auto actual = ReadSettings(g_InputPort);
+    response["actual"] = actual;
+    response["actual_map_uid"] = CurrentMapUid();
+    response["deadline_Time_Now_raw"] = g_Deadline;
+    if (!Send(response)) Disconnect("write-failed");
+}
+
+void HandleActiveRequest(Json::Value@ request, const string &in op) {
     string[] activeKeys = {"protocol", "op", "sequence", "nonce"};
     if (!HasExactKeys(request, activeKeys) || request["nonce"].GetType() != Json::Type::String) {
         RejectRequest("exact-active-shape-required"); return;
@@ -262,20 +295,19 @@ void HandleRequest(const string &in text) {
     if (!g_LeaseActive || string(request["nonce"]) != g_Nonce) {
         RejectRequest("active-nonce-required"); return;
     }
-    if (op == "release") {
-        Disconnect("explicit-release");
-        return;
-    }
-    if (op == "status") {
-        auto response = MakeReply("active");
-        auto actual = ReadSettings(g_InputPort);
-        response["actual"] = actual;
-        response["actual_map_uid"] = CurrentMapUid();
-        response["deadline_Time_Now_raw"] = g_Deadline;
-        if (!Send(response)) Disconnect("write-failed");
-        return;
-    }
-    RejectRequest("unknown-operation");
+    if (op == "release") Disconnect("explicit-release");
+    else if (op == "status") SendStatus();
+    else RejectRequest("unknown-operation");
+}
+
+void HandleRequest(const string &in text) {
+    auto request = Json::Parse(text);
+    string error = ValidateEnvelope(request);
+    if (error.Length > 0) { RejectRequest(error); return; }
+    g_Sequence++;
+    string op = string(request["op"]);
+    if (op == "acquire") Acquire(request);
+    else HandleActiveRequest(request, op);
 }
 
 void StopServer(const string &in reason) {
@@ -308,9 +340,9 @@ string LeaseEndReason() {
     if (CurrentMapUid() != g_Map) return "map-changed";
     if (g_InputPort.FakeInputLagAvg != 0 || g_InputPort.FakeInputLagVar != 0.0f)
         return "profile-settings-changed";
-    if (g_InputPort.MaxSampleRate != g_BaselineRate ||
-        g_InputPort.PollingEnabled != g_BaselinePolling ||
-        g_InputPort.IgnoreFocusForGamePads != g_BaselineIgnoreFocus)
+    if (g_InputPort.MaxSampleRate != g_Baseline.sampleRate ||
+        g_InputPort.PollingEnabled != g_Baseline.polling ||
+        g_InputPort.IgnoreFocusForGamePads != g_Baseline.ignoreFocus)
         return "other-input-settings-changed";
     return "";
 }
