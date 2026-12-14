@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -45,28 +45,36 @@ def _episode_code(store: InMemoryReplayStore, episode_id: str | None) -> int:
     return code
 
 
-def validate_episode_transition(
-    store: InMemoryReplayStore, row: Transition, *, single_endpoint: bool = False
-) -> None:
-    """Check a named episode while the caller holds the replay lock."""
+def validate_rollout_step(store: InMemoryReplayStore, row: Transition) -> None:
+    """A distributed episode has one endpoint, even across separate submissions."""
     if row.episode_id is None:
         return
     code = store._episode_codes_by_name.get(row.episode_id)
-    if code is None or code not in store._episode_refcounts:
+    if code is None:
         return
-    steps = store._episode_steps.get(code)
-    terminal = store._completed_prefixes.get(code, store._episode_terminal_steps.get(code))
-    if (row.step is not None) != (steps is not None or terminal is not None):
+    _validate_step_identity(store, row, code)
+    endpoint = store._completed_prefixes.get(code, store._episode_terminal_steps.get(code))
+    validate_episode_endpoint(row, store._episode_steps.get(code), endpoint)
+
+
+def _validate_step_identity(store: InMemoryReplayStore, row: Transition, code: int) -> None:
+    if row.episode_id is None or code not in store._episode_refcounts:
+        return
+    numbered = code in store._episode_steps or code in store._completed_prefixes
+    if (row.step is not None) != numbered:
         raise ValueError("Cannot mix numbered and unnumbered steps in a replay episode")
-    if row.step is None:
-        return
-    if store.contains_episode_step(row.episode_id, row.step):
+    if row.step is not None and store.contains_episode_step(row.episode_id, row.step):
         raise ValueError(
             f"duplicate replay episode step: episode={row.episode_id!r}, step={row.step}"
         )
-    if not single_endpoint:
+
+
+def validate_episode_endpoint(
+    row: Transition, steps: Collection[int] | None, endpoint: int | None
+) -> None:
+    if row.step is None:
         return
-    if terminal is not None and row.step > terminal:
+    if endpoint is not None and row.step > endpoint:
         raise ValueError("Replay step follows the episode endpoint")
     if (row.terminated or row.truncated) and steps and max(steps) > row.step:
         raise ValueError("Replay endpoint precedes an existing step")
@@ -75,7 +83,7 @@ def validate_episode_transition(
 def _previous_transition(
     store: InMemoryReplayStore, transition: Transition, episode_code: int
 ) -> TransitionId:
-    validate_episode_transition(store, transition)
+    _validate_step_identity(store, transition, episode_code)
     if episode_code < 0 or transition.step is None:
         return _previous_unindexed(store, episode_code)
     return store._episode_step(store._episode_steps.get(episode_code, {}), int(transition.step) - 1)

@@ -189,7 +189,13 @@ class _TreeColumns:
             if self.arrays[spec[1]].dtype.hasobject:
                 return tree_snapshot(value) if owned else value
             return value.copy(order="C") if owned and isinstance(value, np.ndarray) else value
-        return value.item()
+        # Reinserted demonstrations must still fit the original column. Converting
+        # e.g. np.int32 or np.float32 to a Python number would widen its dtype.
+        if type(value) in (np.int64, np.float64, np.complex128, np.bool_):
+            return value.item()
+        if owned and isinstance(value, (np.void, np.ndarray)):
+            return tree_snapshot(value)
+        return value
 
     def snapshot(self, slots: slice | np.ndarray[Any, np.dtype[np.int64]]) -> dict[str, Any]:
         return {

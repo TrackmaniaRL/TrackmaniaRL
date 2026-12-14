@@ -10,7 +10,7 @@ from typing import Any
 
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.replay.store import InMemoryReplayStore
-from trackmaniarl.core.replay.store_index import validate_episode_transition
+from trackmaniarl.core.replay.store_index import validate_episode_endpoint, validate_rollout_step
 from trackmaniarl.core.replay.store_validation import ReplaySchema, validate_info
 from trackmaniarl.distributed.coordinator_ingest import replay_info_for_transition
 from trackmaniarl.distributed.coordinator_support import snapshot_value
@@ -33,11 +33,8 @@ class _PendingEpisode:
             raise ValueError("Cannot mix numbered and unnumbered steps in a replay episode")
         if row.step in self.steps:
             raise ValueError("duplicate replay episode step")
-        if self.endpoint is not None and row.step > self.endpoint:
-            raise ValueError("Replay step follows the episode endpoint")
+        validate_episode_endpoint(row, self.steps, self.endpoint)
         if row.terminated or row.truncated:
-            if self.steps and max(self.steps) > row.step:
-                raise ValueError("Replay endpoint precedes an existing step")
             self.endpoint = row.step
         self.steps.add(row.step)
 
@@ -81,7 +78,7 @@ class ReplayAdmission:
             try:
                 for row in rows:
                     schema.validate(row)
-                    validate_episode_transition(store, row, single_endpoint=True)
+                    validate_rollout_step(store, row)
                     if row.episode_id is not None:
                         self._pending[row.episode_id].add(row)
                     self._rows += 1

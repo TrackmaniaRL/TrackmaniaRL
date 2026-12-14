@@ -150,6 +150,17 @@ def test_actor_demos_reserve_their_share_and_cancel_on_failed_writes() -> None:
         admission.reserve(store, [transition_to_wire(_row(2, demo=True))])
 
 
+def test_restored_admission_rejects_steps_after_an_evicted_endpoint() -> None:
+    store = InMemoryReplayStore(2)
+    store.append(_row(1, terminal=True))
+    store.append(_row(0))
+    store.append(replace(_row(0), episode_id="A/s/1"))
+    restored = InMemoryReplayStore(2)
+    restored.load_state_dict(store.state_dict())
+    with pytest.raises(ValueError, match="endpoint"):
+        ReplayAdmission().reserve(restored, [transition_to_wire(_row(2))])
+
+
 @pytest.mark.parametrize("drain", [True, False])
 def test_pending_and_resident_episode_guards_survive_prune(tmp_path: Path, *, drain: bool) -> None:
     with _coordinator(tmp_path, 8) as c:

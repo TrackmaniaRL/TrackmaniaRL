@@ -57,6 +57,49 @@ def test_object_array_equality_cannot_interrupt_a_link_on_wrap() -> None:
         np.testing.assert_array_equal(active.get([1])[0].next_observation[0], [2, 2])
 
 
+def test_protected_demo_keeps_numpy_scalar_dtypes_when_reinserted() -> None:
+    store = InMemoryReplayStore(4)
+    for i in range(5):
+        store.append(
+            replace(
+                _row(i),
+                observation=np.float32(i),
+                next_observation=np.float32(i + 1),
+                action=np.int32(i),
+                info={"is_demo": i == 0},
+            )
+        )
+    restored = _assert_roundtrip(store)
+    (demo,) = [row for row in restored.get(restored.available_ids()) if row.info["is_demo"]]
+    assert (demo.step, demo.observation.dtype, demo.action.dtype) == (0, np.float32, np.int32)
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_restore_remembers_evicted_steps_until_the_episode_leaves_replay(
+    order: tuple[int, int],
+) -> None:
+    store = InMemoryReplayStore(2)
+    for i in order:
+        store.append(replace(_row(i), terminated=i == 1))
+    store.append(_row(0, "other"))
+    restored = _assert_roundtrip(store)
+    with pytest.raises(ValueError, match="duplicate"):
+        restored.append(_row(order[0]))
+    restored.append(_row(1, "other"))
+    assert not restored.contains_episode_step("run", order[0])
+
+
+def test_old_checkpoint_still_rebuilds_complete_episode_from_resident_steps() -> None:
+    store = InMemoryReplayStore(2)
+    store.append(replace(_row(0), terminated=True))
+    snapshot = store.state_dict()
+    snapshot.pop("completed_prefixes", None)
+    restored = InMemoryReplayStore(2)
+    restored.load_state_dict(snapshot)
+    with pytest.raises(ValueError, match="duplicate"):
+        restored.append(_row(0))
+
+
 def test_rejected_override_and_mixed_numbering_restore_are_atomic() -> None:
     source = InMemoryReplayStore(4)
     for i in (0, 3):
@@ -68,6 +111,9 @@ def test_rejected_override_and_mixed_numbering_restore_are_atomic() -> None:
         ("next_overrides", {0: np.ones(3), 1: 4}),
         ("steps", np.array([0, -1], dtype=np.int64)),
         ("episode_names", {0: "run", 1: "unused"}),
+        ("completed_prefixes", {0: 0}),
+        ("completed_prefixes", {1: 1}),
+        ("completed_prefixes", {0: 4}),
     ):
         with pytest.raises(ValueError, match=r"(?i)replay"):
             target.load_state_dict({**source.state_dict(), key: changed})

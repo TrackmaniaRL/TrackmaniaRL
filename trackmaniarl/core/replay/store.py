@@ -188,7 +188,7 @@ class InMemoryReplayStore:
         self._link_previous(context.previous_id, context.transition_id, transition.observation)
         if context.episode_code >= 0 and transition.step is not None:
             self._register_episode_step(
-                context.episode_code, transition.step, context.transition_id
+                context.episode_code, int(transition.step), context.transition_id
             )
         self._next_index += 1
         self._size = min(self.capacity, self._size + 1)
@@ -377,12 +377,6 @@ class InMemoryReplayStore:
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         store_state.load_state_dict(self, state)
-
-    def _rebuild_reference_state(self) -> None:
-        store_state._rebuild_reference_state(self)
-
-    def _rebuild_episode_steps(self) -> None:
-        store_state._rebuild_episode_steps(self)
 
     def eligible_transition_ids(self, n_step: int) -> list[TransitionId]:
         return store_queries.eligible_transition_ids(self, n_step)

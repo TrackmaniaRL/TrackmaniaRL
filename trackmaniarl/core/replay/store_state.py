@@ -12,6 +12,7 @@ from trackmaniarl.core.pytree import tree_snapshot
 from trackmaniarl.core.replay.store_checkpoint_validation import validate_links, validate_snapshot
 from trackmaniarl.core.replay.store_pace import remember_pace, validate_episode_sampling_paces
 from trackmaniarl.core.replay.store_support import _is_demo, _TreeColumns
+from trackmaniarl.core.replay.store_validation import replay_index
 
 if TYPE_CHECKING:
     from trackmaniarl.core.replay.store import InMemoryReplayStore
@@ -66,6 +67,7 @@ def _empty_state(store: InMemoryReplayStore) -> dict[str, Any]:
         "size": store._size,
         "next_index": store._next_index,
         "episode_names": dict(store._episode_names),
+        "completed_prefixes": dict(store._completed_prefixes),
         "episode_sampling_paces": {**store._episode_sampling_paces, **store._pending_paces},
         "next_overrides": tree_snapshot(store._next_overrides),
         "info": tree_snapshot(store._info),
@@ -129,10 +131,8 @@ def load_state_dict(store: InMemoryReplayStore, state: Mapping[str, Any]) -> Non
         _restore_entries(candidate, state)
     _restore_metadata(candidate, state)
     validate_links(candidate)
-    candidate._rebuild_reference_state()
-    if candidate._episode_refcounts.keys() != candidate._episode_names.keys():
-        raise ValueError("Unreferenced episode name in replay checkpoint")
-    candidate._rebuild_episode_steps()
+    _rebuild_row_indexes(candidate)
+    _restore_completed_prefixes(candidate, state)
     with store._lock:
         for name, value in vars(candidate).items():
             if name not in {"_lock", "_revision", "_changes"}:
@@ -221,26 +221,18 @@ def _restore_metadata(store: InMemoryReplayStore, state: Mapping[str, Any]) -> N
     store._info = tree_snapshot(state["info"])
 
 
-def _rebuild_reference_state(store: InMemoryReplayStore) -> None:
-    for transition_id in range(store._next_index - store._size, store._next_index):
+def _rebuild_row_indexes(store: InMemoryReplayStore) -> None:
+    for transition_id in store.available_id_range():
         slot = transition_id % store.capacity
-        code = int(store._episode_codes[slot])
-        if code >= 0:
-            store._episode_refcounts[code] = store._episode_refcounts.get(code, 0) + 1
         is_demo = _is_demo(store._info.get(transition_id, {}))
         store._demo_flags[slot] = is_demo
         store._demo_count += int(is_demo)
-
-
-def _rebuild_episode_steps(store: InMemoryReplayStore) -> None:
-    store._episode_steps.clear()
-    store._episode_terminal_steps.clear()
-    store._completed_prefixes.clear()
-    for transition_id in range(store._next_index - store._size, store._next_index):
-        slot = transition_id % store.capacity
         code = int(store._episode_codes[slot])
+        if code < 0:
+            continue
+        store._episode_refcounts[code] = store._episode_refcounts.get(code, 0) + 1
         step = int(store._steps[slot])
-        if code < 0 or step < 0:
+        if step < 0:
             continue
         steps = store._episode_steps.setdefault(code, {})
         if step in steps:
@@ -248,8 +240,46 @@ def _rebuild_episode_steps(store: InMemoryReplayStore) -> None:
         steps[step] = transition_id
         if store._terminated[slot] or store._truncated[slot]:
             store._episode_terminal_steps[code] = step
+    if store._episode_refcounts.keys() != store._episode_names.keys():
+        raise ValueError("Unreferenced episode name in replay checkpoint")
     for code, steps in store._episode_steps.items():
         if len(steps) != store._episode_refcounts[code]:
             raise ValueError("Mixed numbered and unnumbered steps in replay checkpoint")
+
+
+def _restore_completed_prefixes(store: InMemoryReplayStore, state: Mapping[str, Any]) -> None:
+    """Keep deduplication valid even if the ring evicted the endpoint first."""
+    prefixes = state.get("completed_prefixes", {})
+    if not isinstance(prefixes, Mapping):
+        raise ValueError("Replay completed_prefixes must be a mapping")
+    available_evictions = store._next_index - store._size
+    for key, value in prefixes.items():
+        code = replay_index(key, "episode code")
+        endpoint = replay_index(value, "completed endpoint")
+        if code not in store._episode_steps or endpoint >= state["capacity"]:
+            raise ValueError("Invalid completed replay episode")
+        available_evictions -= _restore_completed_episode(store, code, endpoint)
+        if available_evictions < 0:
+            raise ValueError("Completed replay episodes exceed the available history")
+    # Older snapshots can only reconstruct fully resident episodes.
     for code in tuple(store._episode_terminal_steps):
         store._release_completed_episode(code)
+
+
+def _restore_completed_episode(store: InMemoryReplayStore, code: int, endpoint: int) -> int:
+    """Keep later disconnected fragments indexed and count the evicted steps."""
+    steps = store._episode_steps[code]
+    covered = [step for step in steps if step <= endpoint]
+    for step in covered:
+        slot = steps.pop(step) % store.capacity
+        if store._demo_flags[slot]:
+            raise ValueError("Completed replay prefix contains a protected demonstration")
+        if step == endpoint and not (store._terminated[slot] or store._truncated[slot]):
+            raise ValueError("Completed replay episode has a nonterminal endpoint")
+    if not steps:
+        del store._episode_steps[code]
+    terminal = store._episode_terminal_steps.get(code)
+    if terminal is not None and terminal <= endpoint:
+        del store._episode_terminal_steps[code]
+    store._completed_prefixes[code] = endpoint
+    return endpoint + 1 - len(covered)
