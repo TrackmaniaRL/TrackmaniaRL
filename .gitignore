@@ -194,7 +194,7 @@ trackmaniarl/wandb/
 tmrl/wandb/
 **/wandb/
 
-# Local campaigns and scratch runs. Published reproductions live in benchmarks/.
+# Local campaigns, map-specific settings and scratch runs.
 /experiments/
 
 config.json

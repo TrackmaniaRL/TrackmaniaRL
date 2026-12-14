@@ -163,13 +163,7 @@ trackmaniarl = ["trackmania/native_headless/_runtime/native_input_v7/build-recei
 target-version = "py312"
 line-length = 100
 src = ["."]
-extend-exclude = [
-    ".pytest-*",
-    # Byte-pinned source snapshots: changing formatting changes provenance.
-    "tools/tmrl_native1164/environment.py",
-    "tools/tmrl_native1164/multi_goal.py",
-    "tools/tmrl_native1164/orientation.py",
-]
+extend-exclude = [".pytest-*"]
 
 [tool.ruff.lint]
 select = [
@@ -198,11 +192,6 @@ ignore = [
 # RUF022 (__all__ sort) defaults to "unsafe"; allow it under `ruff check --fix` / `uv run poe fmt`.
 extend-safe-fixes = ["RUF022"]
 
-[tool.ruff.lint.per-file-ignores]
-# Historical, repository-only experiment scripts are not the typed library API.
-"tools/record_rl1168/*.py" = ["ANN", "PLR0913", "PT009", "PT011", "E501", "RUF001", "N818"]
-"tools/vision_qr1167/*.py" = ["ANN", "PLR0913"]
-
 [tool.ruff.lint.pylint]
 max-args = 3
 
@@ -213,7 +202,7 @@ addopts = [
     "--strict-markers",
 ]
 cache_dir = ".pytest-cache/cache"
-testpaths = ["tests", "tools/record_rl1168", "tools/tmrl_native1164/test_contract.py"]
+testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]

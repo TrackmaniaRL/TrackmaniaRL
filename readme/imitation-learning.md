@@ -10,21 +10,15 @@ replay. Test the cloned policy in closed loop before transferring compatible
 encoder and temporal weights to an RL run.
 
 <p align="center">
-  <img src="../docs/diagrams/imitation-learning-preview.svg" alt="Behavior cloning, closed-loop gate and RL warm-start" width="900">
+  <img src="../docs/diagrams/previews/imitation-learning.svg" alt="Behavior cloning, closed-loop gate and RL warm-start" width="900">
 </p>
-
-[Editable diagram](../docs/diagrams/imitation-learning.excalidraw) ·
-[local preview](../docs/diagrams/imitation-learning-preview.html)
 
 The timing path has a separate diagram because timestamp calibration, label
 lead and closed-loop correction solve different problems:
 
 <p align="center">
-  <img src="../docs/diagrams/demonstration-timing-preview.svg" alt="Demonstration telemetry, decision windows, action lead and replay offset" width="900">
+  <img src="../docs/diagrams/previews/demonstration-timing.svg" alt="Demonstration telemetry, decision windows, action lead and replay offset" width="900">
 </p>
-
-[Editable timing diagram](../docs/diagrams/demonstration-timing.excalidraw) ·
-[local timing preview](../docs/diagrams/demonstration-timing-preview.html)
 
 ## Data contract
 

@@ -139,7 +139,7 @@ jobs:
         id: validated
         shell: bash
         run: |
-          uv run --isolated --no-project --with packaging==26.0 python scripts/check_distribution.py --tag "$GITHUB_REF_NAME" --release-commit "$GITHUB_SHA" --write-checksums --sbom-root sbom-root
+          uv run --isolated --no-project --with packaging==26.0 python scripts/release/check_distribution.py --tag "$GITHUB_REF_NAME" --release-commit "$GITHUB_SHA" --write-checksums --sbom-root sbom-root
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Upload the canonical release distribution
@@ -188,14 +188,14 @@ jobs:
           digest-mismatch: error
 
       - name: Verify distribution contents and checksums
-        run: uv run --isolated --no-project --with packaging==26.0 python scripts/check_distribution.py --tag "${{ github.ref_name }}" --release-commit "${{ github.sha }}" --verify-checksums
+        run: uv run --isolated --no-project --with packaging==26.0 python scripts/release/check_distribution.py --tag "${{ github.ref_name }}" --release-commit "${{ github.sha }}" --verify-checksums
 
       - name: Verify source distribution test parity
         if: runner.os == 'Linux'
         shell: bash
         run: |
           uv export --quiet --locked --group dev --prune torch --prune vgamepad --no-header --no-annotate --no-emit-project --output-file "$RUNNER_TEMP/dev.txt"
-          uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with-requirements "$RUNNER_TEMP/dev.txt" python scripts/check_sdist.py dist/*.tar.gz
+          uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with-requirements "$RUNNER_TEMP/dev.txt" python scripts/release/check_sdist.py dist/*.tar.gz
 
       - name: Verify wheel CLI on Linux
         if: runner.os == 'Linux'
@@ -232,7 +232,7 @@ jobs:
           cd "$test_dir"
           uv run --isolated --no-project --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with "$wheel" trackmaniarl init "$agent_dir"
           uv lock --directory "$agent_dir" --find-links "$GITHUB_WORKSPACE/dist"
-          uv run --isolated --no-project --no-config python "$GITHUB_WORKSPACE/scripts/check_starter_lock.py" "$agent_dir" "$wheel"
+          uv run --isolated --no-project --no-config python "$GITHUB_WORKSPACE/scripts/release/check_starter_lock.py" "$agent_dir" "$wheel"
 
       - name: Verify wheel CLI and generated project on Windows
         if: runner.os == 'Windows'
@@ -254,7 +254,7 @@ jobs:
             Pop-Location
           }
           uv lock --directory "$agentDir" --find-links (Resolve-Path dist)
-          uv run --isolated --no-project --no-config python scripts/check_starter_lock.py "$agentDir" "$wheel"
+          uv run --isolated --no-project --no-config python scripts/release/check_starter_lock.py "$agentDir" "$wheel"
           $lock = Get-Content (Join-Path $agentDir "uv.lock") -Raw
           if ($lock -match 'download(?:-r2)?\.pytorch\.org/whl/cu[0-9]+' -or $lock -match 'torch-[^"\s]*%2Bcu') {
             throw "generated Windows project resolved a CUDA Torch wheel"
@@ -266,7 +266,7 @@ jobs:
       - name: Exercise installed starter on Linux
         if: runner.os == 'Linux'
         shell: bash
-        run: uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with ./dist/*.whl python scripts/smoke_installed.py
+        run: uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with ./dist/*.whl python scripts/release/smoke_installed.py
 
       - name: Exercise installed starter on Windows
         if: runner.os == 'Windows'
@@ -274,7 +274,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $wheel = (Get-ChildItem dist -Filter *.whl -File | Select-Object -First 1).FullName
-          uv run --isolated --no-project --no-config --index "$env:TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$env:TORCH_CPU_VERSION" --with "$wheel" python scripts/smoke_installed.py
+          uv run --isolated --no-project --no-config --index "$env:TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$env:TORCH_CPU_VERSION" --with "$wheel" python scripts/release/smoke_installed.py
 
   attest-publish:
     name: Attest and publish canonical bytes

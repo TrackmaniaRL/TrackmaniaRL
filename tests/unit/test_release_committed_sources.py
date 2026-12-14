@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import check_distribution
+from scripts.release import check_distribution
 
 
 def _git(*args: str) -> str:

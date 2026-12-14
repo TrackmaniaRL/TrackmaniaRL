@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from scripts import verify_soak
+from scripts.soak import verify_run
 
 RUN_FINGERPRINT = "c" * 64
 
@@ -268,7 +268,7 @@ def _load_jsonl(path: Path) -> list[dict[str, object]]:
 
 def test_verify_soak_writes_passed_report_with_resume_and_hashes(tmp_path: Path) -> None:
     run_dir = _bundle(tmp_path)
-    report = verify_soak.verify_run(run_dir)
+    report = verify_run(run_dir)
     view = ReportView(report)
 
     assert report["status"] == "passed"
@@ -314,7 +314,7 @@ def _check_changed_fingerprint(tmp_path: Path) -> None:
     _json_object(registrations[-1]["payload"])["run_fingerprint"] = "d" * 64
     EvidenceBundleBuilder(tmp_path)._write_jsonl("events.jsonl", events)
 
-    report = verify_soak.verify_run(run_dir)
+    report = verify_run(run_dir)
     view = ReportView(report)
     assert report["status"] == "failed"
     assert view.section("identities")["run_fingerprint"] is None
@@ -328,7 +328,7 @@ def _check_wrong_checkpoint(tmp_path: Path) -> None:
     evaluation["checkpoint"] = "checkpoints/distributed-update-00000100.pt"
     path.write_text(json.dumps(evaluation), encoding="utf-8")
 
-    report = verify_soak.verify_run(run_dir)
+    report = verify_run(run_dir)
 
     assert report["status"] == "failed"
     assert not ReportView(report).check("benchmark_checkpoint_binding")

@@ -104,11 +104,8 @@ protocol validation, while declared incompatible pairs fail during resolution.
 before training:
 
 <p align="center">
-  <img src="../docs/diagrams/model-composition-preview.svg" alt="Composable value model, FQF target path and optimizer separation" width="900">
+  <img src="../docs/diagrams/previews/model-composition.svg" alt="Composable value model, FQF target path and optimizer separation" width="900">
 </p>
-
-[Editable diagram](../docs/diagrams/model-composition.excalidraw) ·
-[local preview](../docs/diagrams/model-composition-preview.html)
 
 | Algorithm | Head | Strategy | Optimizers |
 | --- | --- | --- | --- |

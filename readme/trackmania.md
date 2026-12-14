@@ -97,11 +97,8 @@ is sufficient for training.
 Install it once per game installation. You can reuse it across Python projects.
 
 <p align="center">
-  <img src="../docs/diagrams/trackmania-integration-preview.svg" alt="Trackmania and signed Openplanet plugin integration boundary" width="900">
+  <img src="../docs/diagrams/previews/trackmania-integration.svg" alt="Trackmania and signed Openplanet plugin integration boundary" width="900">
 </p>
-
-[Editable integration diagram](../docs/diagrams/trackmania-integration.excalidraw) ·
-[local preview](../docs/diagrams/trackmania-integration-preview.html)
 
 The generated `run.yaml` selects the control device explicitly:
 
@@ -533,7 +530,7 @@ For a TrackMania-facing release, run the Windows smoke preflight and the
 configured benchmark on the real game. Treat telemetry or controller errors as
 a release blocker. A multi-hour Windows soak with a resumed checkpoint is
 recommended when changing runtime, transport or checkpointing behavior. Use
-`scripts/verify_soak.py` to produce `soak-report.json` for that extended
+`python -m scripts.soak artifacts/<run-id>` to produce `soak-report.json` for that extended
 evidence.
 
 ## Connection troubleshooting

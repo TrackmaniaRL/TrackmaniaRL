@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import html
-import json
 import re
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from functools import lru_cache
 from io import StringIO
 from typing import Any
@@ -21,23 +20,6 @@ from docs.diagrams.render_common import (
     text_width,
     wrap,
 )
-
-HTML_STYLE = (
-    "body{margin:0;background:#e2e8f0;font-family:system-ui}main{padding:24px}"
-    ".canvas{max-width:1000px;margin:auto;background:white;border:1px solid #dce3ea;"
-    "border-radius:12px;overflow:hidden}"
-    "svg{display:block;width:100%;height:auto}button{position:fixed;right:24px;bottom:24px;"
-    "padding:12px 18px;border:0;border-radius:9px;background:#1864ab;color:white;"
-    "font-weight:700;cursor:pointer}"
-)
-
-
-@dataclass(frozen=True, slots=True)
-class PreviewDocument:
-    spec: dict[str, Any]
-    svg: str
-    scene: dict[str, Any]
-    stem: str
 
 
 def _svg_text(label: str, layout: TextLayout) -> str:
@@ -247,34 +229,3 @@ def _svg_note(note: dict[str, Any]) -> list[str]:
         _svg_text(note["text"], layout).replace("<tspan ", '<tspan font-weight="600" ', 1),
         "</g>",
     ]
-
-
-def _download_script(stem: str) -> str:
-    return (
-        "document.getElementById('download').onclick=()=>{"
-        "const data=JSON.parse(document.getElementById('scene').textContent);"
-        "const a=document.createElement('a');"
-        "a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],"
-        "{type:'application/json'}));"
-        f"a.download='{stem}.excalidraw';a.click();}};"
-    )
-
-
-def render_html(preview: PreviewDocument) -> str:
-    # Script contents are raw text: HTML entities would corrupt JSON.parse.
-    # Escape '<' as JSON instead, so labels cannot close the script element.
-    encoded = json.dumps(preview.scene, ensure_ascii=False).replace("<", "\\u003c")
-    script = _download_script(preview.stem)
-    return "\n".join(
-        (
-            "<!doctype html>",
-            '<html lang="en"><head><meta charset="utf-8">',
-            '<meta name="viewport" content="width=device-width,initial-scale=1">',
-            f"<title>{html.escape(preview.spec['title'])}</title>"
-            f"<style>{HTML_STYLE}</style></head>",
-            f'<body><main><div class="canvas">{preview.svg}</div></main>',
-            '<button id="download">Download editable diagram</button>',
-            f'<script id="scene" type="application/json">{encoded}</script>',
-            f"<script>{script}</script></body></html>",
-        )
-    )

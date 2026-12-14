@@ -36,8 +36,7 @@ install the `distributed` extra from the same wheel, for example
 `python -m pip install '/path/to/trackmaniarl-1.5.0-py3-none-any.whl[distributed]'`.
 Choose a Torch installation appropriate for your host separately if the default does not match
 its CPU or CUDA setup. See the [Python quickstart](python-quickstart.md) for
-normal installation and [engineering tools](../benchmarks/headless_diagnostics/README.md)
-for the distinction between packaged components and repository-only diagnostics.
+normal installation.
 
 The package does not include game assets, native binaries, private build receipts
 or qualified event references. The caller supplies and qualifies these inputs.
@@ -364,6 +363,5 @@ strings while retaining NumPy arrays on load and the restricted weights-only
 reader. Old checkpoints load. New arrays require this reader; older releases
 are not assumed to understand the new restore helper.
 
-See [measured results and their limits](../docs/benchmarks/full-qr-headless.md).
-Published package names differ from the frozen laboratory source paths. Preserve
-old deployments and checkpoints; do not silently resume a renamed configuration.
+Preserve the deployed source and matching configuration with each checkpoint.
+Check the training fingerprint before resuming.

@@ -172,5 +172,5 @@ delay observations and control decisions. `--reject-telemetry-skips` rejects the
 whole evaluation. It never removes individual slow attempts.
 
 More detail: [evaluation architecture](../docs/library-architecture.md#checkpoints-and-evaluation),
-[recording](../docs/recording.md) and [troubleshooting](../docs/troubleshooting.md).
+[recording](driving-workflows.md#record-a-benchmark) and [troubleshooting](../docs/troubleshooting.md).
 

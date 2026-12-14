@@ -1,9 +1,8 @@
 # Algorithms
 
 TrackmaniaRL 1.5.0 supports DQN, QR-DQN, IQN, FQF, PPO, SAC, TQC and base
-SD-SAC with RunSpec 2.0. The campaign operator reports map finishes for
-all eight and for REDQ, which remains experimental. See the
-[support guide](../docs/support-status.md) for the conditions of those runs.
+SD-SAC with RunSpec 2.0. REDQ remains experimental. See the
+[support guide](../docs/support-status.md) for validation requirements.
 Performance can change with the training seed, sensor or backend.
 Each algorithm links to its closest published reference.
 
@@ -15,7 +14,7 @@ The YAML blocks below are deliberately labelled **fragments**. Merge the shown
 keys into a complete RunSpec 2.0 file. Keep the environment, evaluator, map,
 geometry, logging and distributed sections from the generated project unless
 the fragment replaces them. See the [configuration guide](configuration.md),
-[replay guide](replay-and-sequences.md), [reward guide](rewards.md) and
+[replay guide](replay-and-sequences.md), [reward guide](../docs/reward-function.md) and
 [imitation-learning guide](imitation-learning.md) for those shared contracts.
 
 ## Generated Trackmania configurations
@@ -430,8 +429,7 @@ training:
 ### REDQ / RandomizedEnsembleSAC
 
 **Status and intuition.** `RandomizedEnsembleSAC` is an experimental
-REDQ-style SAC learner. The campaign operator reports map finishes.
-No independently verified time or success rate is asserted here.
+REDQ-style SAC learner.
 The learner trains every critic against the minimum of a randomly selected
 target subset and updates the actor on the ensemble mean at a configurable
 interval. It uses a fixed scalar or one temperature per action. `TelemetryRedqModelFactory`
@@ -679,8 +677,6 @@ Existing `critic/td_rmse` remains the mean-value residual for continuity.
 baseline before comparing action preferences. `critic/mean_greedy_twin_agreement`
 reports how often both critics select the mean critic's best action. High actor
 agreement with the mean critic alone does not establish correct action values.
-See [the October 21 follow-up](../docs/reviews/2026-10-21-sd-sac-followup.md) for
-the held-episode diagnostic and its limitations.
 
 **Contract.** The custom model exposes `actor`, `q1` and `q2`. The actor must
 provide `probabilities(observation)` and categorical sampling, while each critic

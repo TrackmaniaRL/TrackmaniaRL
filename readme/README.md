@@ -2,14 +2,8 @@
 
 ![TrackmaniaRL logo](../docs/assets/trackmaniarl-logo.png)
 
-The [changelog](../CHANGELOG.md) tracks package versions. The configuration
-and checkpoint schemas both remain at 2.0. Historical reviews and benchmarks
-refer to the versions used for those runs.
-
-## Start here
-
-The [verification report](../docs/reviews/1.5.0-verification.md)
-lists the CPU tests and the checks that still need a game or GPU.
+The [changelog](../CHANGELOG.md) tracks releases. See the [support matrix](../docs/support-status.md)
+for compatibility and the [diagram gallery](../docs/diagrams/README.md) for a visual overview.
 
 ## Tutorials: learn by doing
 
@@ -34,21 +28,14 @@ lists the CPU tests and the checks that still need a game or GPU.
   train with demonstrations.
 - [Camera policies and evaluation](driving-workflows.md) cover IQN initialization,
   nearest-neighbor action filtering and checking saved benchmark trials.
-- [Benchmark reproductions](../benchmarks/README.md) include map-specific settings,
-  run planning and report generation for use from a source checkout.
+- [Compare training runs](../scripts/study/README.md) on your own maps from a source checkout.
 - [Imitation learning](imitation-learning.md): record demonstrations and use BC,
   DAgger or recovery workflows.
 - [Performance](performance.md), [observability](observability.md) and
   [troubleshooting](../docs/troubleshooting.md): investigate training, capture,
   telemetry, controller and device problems.
-- [Recording](../docs/recording.md): capture optional video evidence of a benchmark.
-- [Development](development.md): add components, run checks and prepare releases.
-- [Roadmap](../docs/roadmap.md): proposed multi-map evaluation and maintenance work.
-
-## Extending and maintaining the library
-
-Use the [SDK guide](sdk.md) for component contracts and the [development
-guide](development.md) for testing and release workflows.
+- [Benchmark recording](driving-workflows.md#record-a-benchmark) covers video capture on Windows.
+- [Development](development.md) covers the repository map, scripts and release checks.
 
 ## Reference: look up details
 
@@ -61,8 +48,8 @@ guide](development.md) for testing and release workflows.
   component factories, model composition and checkpoint handling.
 - [Observability](observability.md): metrics and incident signals.
 - [Support matrix](../docs/support-status.md): supported paths and their contracts.
-- [Repository layout](../docs/repository-layout.md): where to find the package,
-  examples, tests and local experiment data.
+- [Episode metrics and recovery](../docs/episode-metric-provenance.md) explains how
+  distributed training records map to rollouts and checkpoints.
 
 ## Explanations: understand how it works
 

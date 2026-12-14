@@ -23,8 +23,7 @@ or the policy mask rules out every action the neighbors support.
 
 Use the filter only during evaluation. It rejects training requests. Before
 you start, fix the reference data, feature scales, map and rules for when the
-filter applies. The [TMRL test track benchmark](../benchmarks/tmrl_test_track/neighbors.py) uses
-complete laps from one map.
+filter applies. Use the same laps and weights for both conditions.
 
 ## Train a camera policy from recorded laps
 
@@ -39,11 +38,8 @@ history when sampling.
   frame until it has four observations.
 
 <p align="center">
-  <img src="../docs/diagrams/camera-policy-preview.svg" alt="How the GRU and four-frame camera models learn from laps and initialize IQN" width="900">
+  <img src="../docs/diagrams/previews/camera-policy.svg" alt="How the GRU and four-frame camera models learn from laps and initialize IQN" width="900">
 </p>
-
-[Editable diagram](../docs/diagrams/camera-policy.excalidraw) ·
-[local preview](../docs/diagrams/camera-policy-preview.html)
 
 Replace the synthetic map UID and reward path in both the environment and the
 evaluation map. If the reward points specify a map checksum, also supply the
@@ -156,5 +152,26 @@ and incomplete evaluations, including missing trials. If older files lack
 information about their origin, the loader lists the missing fields in
 `gaps`. The example above stops if any are missing.
 
-For planning multiple runs and exporting tables, see the
-[repository benchmarks](../benchmarks/README.md).
+To plan multiple runs and export tables, follow the
+[study guide](../scripts/study/README.md).
+
+## Record a benchmark
+
+On Windows, install FFmpeg separately and keep the game visible. The recorder
+captures the game window without audio for the entire evaluation, including
+resets and failures.
+
+```powershell
+trackmaniarl benchmark run.yaml artifacts/YOUR_RUN/checkpoints/YOUR_CHECKPOINT.pt --trials 30 --min-finish-rate 1 --record recordings/benchmark.mkv
+```
+
+Use `--ffmpeg PATH` if FFmpeg is outside your search path or `--window-title TITLE`
+if the window has another title. Choose a new output file for each run.
+The `.recording.json` sidecar stores launch time and encoding arguments,
+`.ffmpeg.log` records capture errors and `evaluation-timeline.jsonl` lists trial
+boundaries and completed results. Allow for capture latency when aligning
+video frames with the timeline.
+
+Recording consumes CPU and storage and can change telemetry quality. Keep
+capture settings consistent and report skipped frames and failed attempts.
+Use an external recorder for other display setups.

@@ -121,16 +121,16 @@ jobs:
 
       - name: Verify distribution contents
         run: |
-          uv run --isolated --no-project python scripts/check_distribution.py --release-commit "${{ github.sha }}"
+          uv run --isolated --no-project python scripts/release/check_distribution.py --release-commit "${{ github.sha }}"
           (cd dist && sha256sum -- *.whl > SHA256SUMS)
 
       - name: Verify wheel import and CLI
-        run: uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with ./dist/*.whl python scripts/smoke_installed.py
+        run: uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with ./dist/*.whl python scripts/release/smoke_installed.py
 
       - name: Verify source distribution test parity
         run: |
           uv export --quiet --locked --group dev --prune torch --prune vgamepad --no-header --no-annotate --no-emit-project --output-file "$RUNNER_TEMP/dev.txt"
-          uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with-requirements "$RUNNER_TEMP/dev.txt" python scripts/check_sdist.py dist/*.tar.gz
+          uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with-requirements "$RUNNER_TEMP/dev.txt" python scripts/release/check_sdist.py dist/*.tar.gz
 
       - name: Smoke test a fresh consumer with the newest compatible CPU wheel
         run: |
@@ -140,7 +140,7 @@ jobs:
           uv --no-config pip install --python consumer/bin/python --index-url "$TORCH_CPU_INDEX" --no-deps "torch>=2.13,!=2.14.*"
           uv --no-config pip install --python consumer/bin/python "$wheel"
           consumer/bin/python -I -c "import torch; assert torch.version.cuda is None"
-          consumer/bin/python -I "$GITHUB_WORKSPACE/scripts/smoke_installed.py"
+          consumer/bin/python -I "$GITHUB_WORKSPACE/scripts/release/smoke_installed.py"
 
       - name: Verify generated project resolves the released wheel
         run: |
@@ -149,4 +149,4 @@ jobs:
           agent_dir="$PWD/agent"
           uv run --isolated --no-project --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with "$wheel" trackmaniarl init "$agent_dir"
           uv lock --directory "$agent_dir" --find-links "$GITHUB_WORKSPACE/dist"
-          uv run --isolated --no-project --no-config python "$GITHUB_WORKSPACE/scripts/check_starter_lock.py" "$agent_dir" "$wheel"
+          uv run --isolated --no-project --no-config python "$GITHUB_WORKSPACE/scripts/release/check_starter_lock.py" "$agent_dir" "$wheel"

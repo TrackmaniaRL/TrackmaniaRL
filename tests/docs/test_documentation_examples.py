@@ -23,7 +23,7 @@ ALL_MARKDOWN_FILES = (
     ROOT / "SECURITY.md",
     *sorted((ROOT / "readme").rglob("*.md")),
     *sorted((ROOT / "docs").rglob("*.md")),
-    *sorted((ROOT / "benchmarks").rglob("*.md")),
+    *sorted((ROOT / "scripts").rglob("*.md")),
     *sorted((ROOT / "examples").rglob("*.md")),
     *sorted((ROOT / "openplanet").rglob("*.md")),
 )
@@ -190,13 +190,11 @@ def test_pypi_readme_pins_absolute_links_to_release() -> None:
     assert not failures, "\n" + "\n".join(failures)
 
 
-def test_benchmark_documentation_does_not_expose_private_wandb_links() -> None:
-    benchmark = (ROOT / "docs/benchmarks/2026-09-05-v106b-policy199840-30-trial.md").read_text(
-        encoding="utf-8"
-    )
-
-    assert "wandb.ai/dsc-pjatk-warsaw/my-trackmania-agent/runs" not in benchmark
-    assert "`il7rr7dx`" in benchmark
-    assert "`66se3dlg`" in benchmark
-    assert "https://willdabney.com/publication/r2d2/" in benchmark
-    assert "https://doi.org/10.1038/s41586-021-04357-7" in benchmark
+def test_documentation_does_not_expose_private_wandb_run_links() -> None:
+    run_link = re.compile(r"(?<![.\w])wandb\.ai/[^/\s]+/[^/\s]+/runs/", re.IGNORECASE)
+    offenders = [
+        path.relative_to(ROOT)
+        for path in ALL_MARKDOWN_FILES
+        if run_link.search(path.read_text(encoding="utf-8"))
+    ]
+    assert not offenders, f"Remove account-specific run links from {offenders}"

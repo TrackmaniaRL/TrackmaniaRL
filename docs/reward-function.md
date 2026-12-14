@@ -2,9 +2,8 @@
 
 This reference is checked against `trackmaniarl/trackmania/reward.py`,
 `reward_step.py`, `reward_components.py`, `reward_config.py` and the environment
-configuration. It describes the default library reward, not a reconstruction of
-the V108 controller experiment. The optional `neighbors` wrapper changes action
-selection and has no reward term.
+configuration. The optional nearest-neighbor filter changes action selection
+and leaves the reward calculation unchanged.
 
 `TrajectoryReward` is the built-in geometry-based time-trial objective used by
 `OpenPlanetEnvironmentFactory`. It combines an explicit task reward with two
@@ -16,11 +15,8 @@ See [configuration](../readme/configuration.md) for the complete RunSpec hierarc
 [algorithms](../readme/algorithms.md) for learner-specific constraints.
 
 <p align="center">
-  <img src="diagrams/reward-decomposition-preview.svg" alt="Trackmania reward decomposition and terminal potential reset" width="900">
+  <img src="diagrams/previews/reward-decomposition.svg" alt="Trackmania reward decomposition and terminal potential reset" width="900">
 </p>
-
-[Editable diagram](diagrams/reward-decomposition.excalidraw) ·
-[local preview](diagrams/reward-decomposition-preview.html)
 
 ## Reward equation
 

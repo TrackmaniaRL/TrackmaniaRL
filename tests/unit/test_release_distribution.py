@@ -10,7 +10,7 @@ from typing import cast
 import pytest
 import yaml
 
-from scripts import check_distribution, check_sdist, check_starter_lock
+from scripts.release import check_distribution, check_sdist, check_starter_lock
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 PINNED_ACTION = re.compile(r"[^@]+@[0-9a-f]{40}")
@@ -65,16 +65,22 @@ def test_distribution_contains_current_packaging_sources() -> None:
         for path in (REPOSITORY / "trackmaniarl").rglob("*.py")
     } <= wheel_members
     assert {f"trackmaniarl-2.0.0/{name}" for name in scaffold_modules} <= sdist_members
-    assert "trackmaniarl-2.0.0/docs/diagrams/arial-widths.json" in sdist_members
+    for path in sdist_members:
+        relative = path.split("/", maxsplit=1)[1]
+        assert (REPOSITORY / relative).is_file(), relative
     assert {
         f"trackmaniarl-2.0.0/{path}"
         for path in (
             ".github/workflows/ci.yml",
             ".github/workflows/release.yml",
-            "scripts/check_distribution.py",
-            "scripts/check_starter_lock.py",
-            "scripts/distribution_sbom.py",
-            "scripts/check_sdist.py",
+            "docs/diagrams/arial-widths.json",
+            "docs/diagrams/specs/runtime-architecture.spec.json",
+            "docs/diagrams/previews/runtime-architecture.svg",
+            "scripts/study/__main__.py",
+            "scripts/release/check_distribution.py",
+            "scripts/release/check_starter_lock.py",
+            "scripts/release/distribution_sbom.py",
+            "scripts/release/check_sdist.py",
             "readme/bc-transfer.md",
         )
     } <= sdist_members
@@ -102,7 +108,7 @@ def _assert_release_workflow_uploads_archives_and_spdx_sbom() -> None:
     assert "dist/*" not in release
     assert "SHA256SUMS.media" in release
     verify = _commands(jobs["verify-dist"])
-    assert verify.count("scripts/check_starter_lock.py") == 2
+    assert verify.count("scripts/release/check_starter_lock.py") == 2
     assert "Set-Content -Path $project" not in verify
     assert sbom["with"]["path"] == "sbom-root"
     assert sbom["with"]["format"] == "spdx-json"
@@ -173,12 +179,12 @@ def _assert_ci_workflow_uses_least_privilege_and_pinned_actions() -> None:
     )
     for job in (workflow["jobs"]["package"], _jobs()["verify-dist"]):
         commands = _commands(job)
-        assert commands.index("scripts/check_distribution.py") < commands.index(
-            "scripts/check_sdist.py"
+        assert commands.index("scripts/release/check_distribution.py") < commands.index(
+            "scripts/release/check_sdist.py"
         )
-        assert "scripts/check_sdist.py dist/*.tar.gz" in commands
+        assert "scripts/release/check_sdist.py dist/*.tar.gz" in commands
         assert commands.index("uv lock --directory") < commands.index(
-            "scripts/check_starter_lock.py"
+            "scripts/release/check_starter_lock.py"
         )
     ci = _commands(workflow["jobs"]["package"])
     assert ci.index("sha256sum -- *.whl > SHA256SUMS") < ci.index("trackmaniarl init")

@@ -2,8 +2,8 @@
 
 ## 1.5.0 (unreleased)
 
-The [verification report](docs/reviews/1.5.0-verification.md) covers CPU tests
-and the remaining hardware checks.
+See the [support matrix](docs/support-status.md) for platform requirements
+and the [development guide](readme/development.md#release-checklist) for release checks.
 
 ### Training and recovery
 
@@ -20,7 +20,9 @@ and the remaining hardware checks.
   a newer full checkpoint when resuming an older one in place.
 - Reserve space for pending demonstrations before acknowledging a batch.
   Preserve strict update order when an actor times out. Block export after
-  an interrupted optimizer cycle until the learner has been restored.
+  an interrupted optimizer cycle or incomplete PPO restore. Preserve episode
+  boundaries across replay eviction and check resume paths before reserving
+  a directory for file-backed checkpoints.
 - Validate complete BC transfers and reject duplicate held-out inputs. Publish
   recording archives without overwrites. Preserve pending updates, finish
   history and recovery evidence across interruptions.
@@ -46,8 +48,7 @@ and the remaining hardware checks.
   Check hard-link support before starting native trace collection.
 - Validate one-step soft actor-critic targets and action bounds. Use safe live
   PPO rollout resets in generated configurations. REDQ reports actor loss per
-  actual actor step and separate update counts. The operator reports map
-  finishes with REDQ. Independent verification is pending.
+  actual actor step and separate update counts. REDQ remains experimental.
   A separate [REDQ pedal experiment](readme/redq-diagnostics.md) can weight
   action entropies per axis in both objectives. The scalar default stays 0.2.
   Base SD-SAC is supported. See [algorithm details](readme/algorithms.md).
@@ -66,6 +67,16 @@ and the remaining hardware checks.
 RunSpec and checkpoint schemas remain 2.0. Resume requires a matching
 training fingerprint. A policy export is for inference only.
 
+### Source checkout
+
+- For offline study planning and reports, use [`python -m scripts.study`](scripts/study/README.md).
+  The installed `trackmaniarl benchmark` command still evaluates your policy.
+- [Development scripts](readme/development.md#repository-scripts) are grouped
+  by task. Use `python -m scripts.soak` for the Windows soak report.
+- Retired campaign runners, archived reviews and map-specific reproductions.
+  The [diagram guide](docs/diagrams/README.md) includes the editable sources,
+  SVG previews and optional Excalidraw export.
+
 ## 1.4.1
 
 - Train a camera policy from recorded laps using a GRU or four stacked
@@ -77,10 +88,8 @@ training fingerprint. A policy export is for inference only.
   ended in a crash. Keyboard and recording controllers have no rumble sensor.
 - On Windows, retry SQLite WAL initialization within the existing deadline
   when a writer exits before the system releases the journal index.
-- Run the TMRL test track benchmark from `benchmarks.tmrl_test_track`. Compare
-  game telemetry with `benchmarks.headless_diagnostics` and render videos with
-  `tools.activation_film`. Use `python -m benchmarks.single_map` to plan runs
-  and generate reports. Git now ignores the root `experiments/` directory.
+- Added source-only benchmark and video tools and ignored the root
+  `experiments/` directory.
 - Generated projects link to [TrackmaniaRL Connect](https://openplanet.dev/plugin/sac_getdata)
   in Plugin Manager. One Connect source archive now includes on-demand
   telemetry, input lag control and both vehicle capture modes. Each is

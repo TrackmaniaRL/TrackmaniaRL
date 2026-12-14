@@ -10,11 +10,8 @@ See [algorithms](algorithms.md) for learner compatibility and
 [configuration](configuration.md) for the complete field reference.
 
 <p align="center">
-  <img src="../docs/diagrams/replay-sequence-preview.svg" alt="Replay sequence window with burn-in, learning positions, n-step targets and sequence priority" width="900">
+  <img src="../docs/diagrams/previews/replay-sequence.svg" alt="Replay sequence window with burn-in, learning positions, n-step targets and sequence priority" width="900">
 </p>
-
-[Editable diagram](../docs/diagrams/replay-sequence.excalidraw) ·
-[local preview](../docs/diagrams/replay-sequence-preview.html)
 
 ## Replay choices
 

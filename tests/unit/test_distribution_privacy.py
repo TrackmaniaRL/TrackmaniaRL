@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.distribution_privacy import validate_archive_privacy, validate_member
+from scripts.release.distribution_privacy import validate_archive_privacy, validate_member
 
 
 def test_distribution_member_privacy(subtests: pytest.Subtests) -> None:

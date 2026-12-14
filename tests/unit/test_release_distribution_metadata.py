@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from scripts import build_openplanet, check_distribution
+from scripts.openplanet.build import build_connect
+from scripts.release import check_distribution
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 
@@ -19,7 +20,7 @@ def test_distribution_retains_attribution() -> None:
 
 
 def test_connect_packages_one_plugin_with_opt_in_diagnostics(tmp_path: Path) -> None:
-    with zipfile.ZipFile(build_openplanet.build_connect(tmp_path)) as plugin:
+    with zipfile.ZipFile(build_connect(tmp_path)) as plugin:
         files = plugin.namelist()
         assert [name for name in files if name.endswith("info.toml")] == ["info.toml"]
         assert [name for name in files if name.endswith("Main.as")] == ["Main.as"]

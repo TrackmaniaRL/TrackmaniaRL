@@ -72,8 +72,7 @@ Follow the [game quickstart](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v
 to install Openplanet, connect the game, build map geometry and run training and
 evaluation. For the [graph QR-DQN and IQN profiles](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/graph-recipes.md),
 start with `run-graph-qr-v1.yaml`. The [support matrix](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/docs/support-status.md)
-covers eight supported learners, including base SD-SAC. The campaign operator
-reports REDQ finishes. REDQ remains experimental pending independent evaluation.
+covers eight supported learners and the experimental REDQ implementation.
 
 For the separately qualified Linux native backend, see the
 [native headless environment and QR reference profile](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/headless-full-qr.md).
@@ -84,16 +83,13 @@ the Windows game client. See the guide for its strict clock and map limits.
 
 ![Full drive alongside road, car and context branches, residual blocks, action values and changing steering and pedal controls](https://raw.githubusercontent.com/TrackmaniaRL/TrackmaniaRL/v1.5.0/docs/assets/trackmaniarl-neural-flow.gif)
 
-This animation shows one evaluation lap from the contributor's strongest checkpoint
-for this map. The contributor reports approximately 12 wall-clock hours of
-training; capturing and rendering the film did not update its weights. The panel follows map-relative
-road geometry, a 60-value car/physics vector and 29 engineered driving-context
-values through the model to its action scores and controls. The colours show real
-tensor values, not feature attribution; individual cells do not explain the
-model's decisions. The lap uses a map-specific `neighbors` action
-filter, so it is not an unassisted-policy benchmark or evidence of generalization.
-See [the model and recording explanation](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/docs/activation-film.md)
-for provenance and the five-attempt film series, or the [GIF reproduction guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/docs/neural-flow-media.md).
+This selected lap shows an IQN policy using a map-specific nearest-neighbor
+filter. The panel follows road geometry, 60 car and physics features and 29
+driving-context values through the [model](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/architecture.md#composed-value-model)
+to the controls. The colours summarize recorded activations. They do not
+establish which features caused a decision. The model received geometry from
+the map and its weights stayed fixed during capture. Use your own evaluation
+runs to measure performance.
 
 ## Documentation
 
@@ -115,13 +111,12 @@ uv run ruff check .
 uv run mypy --strict trackmaniarl
 uv run pytest
 uv build
-uv run python scripts/check_distribution.py
+uv run python scripts/release/check_distribution.py
 ```
 
 See [contributing](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/CONTRIBUTING.md)
 and the [development guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/development.md)
-for the full checks. The [repository layout](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/docs/repository-layout.md)
-separates the published package, examples, tests and local experiment data.
+for the repository map, test commands and release checks.
 
 TrackmaniaRL is released under the [MIT license](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/LICENSE). It originated from TMRL.
 Attribution is in [NOTICE](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/NOTICE). It is not affiliated with Ubisoft or Nadeo.

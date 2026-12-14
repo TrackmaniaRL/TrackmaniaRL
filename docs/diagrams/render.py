@@ -12,8 +12,7 @@ from docs.diagrams.render_common import PALETTE, Bounds, TextLayout, node_conten
 from docs.diagrams.render_common import edge_label_position as _edge_label_position
 from docs.diagrams.render_common import edge_points as _edge_points
 from docs.diagrams.render_common import wrap as _wrap
-from docs.diagrams.render_gallery import render_gallery
-from docs.diagrams.render_preview import PreviewDocument, render_html, render_svg
+from docs.diagrams.render_preview import render_svg
 
 ROOT = Path(__file__).resolve().parent
 ELEMENT_STYLE_DEFAULTS: dict[str, Any] = {
@@ -25,21 +24,6 @@ ELEMENT_STYLE_DEFAULTS: dict[str, Any] = {
     "strokeStyle": "solid",
     "roughness": 0,
     "opacity": 100,
-}
-ELEMENT_FRAME_DEFAULTS: dict[str, Any] = {
-    "frameId": None,
-    "roundness": {"type": 3},
-}
-ELEMENT_VERSION_DEFAULTS: dict[str, Any] = {
-    "version": 1,
-}
-ELEMENT_DELETION_DEFAULTS: dict[str, Any] = {
-    "isDeleted": False,
-}
-ELEMENT_FINAL_DEFAULTS: dict[str, Any] = {
-    "updated": 1,
-    "link": None,
-    "locked": False,
 }
 
 
@@ -58,13 +42,16 @@ def _base(kind: str, item_id: str, bounds: Bounds) -> dict[str, Any]:
         "height": bounds.height,
         **ELEMENT_STYLE_DEFAULTS,
         "groupIds": [],
-        **ELEMENT_FRAME_DEFAULTS,
+        "frameId": None,
+        "roundness": {"type": 3},
         "seed": _nonce(item_id, "seed"),
-        **ELEMENT_VERSION_DEFAULTS,
+        "version": 1,
         "versionNonce": _nonce(item_id, "version"),
-        **ELEMENT_DELETION_DEFAULTS,
+        "isDeleted": False,
         "boundElements": [],
-        **ELEMENT_FINAL_DEFAULTS,
+        "updated": 1,
+        "link": None,
+        "locked": False,
     }
 
 
@@ -233,28 +220,25 @@ def build_scene(spec: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def render_one(spec_path: Path) -> None:
-    spec = json.loads(spec_path.read_text(encoding="utf-8"))
-    stem = spec_path.name.removesuffix(".spec.json")
-    scene = build_scene(spec)
-    svg = render_svg(spec)
-    (ROOT / f"{stem}.excalidraw").write_text(
-        json.dumps(scene, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    (ROOT / f"{stem}-preview.svg").write_text(svg, encoding="utf-8")
-    (ROOT / f"{stem}-preview.html").write_text(
-        render_html(PreviewDocument(spec, svg, scene, stem)), encoding="utf-8"
-    )
+def render_diagrams(specs: Path, previews: Path, *, excalidraw_dir: Path | None = None) -> None:
+    """Render each spec to SVG and optionally export editable Excalidraw scenes."""
+    previews.mkdir(parents=True, exist_ok=True)
+    if excalidraw_dir is not None:
+        excalidraw_dir.mkdir(parents=True, exist_ok=True)
+    for path in sorted(specs.glob("*.spec.json")):
+        spec = json.loads(path.read_text(encoding="utf-8"))
+        stem = path.name.removesuffix(".spec.json")
+        (previews / f"{stem}.svg").write_text(render_svg(spec), encoding="utf-8")
+        if excalidraw_dir is not None:
+            scene = json.dumps(build_scene(spec), ensure_ascii=False, indent=2)
+            (excalidraw_dir / f"{stem}.excalidraw").write_text(scene + "\n", encoding="utf-8")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("specs", nargs="*", type=Path)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--excalidraw-dir", type=Path, help="Also write editable scenes here.")
     args = parser.parse_args()
-    paths = args.specs or sorted(ROOT.glob("*.spec.json"))
-    for path in paths:
-        render_one(path if path.is_absolute() else ROOT / path)
-    (ROOT / "index.html").write_text(render_gallery(ROOT), encoding="utf-8")
+    render_diagrams(ROOT / "specs", ROOT / "previews", excalidraw_dir=args.excalidraw_dir)
 
 
 if __name__ == "__main__":

@@ -51,16 +51,38 @@ trackmaniarl/              published library
   evaluation/              episode metrics and benchmark artifact validation
   policies/                reusable action filters
   experiments/             study orchestration and training profiles
-benchmarks/                checkout-only reproductions and reports
-  project/                 `trackmaniarl init` templates
-tests/                     deterministic unit and integration tests
+  project/                 project templates for trackmaniarl init
+openplanet/                Connect plugin source
+examples/                  runnable examples and configurations
+tests/                     unit, integration and documentation checks
 readme/                    user and developer guides
-docs/diagrams/             reproducible architecture diagrams and previews
+docs/                      diagrams, data contracts and support details
+scripts/                   development commands grouped by task
 ```
 
-`trackmaniarl init <project-name>` creates an application project outside the
-library boundary. Generated projects and their artifacts are ignored source-tree
-state, not release contents.
+Keep maps, demonstrations and training artifacts in a project created with
+`trackmaniarl init`. For local experiments in a checkout, use the ignored
+`experiments/` directory.
+
+## Repository scripts
+
+Run these commands from the repository root with the development environment
+active. The scripts ship in the source archive. The installed wheel exposes
+the [library API](public-api.md) and `trackmaniarl` CLI.
+
+| Task | Command |
+| --- | --- |
+| [Check a map manifest and plan comparisons](../scripts/study/README.md) | `python -m scripts.study preflight maps.json` |
+| Measure local CPU replay on synthetic frames | `python -m scripts.replay.local artifacts/replay-local --transitions 16` |
+| Measure distributed replay on Windows with a local actor | `python -m scripts.replay.distributed artifacts/replay-distributed --transitions 16` |
+| Fetch a W&B run with your own credentials | `python -m scripts.analysis.fetch --run ENTITY/PROJECT/RUN_ID` |
+| Summarize downloaded analyses | `python -m scripts.analysis.report` |
+| [Verify a resumed Windows run](#optional-extended-windows-soak-evidence) | `python -m scripts.soak artifacts/<run-id>` |
+| [Build the Connect plugin](../openplanet/TrackmaniaRLConnect/README.md) | `python -m scripts.openplanet.build` |
+| [Validate release artifacts](#release-checklist) | `python scripts/release/check_distribution.py` |
+
+Choose a new output directory for each replay measurement. Both replay
+commands run without the game. Use `--help` to see the available options.
 
 ## Change workflow
 
@@ -95,9 +117,9 @@ already published PyPI release; the correction ships with a new package release.
 6. Run formatting, strict typing and the maintained regression suite.
 7. Update user/developer documentation and editable diagram sources whenever a
    public flow, ownership boundary or checkpoint contract changes.
-8. Regenerate each changed diagram from its `.spec.json`, validate the
-   `.excalidraw` scene and visually inspect its SVG/PNG preview at documentation
-   width.
+8. Regenerate the [diagrams](../docs/diagrams/README.md) with
+   `uv run python -m docs.diagrams.render` and inspect the changed SVGs at
+   documentation width.
 9. For game changes, run `trackmaniarl track check` and the bounded smoke test
    on Windows with Trackmania before release.
 
@@ -183,8 +205,8 @@ process. Unpack the sdist outside the repository, run
 `python -m pytest --collect-only -q` with the development dependencies, and
 run the documentation, dependency bounds and distribution tests there.
 Check that the README and project metadata use the intended version tag.
-The source archive retains the tested neural-flow GIF. Other campaign GIFs
-remain available in the versioned repository.
+The source archive retains the tested neural-flow GIF. It also includes
+the [diagram sources and previews](../docs/diagrams/README.md).
 
 Record the game build, controller, Python, Torch and signed Connect version
 for any live qualification. The supported signed 2.4.0 setup uses telemetry
@@ -200,7 +222,7 @@ uv run poe fmt
 uv run poe types
 uv run poe test
 uv build --clear
-uv run python scripts/check_distribution.py
+uv run python scripts/release/check_distribution.py
 ```
 
 The tag workflow repeats the source gate on Ubuntu and Windows. Both platforms
@@ -261,21 +283,13 @@ release. Do not substitute fake actors or the bounded smoke test.
 4. Stop every TrackManiaRL process completely. Never run the verifier against
    an active artifact directory, because it hashes evidence, benchmark and
    checkpoint files.
-5. Run `uv run python scripts/verify_soak.py artifacts/<run-id>` and retain the
+5. Run `uv run python -m scripts.soak artifacts/<run-id>` and retain the
    generated `artifacts/<run-id>/soak-report.json` with the release evidence.
 
-The verifier fails closed on malformed inputs and checks the immutable manifest,
-per-attempt Windows environment snapshots and complete JSONL event stream. Its
-report binds the run, process segments, accepted 64-character run fingerprint,
-stable actor IDs and fresh session IDs.
-adds the observed runtime. Proves the resumed policy version against a completed
-checkpoint. Records monotonic transition and WAL checkpoint frontiers. Hashes
-the resume and post-resume checkpoint artifacts. Binds the final benchmark and
-its artifact hash to the post-resume checkpoint SHA-256. Checks every benchmark
-trial for controller/telemetry errors. And requires no runtime, transport,
-telemetry or checkpoint failure events. It never loads checkpoint contents or
-starts, stops or connects to TrackMania.
-
-Finally, verify a clean wheel installation and update the changelog for
-user-visible behavior and the security policy/audit when a trust boundary
-changes.
+The verifier checks the immutable manifest, per-attempt environment snapshots,
+events, run fingerprint, actor IDs and session IDs. It matches the resumed
+policy to a completed checkpoint and checks that update counts and journal
+positions advance consistently. It also checks the final benchmark against
+the post-resume checkpoint digest and flags failed trials or runtime errors.
+It reads files offline without loading checkpoint contents or connecting
+to the game.
