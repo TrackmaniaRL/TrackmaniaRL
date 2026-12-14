@@ -8,8 +8,7 @@ refer to the versions used for those runs.
 
 ## Start here
 
-If you trained with 1.4.1, [check which files you can reuse](upgrading-1.5.md)
-before you upgrade. The [verification report](../docs/reviews/1.5.0-verification.md)
+The [verification report](../docs/reviews/1.5.0-verification.md)
 lists the CPU tests and the checks that still need a game or GPU.
 
 ## Tutorials: learn by doing

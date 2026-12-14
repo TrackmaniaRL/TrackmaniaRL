@@ -17,8 +17,6 @@ The Python package and game integration support Windows and desktop Linux. On Li
 Trackmania runs through Proton and is not officially supported by Ubisoft Nadeo, so
 the game setup is experimental. WSL is not a supported game host.
 TrackmaniaRL 1.5.0 requires Python 3.12 and uses RunSpec 2.0 and checkpoint schema 2.0.
-If you have a run in progress, read the [upgrade guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/upgrading-1.5.md)
-before changing environments.
 
 ## Learn a task on CPU
 

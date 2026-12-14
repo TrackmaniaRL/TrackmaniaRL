@@ -2,9 +2,8 @@
 
 ## 1.5.0 (unreleased)
 
-Read the [upgrade guide](readme/upgrading-1.5.md) before resuming an existing run.
-The [verification report](docs/reviews/1.5.0-verification.md) covers the migration
-tests and the remaining hardware checks.
+The [verification report](docs/reviews/1.5.0-verification.md) covers CPU tests
+and the remaining hardware checks.
 
 ### Training and recovery
 
@@ -64,10 +63,8 @@ tests and the remaining hardware checks.
   in the checkout and source archive before release. Pin published
   documentation links to the package version.
 
-RunSpec and checkpoint schemas remain 2.0. Review existing soft actor-critic
-runs with multi-step targets, custom live PPO configs and model identities
-before upgrading. Preserve the original environment for exact recovery when
-fingerprints differ. A policy export is for inference only.
+RunSpec and checkpoint schemas remain 2.0. Resume requires a matching
+training fingerprint. A policy export is for inference only.
 
 ## 1.4.1
 

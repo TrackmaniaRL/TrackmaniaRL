@@ -83,7 +83,6 @@ For Python specs set `directory=` explicitly when assets live elsewhere.
 The [command-line wrapper](../examples/train.py) accepts `--resume path/to/checkpoint.pt`.
 Resume the latest full save with `fit("run.yaml", resume=result.last_checkpoint)`.
 Resume keeps the original budget. Use the same code, configuration and assets.
-If you changed package versions, check the [upgrade guide](upgrading-1.5.md).
 An older save cannot overwrite a newer update or a later collection step at
 the same update. To branch from the first checkpoint, continue the Python
 session above in the directory containing `run.yaml`.
