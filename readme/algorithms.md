@@ -166,7 +166,7 @@ components:
     class_path: trackmaniarl.models.factory:CompositeValueModelFactory
     kwargs:
       encoder:
-        class_path: trackmaniarl.trackmania.encoders:LidarSensorEncoder
+        class_path: trackmaniarl.trackmania.models.lidar:LidarSensorEncoder
         kwargs:
           config: {output_dim: 256}
       temporal:
@@ -399,14 +399,14 @@ reward scale/target entropy commonly drives alpha or Q values out of range.
 ```yaml
 components:
   learner:
-    class_path: trackmaniarl.algorithms.soft_actor_critic:SoftActorCritic
+    class_path: trackmaniarl.algorithms.sac.learner:SoftActorCritic
     kwargs:
       learning_rate: 3.0e-4
       target_tau: 0.005
       entropy_coefficient: 0.2
       learn_entropy_coefficient: true
   model_factory:
-    class_path: trackmaniarl.trackmania.actor_critic:TelemetrySacModelFactory
+    class_path: trackmaniarl.trackmania.models.actor_critic:TelemetrySacModelFactory
   replay_store:
     class_path: trackmaniarl.core.replay:InMemoryReplayStore
   sampler:
@@ -481,7 +481,7 @@ A higher update ratio also increases compute demands on a live actor.
 ```yaml
 components:
   learner:
-    class_path: trackmaniarl.algorithms.randomized_ensemble_sac:RandomizedEnsembleSAC
+    class_path: trackmaniarl.algorithms.sac.redq:RandomizedEnsembleSAC
     kwargs:
       learning_rate: 3.0e-4
       target_tau: 0.005
@@ -489,7 +489,7 @@ components:
       target_subset_size: 2
       policy_update_interval: 20
   model_factory:
-    class_path: trackmaniarl.trackmania.actor_critic:TelemetryRedqModelFactory
+    class_path: trackmaniarl.trackmania.models.actor_critic:TelemetryRedqModelFactory
   feature_pipeline:
     class_path: trackmaniarl.trackmania.features:TelemetryFeaturePipeline
   sampler:
@@ -535,14 +535,14 @@ Large truncation can create severe underestimation.
 ```yaml
 components:
   learner:
-    class_path: trackmaniarl.algorithms.truncated_quantile_critic:TruncatedQuantileCritic
+    class_path: trackmaniarl.algorithms.sac.tqc:TruncatedQuantileCritic
     kwargs:
       learning_rate: 3.0e-4
       target_tau: 0.005
       top_quantiles_to_drop_per_critic: 2
       learn_entropy_coefficient: true
   model_factory:
-    class_path: trackmaniarl.trackmania.baseline:TelemetryTqcModelFactory
+    class_path: trackmaniarl.trackmania.models.baseline:TelemetryTqcModelFactory
     kwargs:
       config: {input_dim: 33, action_dim: 3, hidden_dim: 256, quantiles: 25, critics: 5}
   feature_pipeline:
@@ -615,7 +615,7 @@ rollouts, or non-divisible transition budgets fail explicitly.
 ```yaml
 components:
   learner:
-    class_path: trackmaniarl.algorithms.proximal_policy_optimization:ProximalPolicyOptimization
+    class_path: trackmaniarl.algorithms.ppo.learner:ProximalPolicyOptimization
     kwargs:
       learning_rate: 3.0e-4
       clip_epsilon: 0.2
@@ -624,7 +624,7 @@ components:
       minibatch_size: 256
       target_kl: 0.02
   model_factory:
-    class_path: trackmaniarl.trackmania.baseline:TelemetryPpoModelFactory
+    class_path: trackmaniarl.trackmania.models.baseline:TelemetryPpoModelFactory
     kwargs: {input_dim: 33, hidden_dim: 256}
   replay_store:
     class_path: trackmaniarl.core.replay:InMemoryReplayStore
@@ -732,7 +732,7 @@ cover these contracts but do not establish driving quality.
 ```yaml
 components:
   learner:
-    class_path: trackmaniarl.algorithms.stable_discrete_soft_actor_critic:StableDiscreteSoftActorCritic
+    class_path: trackmaniarl.algorithms.discrete_sac.learner:StableDiscreteSoftActorCritic
     kwargs:
       learning_rate: 3.0e-4
       target_tau: 0.005
@@ -742,7 +742,7 @@ components:
       entropy_penalty_reference: target_policy
       learn_entropy_coefficient: true
   model_factory:
-    class_path: trackmaniarl.trackmania.actor_critic:TelemetryDiscreteSacModelFactory
+    class_path: trackmaniarl.trackmania.models.actor_critic:TelemetryDiscreteSacModelFactory
   feature_pipeline:
     class_path: trackmaniarl.trackmania.features:TelemetryFeaturePipeline
   sampler:

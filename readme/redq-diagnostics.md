@@ -30,20 +30,19 @@ coefficient with this YAML entry and retain the other settings.
 entropy_coefficient: [0.002, 0.002, 0.2]
 ```
 
-The [REDQ learner](algorithms.md#redq--randomizedensemblesac) keeps the
-original class path and update schedule. The target subtracts the weighted
+The [REDQ learner](algorithms.md#redq--randomizedensemblesac) keeps the update schedule. The target subtracts the weighted
 log density from the minimum sampled target Q. The actor minimizes that
 same entropy term minus the ensemble mean Q. Both use a single draw for
 the action and its density. Changing the weights affects both objectives.
 
-The experimental configuration also has a compatible Python class path.
+The dedicated pedal entropy learner accepts separate temperatures.
 Keep the existing model factory, replay and budget settings. This form
 requires the Trackmania control bounds and a scalar steering temperature.
 
 ```yaml
 components:
   learner:
-    class_path: trackmaniarl.algorithms.pedal_entropy:PedalEntropyREDQ
+    class_path: trackmaniarl.algorithms.sac.pedal_entropy:PedalEntropyREDQ
     kwargs:
       pedal_alpha: 0.002
       entropy_coefficient: 0.2

@@ -71,12 +71,6 @@ def provision(args: argparse.Namespace) -> dict[str, Any]:
     package = Path(portable.__file__).parent
     pins = json.loads((package / "immediate_profile.json").read_bytes())
     patch_name = "immediate-input.patch"
-    # Private evidence archives predating the source layout change keep the original name.
-    if (
-        not (args.source_evidence_dir / patch_name).exists()
-        and (args.source_evidence_dir / "v6-to-v7.patch").is_file()
-    ):
-        patch_name = "v6-to-v7.patch"
     required = {
         "original-source-manifest.json": pins["sourceManifestSha256"],
         patch_name: pins["patchSha256"],

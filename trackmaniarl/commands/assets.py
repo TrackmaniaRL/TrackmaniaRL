@@ -75,7 +75,7 @@ def _trackmania_factory(config_path: Path) -> OpenPlanetEnvironmentFactory:
     spec = RunSpec.from_yaml(config_path)
     component = spec.components.environment
     expected = "trackmaniarl.trackmania.environment:OpenPlanetEnvironmentFactory"
-    vision = "trackmaniarl.trackmania.vision_environment:VisionEnvironmentFactory"
+    vision = "trackmaniarl.trackmania.vision.environment:VisionEnvironmentFactory"
     if component is None or component.class_path not in {expected, vision}:
         raise ValueError("command requires the first-party TrackMania environment")
     kwargs = dict(component.kwargs)

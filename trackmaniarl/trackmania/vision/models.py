@@ -97,7 +97,7 @@ class VisionActorCriticModelFactory:
         return SensorActorCriticModelFactory(
             self.algorithm,
             {
-                "class_path": "trackmaniarl.trackmania.vision_models:VisionSensorEncoder",
+                "class_path": "trackmaniarl.trackmania.vision.models:VisionSensorEncoder",
                 "kwargs": {"channels": self.channels, "output_dim": self.hidden_dim},
             },
             {

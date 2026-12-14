@@ -38,7 +38,6 @@ from trackmaniarl.core.checkpoints import training_learner_state
 from trackmaniarl.core.runtime import prepare_run, record_run_attempt, resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.experiments.graph_iqn import (
-    IncidentGatedTrackGnnSimbaEncoderV6,
     IncidentRecoveryOnlyDiscreteValueLearner,
 )
 from trackmaniarl.trackmania.environment.openplanet import (
@@ -47,6 +46,7 @@ from trackmaniarl.trackmania.environment.openplanet import (
 )
 from trackmaniarl.trackmania.features.graph.recovery import BoundaryGraphFeaturePipelineV5
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
+from trackmaniarl.trackmania.models.graph.recovery import IncidentGatedTrackGnnSimbaEncoderV6
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,11 +118,7 @@ def _require_source_architecture(
 
     outer = run.checkpoint_codec.load(checkpoint)
     source = training_learner_state(outer)
-    compatible = {
-        learner.model.architecture_fingerprint(),
-        learner.model.legacy_architecture_fingerprint(),
-    }
-    if source.get("architecture_fingerprint") not in compatible:
+    if source.get("architecture_fingerprint") != learner.model.architecture_fingerprint():
         raise ValueError(
             "recovery source checkpoint architecture does not match the configured model"
         )

@@ -5,7 +5,7 @@ The [public API guide](public-api.md) distinguishes supported imports and
 extension contracts from internal implementation and research tooling.
 
 For image observations, use `trackmaniarl.trackmania.vision:VisionFeaturePipeline`
-and `trackmaniarl.trackmania.vision_models:VisionSensorEncoder`. The encoder fits
+and `trackmaniarl.trackmania.vision.models:VisionSensorEncoder`. The encoder fits
 `CompositeValueModelFactory`, and `VisionPpoModelFactory` supplies the bounded
 actor/value contract for PPO. `VisionEnvironment` accepts a custom `FrameSource`
 with `capture()` returning uint8 HWC RGB and `close()` releasing its resources.
@@ -340,11 +340,9 @@ The architecture fingerprint includes the current values from all named
 submodules. Extend the parent's tuple when subclassing. Graph encoders declare
 their residual scales and incident gate thresholds this way.
 
-For discrete value models, exact resume requires the current architecture
-fingerprint and a matching run fingerprint. Policy-only loading can still read
-weights with a matching tensor-only fingerprint. It emits a `RuntimeWarning`
-because it cannot verify non-tensor settings. Use the original model
-configuration and evaluate the policy before training.
+For discrete value models, loading weights requires the current architecture
+fingerprint, including the component paths and non-tensor settings. Exact
+resume also checks the run fingerprint.
 
 The local on-policy `Trainer` used by PPO persists a separate schema 2.0 state
 containing its semantic run fingerprint, learner and counters. Its replay-store

@@ -26,7 +26,6 @@ from trackmaniarl.commands.recovery_finetune_types import (
 )
 from trackmaniarl.core.pytree import PyTree, sanitize_finite, tree_collate
 from trackmaniarl.experiments.graph_iqn import (
-    IncidentGatedTrackGnnSimbaEncoderV6,
     IncidentRecoveryOnlyDiscreteValueLearner,
 )
 from trackmaniarl.trackmania.demonstrations.processing import validate_demonstration
@@ -39,6 +38,7 @@ from trackmaniarl.trackmania.human_recovery import (
     RecoveryDemonstration,
     load_recovery_demonstration,
 )
+from trackmaniarl.trackmania.models.graph.recovery import IncidentGatedTrackGnnSimbaEncoderV6
 
 _RECOVERY_INFERENCE_BATCH_SIZE = 256
 

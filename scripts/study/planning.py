@@ -20,7 +20,7 @@ from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConf
 
 _FACTORIES = {
     "trackmaniarl.trackmania.environment:OpenPlanetEnvironmentFactory",
-    "trackmaniarl.trackmania.vision_environment:VisionEnvironmentFactory",
+    "trackmaniarl.trackmania.vision.environment:VisionEnvironmentFactory",
 }
 
 

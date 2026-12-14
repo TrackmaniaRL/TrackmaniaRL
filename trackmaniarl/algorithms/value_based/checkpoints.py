@@ -95,16 +95,8 @@ def load_policy_state(
 
 
 def _validate_policy_architecture(model: CompositeValueModel, fingerprint: str) -> None:
-    if fingerprint == model.architecture_fingerprint():
-        return
-    if fingerprint != model.legacy_architecture_fingerprint():
+    if fingerprint != model.architecture_fingerprint():
         raise ValueError("checkpoint architecture fingerprint does not match the model")
-    warnings.warn(
-        "Legacy checkpoint fingerprint cannot verify non-tensor model settings. "
-        "Use the original model configuration when loading this checkpoint.",
-        RuntimeWarning,
-        stacklevel=3,
-    )
 
 
 _MODULES = ("encoder", "temporal", "head", "strategy")

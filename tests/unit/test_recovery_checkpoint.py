@@ -9,7 +9,7 @@ import pytest
 from trackmaniarl.commands import recovery_finetune as command
 
 
-def test_recovery_only_imports_matching_current_and_legacy_architectures(
+def test_recovery_only_imports_the_current_architecture(
     tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
     for fingerprint in ("source", "configured", "legacy"):
@@ -26,11 +26,10 @@ def _assert_source_architecture(tmp_path: Path, fingerprint: str) -> None:
     loaded: list[object] = []
     model = SimpleNamespace(
         architecture_fingerprint=lambda: "configured",
-        legacy_architecture_fingerprint=lambda: "legacy",
     )
     learner = SimpleNamespace(model=model, load_policy_state_dict=loaded.append)
     checkpoint = tmp_path / "source.pt"
-    if fingerprint == "source":
+    if fingerprint != "configured":
         with pytest.raises(ValueError, match="architecture does not match"):
             command._require_source_architecture(run, cast(Any, learner), checkpoint)
         assert not loaded

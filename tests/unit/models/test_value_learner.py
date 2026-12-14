@@ -280,7 +280,7 @@ def test_iqn_builds_resumable_exact_evaluated_policy_checkpoint() -> None:
     _assert_restored_policy(restored, case.evaluated)
 
 
-def test_tensor_only_fingerprint_allows_policy_weights_but_not_exact_resume() -> None:
+def test_changed_encoder_settings_reject_policy_weights_and_exact_resume() -> None:
     model = CompositeValueModel(
         CompositeModules(
             IncidentGatedTrackGnnSimbaEncoderV6(),
@@ -289,20 +289,17 @@ def test_tensor_only_fingerprint_allows_policy_weights_but_not_exact_resume() ->
             ScalarValueStrategy(),
         )
     )
-    # IDs from the same model before the graph encoder moved out of experiments.
-    assert (model.architecture_fingerprint(), model.legacy_architecture_fingerprint()) == (
-        "50b406cd2053ea7b51185eb1a8406f5b4c9827fa3900eeb495777c9d98138472",
-        "790eaf07d6673a3b541ff34afcd940c58f10c4ca655c5797b73f1ab1ce7989c4",
-    )
     learner = DiscreteValueLearner(model)
     learner.setup({"seed": 7})
     checkpoint = deepcopy(learner.state_dict())
-    checkpoint["architecture_fingerprint"] = model.legacy_architecture_fingerprint()
-    before = deepcopy(model.state_dict())
+    encoder = model.encoder
+    assert isinstance(encoder, IncidentGatedTrackGnnSimbaEncoderV6)
+    encoder.incident_memory_onset += 0.01
     with torch.no_grad():
         next(model.parameters()).add_(1)
+    before = deepcopy(model.state_dict())
     with pytest.raises(ValueError, match="architecture fingerprint"):
         learner.load_state_dict(checkpoint)
-    with pytest.warns(RuntimeWarning, match="cannot verify non-tensor"):
+    with pytest.raises(ValueError, match="architecture fingerprint"):
         learner.load_policy_state_dict(checkpoint)
     _assert_model_state_equal(model, before)

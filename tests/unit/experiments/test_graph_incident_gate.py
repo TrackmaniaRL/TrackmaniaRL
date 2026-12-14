@@ -20,16 +20,16 @@ def _observation(batch_size: int = 3) -> dict[str, torch.Tensor]:
 
 def _model() -> CompositeValueModel:
     return CompositeValueModelFactory(
-        encoder={
-            "class_path": (
-                "trackmaniarl.experiments.graph_iqn_v6:IncidentGatedTrackGnnSimbaEncoderV6"
-            )
-        },
+        encoder={"class_path": ("trackmaniarl.recipes.graph:IncidentGatedTrackGnnSimbaEncoderV6")},
         temporal={
             "class_path": "trackmaniarl.models.temporal:IdentityTemporalCore",
             "kwargs": {"input_dim": 192},
         },
-        head={"class_path": "trackmaniarl.experiments.graph_iqn:DuelingImplicitQuantileHead"},
+        head={
+            "class_path": (
+                "trackmaniarl.trackmania.models.graph.encoders:DuelingImplicitQuantileHead"
+            )
+        },
         strategy={
             "class_path": "trackmaniarl.models.strategies:RandomQuantileStrategy",
             "kwargs": {"train_quantile_count": 8, "target_quantile_count": 8},

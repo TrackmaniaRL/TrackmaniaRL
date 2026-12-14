@@ -1,4 +1,4 @@
-"""Graph policy adaptation and stable component exports for saved configurations."""
+"""Fine-tune selected graph policy adapters while freezing the remaining model."""
 
 from __future__ import annotations
 
@@ -11,22 +11,9 @@ from trackmaniarl.algorithms.common.torch import backward_checked
 from trackmaniarl.algorithms.value_based import DiscreteValueLearner
 from trackmaniarl.models.composite import BatchLayout, CompositeValueModel
 from trackmaniarl.models.contracts import ValuePhase
-from trackmaniarl.trackmania.features.graph.boundary import BoundaryGraphFeaturePipeline
-from trackmaniarl.trackmania.features.graph.context import BoundaryGraphFeaturePipelineV3
-from trackmaniarl.trackmania.features.graph.kinematics import BoundaryGraphFeaturePipelineV2
-from trackmaniarl.trackmania.features.graph.recovery import BoundaryGraphFeaturePipelineV5
 from trackmaniarl.trackmania.models.graph.adapters import (
-    OrderedTrackResidualAdapter,
     TrackGnnSimbaEncoderV3,
     TrackGnnSimbaEncoderV4,
-)
-from trackmaniarl.trackmania.models.graph.encoders import (
-    DuelingImplicitQuantileHead,
-    TrackArcLengthGnnSimbaEncoder,
-    TrackDirectionalGnnSimbaEncoder,
-    TrackGnnSimbaEncoder,
-    TrackGnnSimbaEncoderV2,
-    TrackGtnSimbaEncoder,
 )
 from trackmaniarl.trackmania.models.graph.recovery import (
     IncidentGatedTrackGnnSimbaEncoderV6,
@@ -184,26 +171,3 @@ class IncidentRecoveryOnlyDiscreteValueLearner(DiscreteValueLearner):
 
         self.target_model.load_state_dict(self.model.state_dict(), strict=True)
         self.model.eval()
-
-
-__all__ = [
-    "AdapterOnlyDiscreteValueLearner",
-    "BoundaryGraphFeaturePipeline",
-    "BoundaryGraphFeaturePipelineV2",
-    "BoundaryGraphFeaturePipelineV3",
-    "BoundaryGraphFeaturePipelineV5",
-    "DuelingImplicitQuantileHead",
-    "IncidentGatedTrackGnnSimbaEncoderV6",
-    "IncidentRecoveryOnlyDiscreteValueLearner",
-    "OrderedTrackResidualAdapter",
-    "RecoveryTemporalOnlyDiscreteValueLearner",
-    "SpatialAdapterOnlyDiscreteValueLearner",
-    "TrackArcLengthGnnSimbaEncoder",
-    "TrackDirectionalGnnSimbaEncoder",
-    "TrackGnnSimbaEncoder",
-    "TrackGnnSimbaEncoderV2",
-    "TrackGnnSimbaEncoderV3",
-    "TrackGnnSimbaEncoderV4",
-    "TrackGnnSimbaEncoderV5",
-    "TrackGtnSimbaEncoder",
-]

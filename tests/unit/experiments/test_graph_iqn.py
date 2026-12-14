@@ -7,14 +7,14 @@ import torch
 
 from trackmaniarl.algorithms.value_based import DiscreteValueLearner
 from trackmaniarl.core.data import TrainingBatch
-from trackmaniarl.experiments.graph_iqn import (
+from trackmaniarl.models.composite import CompositeModules, CompositeValueModel
+from trackmaniarl.models.strategies import RandomQuantileStrategy
+from trackmaniarl.models.temporal import IdentityTemporalCore
+from trackmaniarl.trackmania.models.graph.encoders import (
     DuelingImplicitQuantileHead,
     TrackArcLengthGnnSimbaEncoder,
     TrackDirectionalGnnSimbaEncoder,
 )
-from trackmaniarl.models.composite import CompositeModules, CompositeValueModel
-from trackmaniarl.models.strategies import RandomQuantileStrategy
-from trackmaniarl.models.temporal import IdentityTemporalCore
 
 
 def _graph_value_model(encoder: torch.nn.Module) -> CompositeValueModel:

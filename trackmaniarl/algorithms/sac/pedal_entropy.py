@@ -1,4 +1,4 @@
-"""Compatibility with the experimental three-control REDQ configuration."""
+"""Separate pedal and steering temperatures for three-control REDQ."""
 
 from __future__ import annotations
 

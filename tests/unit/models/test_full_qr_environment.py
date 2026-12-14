@@ -71,7 +71,7 @@ def _native_learner(algorithm: str, encoder: str) -> tuple[Any, torch.nn.Module]
     shapes = {"physics": [60], "track": [3, 88], "context": [29], "recovery": [8]}
     dimension = 192 if encoder == "graph" else 32
     component = (
-        {"class_path": "trackmaniarl.experiments.full_qr.components:BatchedIncidentEncoder"}
+        {"class_path": "trackmaniarl.trackmania.models.graph.recovery:BatchedIncidentEncoder"}
         if encoder == "graph"
         else {
             "class_path": "trackmaniarl.models.encoders:StructuredMlpSensorEncoder",

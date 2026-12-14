@@ -304,7 +304,7 @@ components:
     class_path: trackmaniarl.models.factory:CompositeValueModelFactory
     kwargs:
       encoder:
-        class_path: trackmaniarl.trackmania.encoders:LidarSensorEncoder
+        class_path: trackmaniarl.trackmania.models.lidar:LidarSensorEncoder
         kwargs:
           config: {telemetry_dim: 20, spatial_bins: 12, output_dim: 256}
       temporal:
@@ -432,7 +432,7 @@ model_factory:
       class_path: trackmaniarl.models.temporal:IdentityTemporalCore
       kwargs: {input_dim: 192}
     head:
-      class_path: trackmaniarl.experiments.graph_iqn:DuelingImplicitQuantileHead
+      class_path: trackmaniarl.trackmania.models.graph.encoders:DuelingImplicitQuantileHead
     strategy:
       class_path: trackmaniarl.models.strategies:RandomQuantileStrategy
 ```

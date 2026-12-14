@@ -153,11 +153,9 @@ Both the native environment and the [graph recipes](../readme/graph-recipes.md)
 use those implementations. Use `trackmaniarl.experiments.graph_iqn` for the
 learners that freeze parts of an existing policy during fine-tuning.
 
-Saved component paths from `graph_iqn_v2` through `graph_iqn_v6` still resolve
-in RunSpecs. For direct Python imports, use `trackmaniarl.experiments.graph_iqn`.
-Class suffixes identify observation and weight contracts. Existing architecture
-fingerprints remain stable across these file moves. Exact resume still checks
-the source digest of the training revision.
+Use the component paths in the current recipes. The loader imports each class
+directly from its configured module. Update older YAML files before starting a
+new run. Moving an encoder or head changes its architecture fingerprint.
 
 The wheel includes the reusable nearest-neighbor filter in
 `trackmaniarl.policies` and the metrics in `trackmaniarl.evaluation`.

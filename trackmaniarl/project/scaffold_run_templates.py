@@ -48,7 +48,7 @@ components:
     class_path: trackmaniarl.models.factory:CompositeValueModelFactory
     kwargs:
       encoder:
-        class_path: trackmaniarl.trackmania.encoders:LidarSensorEncoder
+        class_path: trackmaniarl.trackmania.models.lidar:LidarSensorEncoder
         kwargs:
           config:
             output_dim: 256
@@ -132,9 +132,9 @@ def _trackmania_ppo_config(*, vision: bool = False) -> str:
         },
     }
     components["model_factory"] = {
-        "class_path": "trackmaniarl.trackmania.vision_models:VisionPpoModelFactory"
+        "class_path": "trackmaniarl.trackmania.vision.models:VisionPpoModelFactory"
         if vision
-        else "trackmaniarl.trackmania.baseline:TelemetryPpoModelFactory"
+        else "trackmaniarl.trackmania.models.baseline:TelemetryPpoModelFactory"
     }
     components["feature_pipeline"] = {
         "class_path": "trackmaniarl.trackmania.vision:VisionFeaturePipeline"
@@ -145,7 +145,7 @@ def _trackmania_ppo_config(*, vision: bool = False) -> str:
     components["replay_store"]["kwargs"] = {"capacity": 2048}
     if vision:
         components["environment"]["class_path"] = (
-            "trackmaniarl.trackmania.vision_environment:VisionEnvironmentFactory"
+            "trackmaniarl.trackmania.vision.environment:VisionEnvironmentFactory"
         )
         components["environment"]["kwargs"]["capture"] = {
             "left": 0,
@@ -169,12 +169,12 @@ def _trackmania_ppo_config(*, vision: bool = False) -> str:
 def _trackmania_actor_critic_config(algorithm: str) -> str:
     algorithm = {"discrete-sac": "sd-sac", "dsac": "sd-sac"}.get(algorithm, algorithm)
     choices = {
-        "sac": ("SoftActorCritic", "actor_critic:TelemetrySacModelFactory"),
-        "redq": ("RandomizedEnsembleSAC", "actor_critic:TelemetryRedqModelFactory"),
-        "tqc": ("TruncatedQuantileCritic", "baseline:TelemetryTqcModelFactory"),
+        "sac": ("SoftActorCritic", "models.actor_critic:TelemetrySacModelFactory"),
+        "redq": ("RandomizedEnsembleSAC", "models.actor_critic:TelemetryRedqModelFactory"),
+        "tqc": ("TruncatedQuantileCritic", "models.baseline:TelemetryTqcModelFactory"),
         "sd-sac": (
             "StableDiscreteSoftActorCritic",
-            "actor_critic:TelemetryDiscreteSacModelFactory",
+            "models.actor_critic:TelemetryDiscreteSacModelFactory",
         ),
     }
     if algorithm not in choices:
@@ -210,7 +210,7 @@ def _trackmania_vision_config(algorithm: str = "iqn") -> str:
     config["run_id"] = f"trackmania-{algorithm}-vision"
     components = config["components"]
     components["environment"]["class_path"] = (
-        "trackmaniarl.trackmania.vision_environment:VisionEnvironmentFactory"
+        "trackmaniarl.trackmania.vision.environment:VisionEnvironmentFactory"
     )
     components["environment"]["kwargs"]["capture"] = {
         "left": 0,
@@ -224,7 +224,7 @@ def _trackmania_vision_config(algorithm: str = "iqn") -> str:
     if algorithm in value_algorithms:
         model = components["model_factory"]["kwargs"]
         model["encoder"] = {
-            "class_path": "trackmaniarl.trackmania.vision_models:VisionSensorEncoder",
+            "class_path": "trackmaniarl.trackmania.vision.models:VisionSensorEncoder",
         }
         if algorithm == "q":
             model["head"] = {
@@ -247,7 +247,7 @@ def _trackmania_vision_config(algorithm: str = "iqn") -> str:
             }
     else:
         components["model_factory"] = {
-            "class_path": "trackmaniarl.trackmania.vision_models:VisionActorCriticModelFactory",
+            "class_path": "trackmaniarl.trackmania.vision.models:VisionActorCriticModelFactory",
             "kwargs": {"algorithm": algorithm},
         }
     components["replay_store"]["kwargs"] = {"capacity": 2048}
@@ -266,7 +266,7 @@ def _trackmania_sensor_config(algorithm: str, *, fusion: bool = False) -> str:
     base["feature_pipeline"]["kwargs"]["config"]["mask_current_control_inputs"] = True
     components = config["components"]
     config["run_id"] = f"trackmania-{algorithm}-lidar" + ("-vision" if fusion else "")
-    prefix = "trackmaniarl.trackmania.multimodal:"
+    prefix = "trackmaniarl.trackmania.vision.multimodal:"
     if fusion:
         components["environment"]["kwargs"]["include_telemetry"] = True
         components["feature_pipeline"] = {

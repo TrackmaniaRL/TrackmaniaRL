@@ -404,7 +404,7 @@ loss computation. TQC critics must return a non-empty `[B,Q]` matrix.
 
 ### `ProximalPolicyOptimization`
 
-The factories in `trackmaniarl.trackmania.actor_critic` are also exported from
+The factories in `trackmaniarl.trackmania.models.actor_critic` are also exported from
 `trackmaniarl.trackmania`. `TelemetrySacModelFactory`, `TelemetryRedqModelFactory`
 and `TelemetryDiscreteSacModelFactory` accept `input_dim=33` and `hidden_dim=256`,
 both positive. REDQ also accepts `critic_count=10`, at least two and not less than

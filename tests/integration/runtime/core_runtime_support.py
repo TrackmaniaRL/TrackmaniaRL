@@ -97,9 +97,7 @@ def runtime_spec(tmp_path: Path) -> RunSpec:
 
 _PPO_COMPONENTS = {
     "learner": {
-        "class_path": (
-            "trackmaniarl.algorithms.proximal_policy_optimization:ProximalPolicyOptimization"
-        ),
+        "class_path": ("trackmaniarl.algorithms.ppo.learner:ProximalPolicyOptimization"),
         "kwargs": {
             "update_epochs": 1,
             "minibatch_size": 2,
@@ -110,7 +108,7 @@ _PPO_COMPONENTS = {
         "class_path": ("tests.integration.runtime.core_runtime_support:PpoFakeEnvironmentFactory")
     },
     "model_factory": {
-        "class_path": "trackmaniarl.trackmania.baseline:TelemetryPpoModelFactory",
+        "class_path": "trackmaniarl.trackmania.models.baseline:TelemetryPpoModelFactory",
         "kwargs": {"input_dim": 33, "hidden_dim": 8},
     },
     "replay_store": {"class_path": "trackmaniarl.core.replay:InMemoryReplayStore"},
