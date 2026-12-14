@@ -109,11 +109,15 @@ def test_checkpoint_decompression_has_a_configured_limit(tmp_path: Path) -> None
         TorchCheckpointCodec(max_decompressed_bytes=64).load(path)
 
 
-def test_checkpoint_frame_integrity_and_legacy_compatibility(tmp_path: Path) -> None:
+def test_checkpoint_frame_integrity_and_legacy_compatibility(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import io
 
     import zstandard
 
+    # Exercise multiple input and output chunks, including a split checksum.
+    monkeypatch.setattr("trackmaniarl.core.builtins._CHECKPOINT_COPY_CHUNK_BYTES", 4096)
     codec = TorchCheckpointCodec()
     path = tmp_path / "checkpoint.pt"
     tensor = torch.randint(
@@ -125,7 +129,7 @@ def test_checkpoint_frame_integrity_and_legacy_compatibility(tmp_path: Path) -> 
     assert torch.equal(codec.load(path)["online"], tensor)
     damaged = bytearray(raw)
     damaged[len(raw) // 2] ^= 64
-    for invalid in (damaged, raw[:-1], raw + b"extra", raw + raw):
+    for invalid in (damaged, raw[:-1], raw[:-4], raw + b"x", raw + b"extra", raw + raw):
         path.write_bytes(invalid)
         with pytest.raises(ValueError, match="zstd"):
             codec.load(path)

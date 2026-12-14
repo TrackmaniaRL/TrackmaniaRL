@@ -17,7 +17,7 @@ from packaging.version import InvalidVersion
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import TrainingBatch, Transition
 
-_CHECKPOINT_INPUT_CHUNK_BYTES = 512
+_CHECKPOINT_COPY_CHUNK_BYTES = 4 * 1024**2
 _DEFAULT_MAX_DECOMPRESSED_CHECKPOINT_BYTES = 8 * 1024**3
 _SAFE_TORCH_VERSIONS = SpecifierSet(">=2.13,!=2.14.*")
 
@@ -304,23 +304,40 @@ class TorchCheckpointCodec:
             temporary.unlink(missing_ok=True)
 
 
+class _CheckpointFrame:
+    """Expose the final byte separately so unused input cannot hide a second frame."""
+
+    def __init__(self, source: BinaryIO) -> None:
+        self.source = source
+        self.remaining = source.seek(0, os.SEEK_END)
+        source.seek(0)
+
+    def read(self, size: int = -1) -> bytes:
+        # read_to_iter stops at the first frame boundary. An EOF request
+        # means the decoder still needs frame data, possibly the checksum.
+        available = max(1, self.remaining - 1)
+        data = self.source.read(available if size < 0 else min(available, size))
+        if not data:
+            raise ValueError("truncated zstd checkpoint")
+        self.remaining -= len(data)
+        return data
+
+
 def _copy_checkpoint_limited(source: BinaryIO, destination: BinaryIO, limit: int) -> None:
     import zstandard
 
-    # stream_reader can report a clean EOF before the checksum arrives.
-    # Limit compressed input per call even for runs of 128 KiB RLE blocks.
-    decoder = zstandard.ZstdDecompressor().decompressobj()
+    frame = _CheckpointFrame(source)
     copied = 0
-    while not decoder.eof:
-        raw = source.read(_CHECKPOINT_INPUT_CHUNK_BYTES)
-        if not raw:
-            raise ValueError("truncated zstd checkpoint")
-        chunk = decoder.decompress(raw)
+    for chunk in zstandard.ZstdDecompressor().read_to_iter(
+        frame,
+        read_size=_CHECKPOINT_COPY_CHUNK_BYTES,
+        write_size=min(_CHECKPOINT_COPY_CHUNK_BYTES, limit + 1),
+    ):
         copied += len(chunk)
         if copied > limit:
             raise ValueError(f"decompressed checkpoint exceeds configured limit of {limit} bytes")
         destination.write(chunk)
-    if decoder.unused_data or source.read(1):
+    if frame.remaining or source.read(1):
         raise ValueError("trailing data after zstd checkpoint")
 
 
