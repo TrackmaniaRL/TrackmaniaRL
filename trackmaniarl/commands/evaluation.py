@@ -14,7 +14,7 @@ from typing import Any, cast
 
 import numpy as np
 
-from trackmaniarl.commands.helpers import _training_learner_state
+from trackmaniarl.core.checkpoints import training_learner_state
 from trackmaniarl.core.runtime import ResolvedRun, prepare_run, record_run_attempt, resolve_run
 from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
 from trackmaniarl.evaluation.artifacts import TrainingEvidence
@@ -130,7 +130,7 @@ def _load_checkpoint(run: ResolvedRun, checkpoint_path: Path) -> int | None:
         set_checkpoint(checkpoint_path)
     run.learner.setup(run.learner_context(restoring_checkpoint=True))
     checkpoint = run.checkpoint_codec.load(checkpoint_path)
-    learner_state = _training_learner_state(checkpoint)
+    learner_state = training_learner_state(checkpoint)
     bind_training = getattr(run.evaluator, "bind_training", None)
     if callable(bind_training) and checkpoint.get("training_run_id") is not None:
         counters = checkpoint.get("counters", checkpoint.get("distributed", {}))

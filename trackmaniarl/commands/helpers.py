@@ -50,19 +50,6 @@ def _learner_context(run: ResolvedRun) -> dict[str, Any]:
     return run.learner_context()
 
 
-def _training_learner_state(checkpoint: Mapping[str, Any]) -> Mapping[str, Any]:
-    required = {"schema_version", "learner"}
-    missing = required - checkpoint.keys()
-    if missing:
-        raise ValueError(f"training checkpoint is missing keys: {sorted(missing)}")
-    if checkpoint["schema_version"] != "2.0":
-        raise ValueError("unsupported training checkpoint schema")
-    learner = checkpoint["learner"]
-    if not isinstance(learner, Mapping):
-        raise TypeError("training checkpoint learner state must be a mapping")
-    return learner
-
-
 def _load_behavior_policy(run: ResolvedRun, path: Path, action_ids: tuple[int, ...]) -> None:
     """Check deployment semantics before loading a student or benchmark policy."""
     checkpoint = run.checkpoint_codec.load(path)

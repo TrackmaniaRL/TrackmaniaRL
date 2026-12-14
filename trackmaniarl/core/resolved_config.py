@@ -49,8 +49,13 @@ def _freeze(value: Any) -> Any:
     return value
 
 
+def revalidate_spec(spec: RunSpec) -> RunSpec:
+    """Recheck nested mutations and unvalidated model_copy updates before side effects."""
+    return RunSpec.model_validate(spec.model_dump())
+
+
 def resolved_config(spec: RunSpec) -> RunSpec:
     """Recheck mutable input and retain its exact nested values for manifests."""
-    validated = RunSpec.model_validate(spec.model_dump())
+    validated = revalidate_spec(spec)
     snapshot: RunSpec = _freeze(validated)
     return snapshot

@@ -129,6 +129,19 @@ def _validate_checkpoint_file(path: Path, directory: Path) -> None:
         raise ValueError(f"checkpoint retention path escaped its directory: {path}")
 
 
+def training_learner_state(checkpoint: Mapping[str, Any]) -> Mapping[str, Any]:
+    required = {"schema_version", "learner"}
+    missing = required - checkpoint.keys()
+    if missing:
+        raise ValueError(f"training checkpoint is missing keys: {sorted(missing)}")
+    if checkpoint["schema_version"] != CHECKPOINT_SCHEMA_VERSION:
+        raise ValueError("unsupported training checkpoint schema")
+    learner = checkpoint["learner"]
+    if not isinstance(learner, Mapping):
+        raise TypeError("training checkpoint learner state must be a mapping")
+    return learner
+
+
 def validate_policy_checkpoint_v2(state: Mapping[str, Any]) -> None:
     if state.get("schema_version") != CHECKPOINT_SCHEMA_VERSION:
         raise ValueError("policy evaluation requires checkpoint schema 2.0")

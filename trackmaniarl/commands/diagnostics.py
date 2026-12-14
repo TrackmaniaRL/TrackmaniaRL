@@ -13,7 +13,8 @@ from typing import Any
 import torch
 
 from trackmaniarl.commands.expert_progress import ExpertProgressReporter
-from trackmaniarl.commands.helpers import _learner_context, _training_learner_state
+from trackmaniarl.commands.helpers import _learner_context
+from trackmaniarl.core.checkpoints import training_learner_state
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.pytree import sanitize_finite, tree_collate, tree_to_device
 from trackmaniarl.core.runtime import prepare_run, record_run_attempt, resolve_run
@@ -116,7 +117,7 @@ def _prepare_expert_context(run: Any, checkpoint_path: Path) -> _ExpertContext:
     run.learner.setup({**_learner_context(run), "restoring_checkpoint": True})
     record_run_attempt(run)
     checkpoint = run.checkpoint_codec.load(checkpoint_path)
-    run.learner.load_state_dict(_training_learner_state(checkpoint))
+    run.learner.load_state_dict(training_learner_state(checkpoint))
     config = _expert_environment_config(run)
     if config.geometry_path is None:
         raise ValueError("expert diagnostics require geometry_path")

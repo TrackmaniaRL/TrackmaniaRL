@@ -40,6 +40,12 @@ class ComponentSpec(BaseModel):
         return _require_finite_values(value)
 
 
+def _checked_learner_seed(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**32:
+        raise ValueError("learner seed must be an unsigned 32-bit integer")
+    return value
+
+
 class ComponentsSpec(BaseModel):
     """The required components for a complete training run."""
 
@@ -63,6 +69,13 @@ class ComponentsSpec(BaseModel):
         )
     )
     evaluator: ComponentSpec | None = None
+
+    @field_validator("learner")
+    @classmethod
+    def _validate_seed_override(cls, learner: ComponentSpec) -> ComponentSpec:
+        if "seed" in learner.kwargs:
+            _checked_learner_seed(learner.kwargs["seed"])
+        return learner
 
 
 class TrainingSpec(BaseModel):
@@ -299,10 +312,8 @@ class RunSpec(BaseModel):
     @property
     def training_seed(self) -> int:
         """A learner-specific seed takes precedence over the shared run seed."""
-        seed: object = self.components.learner.kwargs.get("seed", self.seed)
-        if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**32:
-            raise ValueError("learner seed must be an unsigned 32-bit integer")
-        return seed
+        # Component kwargs are mutable until the configuration is resolved.
+        return _checked_learner_seed(self.components.learner.kwargs.get("seed", self.seed))
 
     @field_validator("metadata")
     @classmethod

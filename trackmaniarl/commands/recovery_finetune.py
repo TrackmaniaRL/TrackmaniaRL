@@ -10,7 +10,7 @@ from typing import Any
 from trackmaniarl.commands.common import (
     _new_attempt_spec,
 )
-from trackmaniarl.commands.helpers import _learner_context, _training_learner_state
+from trackmaniarl.commands.helpers import _learner_context
 from trackmaniarl.commands.recovery_finetune_checkpoint import (
     _file_sha256,
     _save_checkpoint,
@@ -34,6 +34,7 @@ from trackmaniarl.commands.recovery_finetune_types import (
     _RecoveryEpisode,
 )
 from trackmaniarl.core.attempts import with_model_initialization
+from trackmaniarl.core.checkpoints import training_learner_state
 from trackmaniarl.core.runtime import prepare_run, record_run_attempt, resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.experiments.graph_iqn_v5 import BoundaryGraphFeaturePipelineV5
@@ -116,7 +117,7 @@ def _require_source_architecture(
     """Validate and strictly restore the complete source policy."""
 
     outer = run.checkpoint_codec.load(checkpoint)
-    source = _training_learner_state(outer)
+    source = training_learner_state(outer)
     compatible = {
         learner.model.architecture_fingerprint(),
         learner.model.legacy_architecture_fingerprint(),

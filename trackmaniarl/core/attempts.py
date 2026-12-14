@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
 
 from trackmaniarl.core.spec import RunSpec
 
@@ -79,22 +78,16 @@ def _restore_warm_start_identity(spec: RunSpec, run_dir: Path) -> RunSpec:
     return with_model_initialization(spec, Path(initialization))
 
 
-def _manifest_initialization(manifest: Any) -> Any:
+def _manifest_initialization(manifest: object) -> object:
     if not isinstance(manifest, dict):
         raise TypeError("manifest.json must contain an object")
-    config = manifest["config"]
-    if not isinstance(config, dict):
-        raise TypeError("manifest config must contain an object")
-    components = config["components"]
-    if not isinstance(components, dict):
-        raise TypeError("manifest components must contain an object")
-    learner = components["learner"]
-    if not isinstance(learner, dict):
-        raise TypeError("manifest learner must contain an object")
-    kwargs = learner["kwargs"]
-    if not isinstance(kwargs, dict):
-        raise TypeError("manifest learner kwargs must contain an object")
-    return kwargs.get("model_initialization_checkpoint")
+    section = manifest
+    for key in ("config", "components", "learner", "kwargs"):
+        child = section.get(key)
+        if not isinstance(child, dict):
+            raise TypeError(f"manifest {key} must contain an object")
+        section = child
+    return section.get("model_initialization_checkpoint")
 
 
 def with_model_initialization(spec: RunSpec, checkpoint: Path) -> RunSpec:

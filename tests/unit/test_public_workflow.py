@@ -8,8 +8,8 @@ import pytest
 
 import trackmaniarl
 from trackmaniarl.commands.evaluation import _benchmark_spec
-from trackmaniarl.commands.helpers import _training_learner_state
 from trackmaniarl.commands.parser import build_parser
+from trackmaniarl.core.checkpoints import training_learner_state
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.project.scaffold import create_project
 
@@ -42,8 +42,8 @@ def test_generated_own_map_project_and_recording_cli(tmp_path: Path) -> None:
 
 def test_training_checkpoint_does_not_accept_legacy_schema() -> None:
     with pytest.raises(ValueError, match="unsupported training checkpoint schema"):
-        _training_learner_state({"schema_version": "1.0", "learner": {}})
-    assert _training_learner_state({"schema_version": "2.0", "learner": {}}) == {}
+        training_learner_state({"schema_version": "1.0", "learner": {}})
+    assert training_learner_state({"schema_version": "2.0", "learner": {}}) == {}
 
 
 def test_project_rejects_directory_escape_before_writing(tmp_path: Path) -> None:

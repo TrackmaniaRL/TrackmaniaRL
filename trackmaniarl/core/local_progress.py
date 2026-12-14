@@ -66,7 +66,10 @@ def _check_online_credit(spec: RunSpec, counters: Mapping[str, Any]) -> None:
         if credit > cap:
             raise ValueError("Training checkpoint fractional_updates exceeds max_update_credit")
         floor = min(earned, cap)
-    if not isclose(total, min(earned, max(floor, total)), rel_tol=1e-12, abs_tol=1e-9):
+    if floor <= total <= earned:
+        return
+    nearest_limit = floor if total < floor else earned
+    if not isclose(total, nearest_limit, rel_tol=1e-12, abs_tol=1e-9):
         raise ValueError("Training checkpoint updates and fractional_updates exceed or lose credit")
 
 
