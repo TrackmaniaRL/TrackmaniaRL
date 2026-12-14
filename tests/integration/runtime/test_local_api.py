@@ -205,7 +205,7 @@ def test_fresh_fit_and_cli_attempts_keep_distinct_artifacts(tmp_path: Path) -> N
 
 
 def test_fit_rejects_invalid_requests_before_reserving_a_run(
-    tmp_path: Path, subtests: pytest.Subtests
+    tmp_path: Path, trained: tm.FitResult, subtests: pytest.Subtests
 ) -> None:
     spec = tm.cpu_dqn()
     training = spec.training.model_copy(update={"offline_pretrain_updates": 1})
@@ -228,6 +228,15 @@ def test_fit_rejects_invalid_requests_before_reserving_a_run(
         with pytest.raises(ValueError, match="Stop file already exists"):
             tm.fit(spec, directory=tmp_path, stop_file=stop)
         assert not (tmp_path / spec.artifacts_dir).exists()
+    with subtests.test(invalid="missing checkpoint", retry="same run ID"):
+        directory = tmp_path / "retry"
+        with pytest.raises(FileNotFoundError, match=r"missing\.pt"):
+            tm.fit(spec, directory=directory, resume=tmp_path / "missing.pt")
+        assert not (directory / spec.artifacts_dir).exists()
+        assert trained.last_checkpoint
+        resumed = tm.fit(spec, directory=directory, resume=trained.last_checkpoint)
+        assert resumed.run_dir == directory / spec.artifacts_dir / spec.run_id
+        assert resumed.training_run_id == trained.training_run_id
 
 
 def test_cpu_inference_setup_preserves_process_state(monkeypatch: pytest.MonkeyPatch) -> None:

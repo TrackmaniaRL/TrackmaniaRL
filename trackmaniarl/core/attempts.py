@@ -4,9 +4,17 @@ from __future__ import annotations
 
 import json
 import re
+import stat
 from pathlib import Path
 
 from trackmaniarl.core.spec import RunSpec
+
+_FILE_CHECKPOINT_CODECS = frozenset(
+    {
+        "trackmaniarl.core.builtins:TorchCheckpointCodec",
+        "trackmaniarl.core.builtins:JsonCheckpointCodec",
+    }
+)
 
 
 def fresh_attempt(spec: RunSpec, directory: Path) -> RunSpec:
@@ -36,6 +44,10 @@ def reserve_attempt(spec: RunSpec, directory: Path) -> RunSpec:
 
 def checkpoint_attempt(spec: RunSpec, directory: Path, checkpoint: str | Path) -> RunSpec:
     """Only the checkpoint's own directory is safe to resume in place."""
+    # Custom codecs may resolve a path through their own storage backend.
+    codec = spec.components.checkpoint_codec.class_path
+    if codec in _FILE_CHECKPOINT_CODECS and not stat.S_ISREG(Path(checkpoint).stat().st_mode):
+        raise ValueError(f"Expected a regular checkpoint file: {checkpoint}")
     original = original_attempt(spec, directory, checkpoint)
     if original is not None:
         return original
