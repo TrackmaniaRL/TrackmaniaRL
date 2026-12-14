@@ -184,7 +184,7 @@ def test_restored_reward_carry_is_owned_and_finite() -> None:
         initial.load_state_dict({**state, "discounted_returns": torch.tensor([torch.nan])})
 
 
-def test_ppo_checks_progress_and_observation_statistics_before_loading_weights(
+def test_ppo_restore_blocks_training_and_export_only_after_live_state_may_change(
     tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
     for count in (-1, -0.5, 0.5, False, "0"):
@@ -192,9 +192,46 @@ def test_ppo_checks_progress_and_observation_statistics_before_loading_weights(
             learner = _learner()
             with pytest.raises(ValueError, match="processed_transitions"):
                 learner.load_state_dict({**learner.state_dict(), "processed_transitions": count})
+            assert learner.state_dict()["processed_transitions"] == 0
     with subtests.test(statistics="legacy pipeline shape"):
         _assert_legacy_statistics_match_pipeline(tmp_path)
     _check_trained_statistics(subtests)
+    _check_failed_restore(subtests)
+
+
+def _check_failed_restore(subtests: pytest.Subtests) -> None:
+    source = _learner()
+    source.update(_rollout(source, [1.0, 2.0]))
+    checkpoint = deepcopy(source.state_dict())
+    incomplete_model = dict(checkpoint["model"])
+    incomplete_model.popitem()
+    for field, invalid, error, message in (
+        ("model", incomplete_model, RuntimeError, "Missing key"),
+        (
+            "optimizer",
+            {**checkpoint["optimizer"], "param_groups": []},
+            ValueError,
+            "parameter groups",
+        ),
+        ("scaler", None, ValueError, "gradient scaler state"),
+        ("rng", {}, ValueError, "RNG state"),
+    ):
+        with subtests.test(failed_restore=field):
+            target = _learner()
+            batch = _rollout(target, [1.0, 2.0])
+            with pytest.raises(error, match=message):
+                target.load_state_dict({**checkpoint, field: invalid})
+            with pytest.raises(RuntimeError, match="restore"):
+                target.update(batch)
+            with pytest.raises(RuntimeError, match="restore"):
+                target.policy()
+            with pytest.raises(RuntimeError, match="restore"):
+                target.state_dict()
+
+            target.load_state_dict(checkpoint)
+            torch.testing.assert_close(target.state_dict()["model"], checkpoint["model"])
+            target.update(_rollout(target, [1.0, 2.0]))
+            assert target.processed_transitions == 4
 
 
 def _check_trained_statistics(subtests: pytest.Subtests) -> None:

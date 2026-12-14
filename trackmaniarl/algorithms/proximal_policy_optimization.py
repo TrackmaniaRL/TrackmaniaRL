@@ -245,8 +245,13 @@ class ProximalPolicyOptimization(TorchLearnerBase):
         if self._observation_example is not None:
             observation.normalize(self._observation_example, sample_dimensions=0)
         reward.load_state_dict(state["reward_normalizer"])
-        validate_action_bounds(self.model.actor, state["model"])
-        self.model.load_state_dict(state["model"])
+        model_state = state["model"]
+        validate_action_bounds(self.model.actor, model_state)
+
+        # PyTorch may copy some weights before rejecting a state dict. Only a
+        # complete restore can make the model and optimizer consistent again.
+        self._incomplete_cycle = True
+        self.model.load_state_dict(model_state)
         self.optimizer.load_state_dict(deepcopy(state["optimizer"]))
         self.observation_normalizer = observation
         self.reward_normalizer = reward
