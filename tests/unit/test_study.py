@@ -17,7 +17,7 @@ from scripts.study import (
 )
 from scripts.study.__main__ import main
 from scripts.study.manifest import sha256
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
 
 
 def _json(path: Path, payload: object) -> Path:

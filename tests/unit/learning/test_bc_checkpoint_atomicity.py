@@ -8,7 +8,9 @@ import pytest
 import torch
 
 from trackmaniarl.trackmania.imitation_learning import BehaviorCloningLearner
-from trackmaniarl.trackmania.imitation_learning.vision import VisionBehaviorCloningModelFactory
+from trackmaniarl.trackmania.imitation_learning.vision.model import (
+    VisionBehaviorCloningModelFactory,
+)
 
 
 def test_failed_bc_restore_preserves_every_component(subtests: pytest.Subtests) -> None:

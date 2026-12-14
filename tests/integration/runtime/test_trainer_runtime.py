@@ -13,10 +13,10 @@ from tests.integration.runtime.core_runtime_support import (
     ppo_spec,
     runtime_spec,
 )
-from trackmaniarl.core.runtime import ResolvedRun, resolve_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.core.training import Trainer
-from trackmaniarl.core.training_support import TrainingResult
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import ResolvedRun, resolve_run
+from trackmaniarl.core.training.support import TrainingResult
+from trackmaniarl.core.training.trainer import Trainer
 
 _FAKE_ENVIRONMENT = "tests.integration.runtime.core_runtime_support:FakeEnvironmentFactory"
 
@@ -135,7 +135,7 @@ def test_local_milestone_cannot_replace_or_prune_newer_progress(
 
 
 def _assert_preserved_milestone(tmp_path: Path, warmup: int) -> None:
-    from trackmaniarl.core.training_support import TrainingCounters
+    from trackmaniarl.core.training.support import TrainingCounters
 
     spec = _trainer_spec(tmp_path)
     training = spec.training.model_copy(

@@ -14,9 +14,9 @@ from tests.integration.trackmania.test_scaffold_evaluation import (
     _IdentityPipeline,
     _patch_geometry,
 )
+from trackmaniarl.core.collection.environment_errors import EnvironmentPausedError
+from trackmaniarl.core.config.spec import EvaluationSuiteSpec
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest
-from trackmaniarl.core.environment_errors import EnvironmentPausedError
-from trackmaniarl.core.spec import EvaluationSuiteSpec
 from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator
 
 

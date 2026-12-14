@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from trackmaniarl.commands.reward_points import _record_complete_run
-from trackmaniarl.core.spec import EvaluationMapSpec
+from trackmaniarl.core.config.spec import EvaluationMapSpec
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironment
 from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.openplanet_client.telemetry import TelemetryFrame

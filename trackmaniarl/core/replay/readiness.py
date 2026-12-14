@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 from trackmaniarl.core.replay.store import InMemoryReplayStore
 
 if TYPE_CHECKING:
-    from trackmaniarl.core.runtime import ResolvedRun
-    from trackmaniarl.core.spec import TrainingSpec
+    from trackmaniarl.core.config.spec import TrainingSpec
+    from trackmaniarl.core.runtime.resolution import ResolvedRun
 
 
 def minimum_replay_size(training: TrainingSpec, *, padded: bool = False) -> int:

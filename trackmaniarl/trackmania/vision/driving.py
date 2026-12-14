@@ -12,8 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from torch.nn import functional as F
 
 from trackmaniarl.builtins.features import GymnasiumObservationCollator
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.data import Transition
-from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.actions import BRAKE_TAP_ACTION_IDS
 from trackmaniarl.trackmania.openplanet_client.telemetry import DEFAULT_TELEMETRY_FIELD_COUNT
 

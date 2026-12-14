@@ -16,9 +16,9 @@ from tests.integration.trackmania.workflow_fixtures import (
     save_config,
 )
 from trackmaniarl.cli import entrypoint
-from trackmaniarl.core.builtins import TorchCheckpointCodec
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.trackmania.demonstrations import load_demonstration, save_demonstration
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironmentFactory
 from trackmaniarl.trackmania.imitation_learning import RecoveryProvenance

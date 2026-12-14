@@ -26,7 +26,7 @@ from trackmaniarl.algorithms.value_based.policy import (
     masked_action_values,
 )
 from trackmaniarl.algorithms.value_based.updater import ValueUpdater
-from trackmaniarl.core.checkpoints import CHECKPOINT_SCHEMA_VERSION
+from trackmaniarl.core.checkpoints.schema import CHECKPOINT_SCHEMA_VERSION
 from trackmaniarl.core.contracts import ModelContract
 from trackmaniarl.core.data import PriorityUpdate, TrainingBatch
 from trackmaniarl.models.backbones import project_hyperspherical_weights

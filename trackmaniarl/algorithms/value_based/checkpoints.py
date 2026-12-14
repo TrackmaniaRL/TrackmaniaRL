@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import Any, cast
@@ -10,7 +9,10 @@ from typing import Any, cast
 from trackmaniarl.algorithms.common.optimization import AdaptiveGradientClipper
 from trackmaniarl.algorithms.common.torch import checkpoint_count
 from trackmaniarl.algorithms.value_based.objectives import ValueObjective
-from trackmaniarl.core.checkpoints import validate_checkpoint_v2, validate_policy_checkpoint_v2
+from trackmaniarl.core.checkpoints.schema import (
+    validate_checkpoint_v2,
+    validate_policy_checkpoint_v2,
+)
 from trackmaniarl.models.composite import CompositeValueModel
 
 
@@ -46,19 +48,8 @@ def _clear_optimizer_state(value: object) -> Mapping[str, Any] | None:
 
 
 def _validate_rescaling(state: Mapping[str, Any], *, value_rescaling: bool) -> None:
-    runtime = state.get("runtime", {})
-    if not isinstance(runtime, Mapping):
-        raise ValueError("invalid checkpoint runtime metadata")
-    if "value_rescaling" in runtime:
-        if runtime["value_rescaling"] is not value_rescaling:
-            raise ValueError("checkpoint value_rescaling does not match the learner")
-    elif value_rescaling:
-        warnings.warn(
-            "Legacy checkpoint has no value_rescaling metadata. Verify the original configuration. "
-            "Action selection now decodes each quantile before averaging.",
-            RuntimeWarning,
-            stacklevel=3,
-        )
+    if state["runtime"]["value_rescaling"] is not value_rescaling:
+        raise ValueError("checkpoint value_rescaling does not match the learner")
 
 
 def validate_training_state(

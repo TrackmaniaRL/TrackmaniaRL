@@ -16,7 +16,7 @@ from trackmaniarl.trackmania.imitation_learning import (
     augment_behavior_cloning_laps,
     horizontal_flip_observation,
 )
-from trackmaniarl.trackmania.imitation_learning._learner_metrics import ClassificationBatch
+from trackmaniarl.trackmania.imitation_learning.cloning.metrics import ClassificationBatch
 
 
 def _classification_learner() -> BehaviorCloningLearner:

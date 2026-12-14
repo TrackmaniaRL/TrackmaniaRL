@@ -5,8 +5,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from trackmaniarl.core.runtime import ResolvedRun
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import ResolvedRun
 from trackmaniarl.trackmania.environment import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
 from trackmaniarl.trackmania.imitation_learning import RecoveryContract
@@ -50,18 +50,26 @@ def _learner_context(run: ResolvedRun) -> dict[str, Any]:
     return run.learner_context()
 
 
+def behavior_policy_metadata(run: ResolvedRun) -> Mapping[str, Any]:
+    metadata = getattr(run.feature_pipeline, "warm_start_metadata", None)
+    if not callable(metadata):
+        raise ValueError("BC policies require a sensor contract from the feature pipeline")
+    contract = metadata(run.spec)
+    if not isinstance(contract, Mapping) or not isinstance(
+        contract.get("sensor_contract"), Mapping
+    ):
+        raise ValueError("BC policies require a sensor contract")
+    return contract
+
+
 def _load_behavior_policy(run: ResolvedRun, path: Path, action_ids: tuple[int, ...]) -> None:
     """Check deployment semantics before loading a student or benchmark policy."""
     checkpoint = run.checkpoint_codec.load(path)
     state = _behavior_policy_state(checkpoint)
     if tuple(state.get("policy_action_ids", ())) != action_ids:
         raise ValueError("BC evaluation requires identical ordered action IDs")
-    if "sensor_contract" in checkpoint:
-        metadata = getattr(run.feature_pipeline, "warm_start_metadata", None)
-        if not callable(metadata) or checkpoint["sensor_contract"] != metadata(run.spec).get(
-            "sensor_contract"
-        ):
-            raise ValueError("BC evaluation sensor contract differs from the selected policy")
+    if checkpoint.get("sensor_contract") != behavior_policy_metadata(run)["sensor_contract"]:
+        raise ValueError("BC evaluation sensor contract differs from the selected policy")
     run.learner.load_state_dict(state)
 
 

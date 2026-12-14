@@ -20,7 +20,7 @@ from trackmaniarl.algorithms.value_based.objectives import (
     DemonstrationMarginObjective,
     ValueObjectiveContext,
 )
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
+from trackmaniarl.core.config.spec import TrainingSpec
 from trackmaniarl.core.data import BatchRequest, PriorityUpdate, Transition
 from trackmaniarl.core.replay import (
     DemoMixSampler,
@@ -30,8 +30,8 @@ from trackmaniarl.core.replay import (
     UniformSampler,
 )
 from trackmaniarl.core.replay.readiness import replay_ready, validate_replay
-from trackmaniarl.core.runtime_validation import _populate_validation_replay
-from trackmaniarl.core.spec import TrainingSpec
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
+from trackmaniarl.core.runtime.validation import _populate_validation_replay
 
 
 class _Plugin:

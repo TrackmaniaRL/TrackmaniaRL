@@ -12,20 +12,20 @@ import pytest
 
 from tests.integration.runtime.core_runtime_support import runtime_spec
 from tests.integration.runtime.distributed_runtime_support import _DISTRIBUTED_TOKEN
+from trackmaniarl.core.config.spec import ComponentSpec, RunSpec, TrainingSpec
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.replay import (
     InMemoryReplayStore,
     SequenceSampler,
 )
 from trackmaniarl.core.replay.readiness import replay_ready, validate_replay
-from trackmaniarl.core.runtime import resolve_run, validate_resolved_run
-from trackmaniarl.core.spec import ComponentSpec, RunSpec, TrainingSpec
-from trackmaniarl.core.training import Trainer
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_learning import ready_to_update
-from trackmaniarl.distributed.coordinator_offline import _validate_offline_run
-from trackmaniarl.distributed.coordinator_rpc import _policy_response
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.core.runtime.resolution import resolve_run, validate_resolved_run
+from trackmaniarl.core.training.trainer import Trainer
+from trackmaniarl.distributed.coordinator.learning import ready_to_update
+from trackmaniarl.distributed.coordinator.offline import _validate_offline_run
+from trackmaniarl.distributed.coordinator.rpc import _policy_response
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.distributed.protocol import PROTOCOL_VERSION, transition_to_wire
 
 

@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 import torch
 
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
-from trackmaniarl.core.collector import EpisodeCollector
+from trackmaniarl.core.collection.collector import EpisodeCollector
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.replay.store import InMemoryReplayStore
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
 
 
 class ReusingEnvironment:

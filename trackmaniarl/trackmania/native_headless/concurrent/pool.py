@@ -26,7 +26,7 @@ from trackmaniarl.trackmania.native_headless.concurrent.worker import (
     run_worker,
 )
 from trackmaniarl.trackmania.native_headless.config import IMMEDIATE_PROTOCOL, NativeRuntimeConfig
-from trackmaniarl.trackmania.native_headless.training_storage import (
+from trackmaniarl.trackmania.native_headless.training.storage import (
     atomic_json,
     preflight_hard_links,
 )

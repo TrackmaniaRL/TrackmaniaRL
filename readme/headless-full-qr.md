@@ -345,8 +345,8 @@ parent result requires the complete elapsed budget, `wall_clock_limit`, final
 checkpoint identity, all worker exits zero and empty forced/cleanup/survivor
 lists. Independent readback and exact identity checks complete the audit.
 
-`monotonic_raw` budgets use Linux `CLOCK_MONOTONIC_RAW`; legacy `monotonic` is
-explicitly separate. Heartbeat age and stall detection use ordinary monotonic
+Budgets record the clock source explicitly. `monotonic_raw` uses Linux
+`CLOCK_MONOTONIC_RAW`. Heartbeat age and stall detection use ordinary monotonic
 time. Never subtract timestamps from different domains. Compiler warmup occurs
 before readiness and does not advance the optimizer.
 
@@ -357,11 +357,9 @@ for the qualified encoder; CPU actors remain eager. Pinned transfer/lookahead
 remains optional because its isolated benefit did not establish a production
 advantage. The default ordinary learner is unchanged.
 
-Checkpoint writing already runs asynchronously. Numeric NumPy replay arrays
-now use separate Torch storage records, avoiding large protocol-2 Python byte
-strings while retaining NumPy arrays on load and the restricted weights-only
-reader. Old checkpoints load. New arrays require this reader; older releases
-are not assumed to understand the new restore helper.
+Checkpoints are written asynchronously. Numeric NumPy replay arrays use
+separate Torch storage records. The restricted weights-only reader restores
+them as NumPy arrays. Use the same library revision for writing and loading.
 
 Preserve the deployed source and matching configuration with each checkpoint.
 Check the training fingerprint before resuming.

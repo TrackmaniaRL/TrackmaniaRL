@@ -16,7 +16,7 @@ from trackmaniarl.core.replay import (
     _make_batch,
 )
 from trackmaniarl.core.replay.batches import _BatchBuild
-from trackmaniarl.distributed.actor_transport import PolicyReference
+from trackmaniarl.distributed.actor.transport import PolicyReference
 from trackmaniarl.distributed.codec import WireCodec
 
 
@@ -61,9 +61,8 @@ def test_policy_snapshot_is_identical_and_replacement_is_atomic() -> None:
     assert torch.equal(restored["bias"], original["bias"])
 
     reference = PolicyReference(_Policy(1), epsilon=1.0, version=0)
-    before = reference.get()
+    before = reference.snapshot()
     reference.replace(_Policy(2), epsilon=0.1, version=7, generation="second")
-    assert reference.snapshot()[1:] == (0.1, 7, "second")
-    after = reference.get()
-    assert (before[0].act(None), before[1:]) == (1, (1.0, 0))
-    assert (after[0].act(None), after[1:]) == (2, (0.1, 7))
+    after = reference.snapshot()
+    assert (before[0].act(None), before[1:]) == (1, (1.0, 0, ""))
+    assert (after[0].act(None), after[1:]) == (2, (0.1, 7, "second"))

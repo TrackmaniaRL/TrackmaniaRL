@@ -10,8 +10,8 @@ import numpy as np
 from tests.integration.runtime.distributed_runtime_support import _Pipeline
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import Transition
-from trackmaniarl.distributed.actor import ActorRuntime
-from trackmaniarl.distributed.actor_requests import SpoolRequest
+from trackmaniarl.distributed.actor.requests import SpoolRequest
+from trackmaniarl.distributed.actor.runtime import ActorRuntime
 
 
 class _InterruptPolicy:
@@ -63,7 +63,7 @@ def _interruption_actor(probe: _InterruptionProbe) -> ActorRuntime:
     actor.stop = threading.Event()
     actor.evaluate = threading.Event()
     actor._actor_seed = lambda: 7
-    actor._policy = lambda: (_InterruptPolicy(), 0.0, 1)
+    actor._policy = lambda: (_InterruptPolicy(), 0.0, 1, "current")
     actor._spool = probe.spool
     return actor
 
@@ -107,7 +107,7 @@ def _assert_wait_releases_before_prewarm() -> None:
 
 
 def test_capture_pause_restarts_episode_without_fabricating_failed_step() -> None:
-    from trackmaniarl.core.environment_errors import EnvironmentPausedError
+    from trackmaniarl.core.collection.environment_errors import EnvironmentPausedError
 
     probe = _InterruptionProbe()
     actor = _interruption_actor(probe)

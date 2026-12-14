@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.trackmania.actions import BRAKE_TAP_ACTION_IDS
 from trackmaniarl.trackmania.features.lidar_config import LidarFeatureConfig
 from trackmaniarl.trackmania.vision.capture import WindowCaptureConfig

@@ -12,22 +12,22 @@ import yaml
 
 from tests.integration.trackmania.workflow_fixtures import base_config, save_config
 from trackmaniarl.cli import entrypoint
-from trackmaniarl.core.builtins import TorchCheckpointCodec
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.project.scaffold_run_templates import _trackmania_bc_vision_config
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
 from trackmaniarl.trackmania.imitation_learning import BehaviorCloningLearner, RecoveryContract
-from trackmaniarl.trackmania.imitation_learning.vision import (
-    VisionBehaviorCloningModel,
-    VisionBehaviorCloningPipeline,
-)
-from trackmaniarl.trackmania.imitation_learning.vision_data import (
+from trackmaniarl.trackmania.imitation_learning.vision.dataset import (
     VisionDemonstration,
     VisionLapLoadRequest,
     load_vision_behavior_cloning_laps,
     load_vision_demonstration,
     save_vision_demonstration,
+)
+from trackmaniarl.trackmania.imitation_learning.vision.model import (
+    VisionBehaviorCloningModel,
+    VisionBehaviorCloningPipeline,
 )
 from trackmaniarl.trackmania.vision.environment import VisionEnvironmentFactory
 
@@ -125,7 +125,7 @@ def _check_camera_bc_cli(  # noqa: PLR0913 - isolated test resources and input m
         }
         components["feature_pipeline"] = {
             "class_path": (
-                "trackmaniarl.trackmania.imitation_learning.vision:"
+                "trackmaniarl.trackmania.imitation_learning.vision.model:"
                 "LidarVisionBehaviorCloningPipeline"
             ),
             "kwargs": {

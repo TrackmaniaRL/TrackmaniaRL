@@ -18,8 +18,8 @@ from tests.integration.trackmania.test_scaffold_evaluation import (
     _patch_geometry,
 )
 from trackmaniarl.commands.evaluation import _configure_evaluation_stop
+from trackmaniarl.core.collection.environment_errors import EnvironmentPausedError
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest
-from trackmaniarl.core.environment_errors import EnvironmentPausedError
 from trackmaniarl.trackmania.evaluation import EvaluationCancelledError, TrackmaniaEvaluator
 
 

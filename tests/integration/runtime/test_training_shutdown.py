@@ -13,12 +13,12 @@ from tests.integration.runtime.distributed_runtime_support import (
     _TransitionSpec,
 )
 from trackmaniarl.commands import training
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_runtime import (
+from trackmaniarl.distributed.coordinator.runtime import (
     _run_learning,
     _run_offline_pretraining,
     close_runtime,
 )
+from trackmaniarl.distributed.coordinator.service import Coordinator
 from trackmaniarl.distributed.protocol import transition_to_wire
 from trackmaniarl.distributed.stop_signal import ProcessStopSignal
 

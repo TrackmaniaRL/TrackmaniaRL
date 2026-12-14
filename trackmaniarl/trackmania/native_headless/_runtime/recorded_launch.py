@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from trackmaniarl.trackmania.native_headless._runtime import env, host
-from trackmaniarl.trackmania.native_headless._runtime.artifacts import ROLE_PATHS, dependencies
+from trackmaniarl.trackmania.native_headless._runtime.artifacts import ROLE_PATHS
 from trackmaniarl.trackmania.native_headless._runtime.capture import json_exclusive
 from trackmaniarl.trackmania.native_headless.assets import VerifiedAssets
 from trackmaniarl.trackmania.native_headless.config import NativeRuntimeConfig
@@ -19,7 +19,6 @@ from trackmaniarl.trackmania.native_headless.config import NativeRuntimeConfig
 class RecordedLaunch:
     assets: host.RuntimeAssets
     identity: dict[str, Any]
-    cold_states: dict[int, bytes]
 
 
 def prepare_recorded_launch(
@@ -70,16 +69,4 @@ def prepare_recorded_launch(
         receipt, {"assetPins": active_pins, "activeRuntime": identity, "seedIgnored": True}
     )
     assets = host.RuntimeAssets(root, role_hashes["driver"])
-    return RecordedLaunch(assets, identity, _cold_states(root))
-
-
-def _cold_states(root: Path) -> dict[int, bytes]:
-    _, _, reference_data = dependencies(root)
-    cold_raw = (root / reference_data["source"]["file"]).read_bytes()
-    env.require(env.sha(cold_raw) == reference_data["source"]["sha256"], "cold reference source")
-    return {
-        env.u(e, 112): host.state76(e)
-        for i in range(0, len(cold_raw), 256)
-        for e in [cold_raw[i : i + 256]]
-        if e[:8] == b"TMPOST03" and env.u(e, 148) == 75
-    }
+    return RecordedLaunch(assets, identity)

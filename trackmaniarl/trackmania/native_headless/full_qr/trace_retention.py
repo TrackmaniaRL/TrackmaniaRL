@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from trackmaniarl.trackmania.native_headless._runtime import ownership
-from trackmaniarl.trackmania.native_headless.training_storage import preflight_hard_links
+from trackmaniarl.trackmania.native_headless.training.storage import preflight_hard_links
 
 
 @dataclass(frozen=True, slots=True)

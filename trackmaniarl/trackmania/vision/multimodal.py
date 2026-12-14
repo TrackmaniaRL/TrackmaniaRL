@@ -11,8 +11,8 @@ from gymnasium import spaces
 from torch import nn
 
 from trackmaniarl.builtins.features import GymnasiumObservationCollator
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.data import Transition
-from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.features import LidarFeaturePipeline
 from trackmaniarl.trackmania.features.lidar_config import LidarFeatureConfig
 from trackmaniarl.trackmania.models.lidar import LidarSensorConfig, LidarSensorEncoder

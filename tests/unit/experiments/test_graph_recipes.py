@@ -12,11 +12,11 @@ import torch
 from tests.unit.experiments.test_graph_recovery import _frame
 from tests.unit.trackmania._lidar_fixtures import _asset
 from trackmaniarl.algorithms.value_based.policy import DiscreteValuePolicy
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.replay import UniformSampler
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.models.composite import CompositeValueModel
 from trackmaniarl.models.contracts import RiskSpec, ValuePhase
 from trackmaniarl.models.heads import FixedQuantileHead, ImplicitQuantileHead

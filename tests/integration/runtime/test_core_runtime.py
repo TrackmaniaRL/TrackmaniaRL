@@ -10,13 +10,13 @@ import pytest
 import torch
 
 from tests.integration.runtime.core_runtime_support import runtime_spec
-from trackmaniarl.core.runtime import (
+from trackmaniarl.core.config.spec import ComponentSpec
+from trackmaniarl.core.runtime.resolution import (
     _instantiate,
     _redact_config,
     resolve_run,
     validate_resolved_run,
 )
-from trackmaniarl.core.spec import ComponentSpec
 
 
 def test_validation_leaves_training_state_and_random_streams_untouched(tmp_path: Path) -> None:
@@ -53,7 +53,7 @@ def test_remote_tracker_config_redacts_nested_secrets() -> None:
         "items": [{"password": "<redacted>"}],
     }
     component = ComponentSpec(
-        class_path="trackmaniarl.core.builtins:IdentityFeaturePipeline",
+        class_path="trackmaniarl.core.runtime.components:IdentityFeaturePipeline",
         kwargs={"api_token": "private"},
     )
     with pytest.raises(TypeError) as error:

@@ -37,6 +37,9 @@ if TYPE_CHECKING:
     from trackmaniarl.trackmania.native_headless.config import NativeRuntimeConfig
 
 
+_NEUTRAL_ACTION = 36
+
+
 def make_native_env(settings: NativeRuntimeConfig, verified: VerifiedAssets) -> env.Native16Env:
     def factory() -> _RecordedSession:
         launch = prepare_recorded_launch(settings, verified)
@@ -157,8 +160,7 @@ class _RecordedSession(host.NativeSessionV6):
             "source": "administrative prelude in progress",
             "actionId": None,
         }
-        prelude_action = 39 if self._reset_profile == "legacy-gas-prelude/v1" else 36
-        packet = self._advance(prelude_action, 5, warmup=True)
+        packet = self._advance(_NEUTRAL_ACTION, 5, warmup=True)
         env.require(not packet["eof"], "administrative warmup EOF")
         self.pending_provenance = {
             "source": self._reset_profile + ": receipt then literal reader155",
@@ -250,28 +252,22 @@ class _RecordedSession(host.NativeSessionV6):
             env.require(
                 anchor == 2180
                 and p == 150
-                and (action == (39 if self._reset_profile == "legacy-gas-prelude/v1" else 36))
+                and action == _NEUTRAL_ACTION
                 and (n == 5)
                 and (len(events) == 5),
                 "exact administrative prelude domain",
             )
-            if self._reset_profile == "legacy-gas-prelude/v1":
-                env.require(
-                    all(host.state76(e) == self._launch.cold_states[env.u(e, 112)] for e in events),
-                    "warmup matches cold original trajectory",
-                )
-            else:
-                # Check applied POST channels, including the inherited pending
-                # interval. No write to the already armed current record.
-                env.require(
-                    all(
-                        features.native16(host.state76(e))["gas"] == 0.0
-                        and features.native16(host.state76(e))["brake"] == 0.0
-                        and features.native16(host.state76(e))["steer"] == 0.0
-                        for e in events
-                    ),
-                    "neutral reset requires five actually neutral POST intervals",
-                )
+            # Check applied POST channels, including the inherited pending
+            # interval. No write to the already armed current record.
+            env.require(
+                all(
+                    features.native16(host.state76(e))["gas"] == 0.0
+                    and features.native16(host.state76(e))["brake"] == 0.0
+                    and features.native16(host.state76(e))["steer"] == 0.0
+                    for e in events
+                ),
+                "neutral reset requires five actually neutral POST intervals",
+            )
             host.dump(self.ep / "uncredited-warmup.env002.json", a)
         packet = self.packet()
         packet.update(

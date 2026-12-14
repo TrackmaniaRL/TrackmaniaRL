@@ -15,11 +15,11 @@ from typing import Any
 
 import torch
 
-from trackmaniarl.core.checkpoints import validate_checkpoint_v2
-from trackmaniarl.core.runtime import ResolvedRun
-from trackmaniarl.core.training_support import TrainingResult
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.core.checkpoints.schema import validate_checkpoint_v2
+from trackmaniarl.core.runtime.resolution import ResolvedRun
+from trackmaniarl.core.training.support import TrainingResult
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.experiments.full_qr.campaign_budget import (
     SUPPORTED_PILOT_SECONDS,
     BudgetSettings,

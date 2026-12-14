@@ -441,9 +441,7 @@ These are keys under `components`. First train and benchmark the source with
 `DiscreteValueLearner`. For recovery collection and fine-tuning, keep the same
 architecture and change `components.learner.class_path` to
 `trackmaniarl.experiments.graph_iqn:IncidentRecoveryOnlyDiscreteValueLearner`.
-Use the matching source checkpoint for both commands. The `experiments` module
-name is retained for import and checkpoint compatibility, not an unsupported
-feature designation. The pipeline reconstructs causal graph/recovery features
+Use the matching source checkpoint for both commands. The pipeline reconstructs causal graph/recovery features
 from telemetry. Only the incident-gated adapter is trained by `recovery-finetune`.
 
 `track record-recovery` creates targeted recovery supervision without changing

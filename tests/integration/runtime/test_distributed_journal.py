@@ -12,10 +12,10 @@ from tests.integration.runtime.distributed_runtime_support import (
     _resolved_run,
     _submit_rollout_then_exit,
 )
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_support import _AsyncCheckpointWriter, _CheckpointWrite
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
-from trackmaniarl.distributed.journal import RolloutJournal
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.support import _AsyncCheckpointWriter, _CheckpointWrite
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
+from trackmaniarl.distributed.journal.store import RolloutJournal
 
 
 def _training() -> dict[str, int | None]:
@@ -64,7 +64,7 @@ def _assert_crash_recovery(coordinator: Coordinator) -> None:
     assert run.replay_store.get([0])[0].step == 7
     recovery = dict(run.logger.records)["distributed/wal_recovery"]
     assert recovery["rows"] == 1
-    assert recovery["transitions"] == 1
+    assert recovery["recovered_transitions"] == 1
 
 
 def test_rollout_receipt_survives_prune_and_rejects_unsafe_rollback(tmp_path: Path) -> None:
@@ -135,7 +135,7 @@ def _assert_incomplete_history(path: Path, deleted: int, prune: int) -> None:
     import sqlite3
     from contextlib import closing
 
-    from trackmaniarl.distributed.journal import JournalSchemaError
+    from trackmaniarl.distributed.journal.store import JournalSchemaError
 
     with closing(RolloutJournal(path)) as journal:
         for index in (7, 2, 10):
@@ -152,7 +152,7 @@ def test_frontier_binds_out_of_order_sessions_and_quarantine(tmp_path: Path) -> 
     from contextlib import closing
     from hashlib import sha256
 
-    from trackmaniarl.distributed.journal import position_digest
+    from trackmaniarl.distributed.journal.store import position_digest
 
     with closing(RolloutJournal(tmp_path / "rows.sqlite3")) as journal:
         for index in (8, 12, 4):
@@ -171,7 +171,8 @@ def test_frontier_binds_out_of_order_sessions_and_quarantine(tmp_path: Path) -> 
             "transitions": 1,
         }
         state = {"journal_id": journal.identity, "distributed": counters}
-        journal.validate_snapshot(state)
+        with pytest.raises(ValueError, match="position digest"):
+            journal.validate_snapshot(state)
         state["journal_position_sha256"] = position_digest(state)
         counters["journal_applied_frontier"] = 3
         with pytest.raises(ValueError, match="position digest"):

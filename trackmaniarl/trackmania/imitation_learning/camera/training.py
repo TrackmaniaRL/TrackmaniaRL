@@ -13,8 +13,13 @@ from typing import Any, cast
 import numpy as np
 import torch
 
-from trackmaniarl.core.runtime import ResolvedRun, prepare_run, record_run_attempt, resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import (
+    ResolvedRun,
+    prepare_run,
+    record_run_attempt,
+    resolve_run,
+)
 from trackmaniarl.trackmania.geometry import file_sha256
 from trackmaniarl.trackmania.imitation_learning import (
     BehaviorCloningLearner,

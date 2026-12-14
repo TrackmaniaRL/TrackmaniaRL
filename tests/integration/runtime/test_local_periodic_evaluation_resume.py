@@ -9,9 +9,9 @@ from typing import Any
 import pytest
 
 from tests.integration.runtime.core_runtime_support import FakeEnvironment, runtime_spec
-from trackmaniarl.core.runtime import ResolvedRun, resolve_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.core.training import Trainer
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import ResolvedRun, resolve_run
+from trackmaniarl.core.training.trainer import Trainer
 
 
 class _InterruptedError(RuntimeError):

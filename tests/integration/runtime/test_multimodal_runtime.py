@@ -11,7 +11,7 @@ import yaml
 from tests.integration.runtime._sensor_matrix import ALGORITHMS, assert_action, compact_model
 from tests.integration.runtime.core_runtime_support import assert_sensor_training
 from tests.unit.trackmania._lidar_fixtures import _asset
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.project.scaffold_run_templates import _trackmania_sensor_config
 
 

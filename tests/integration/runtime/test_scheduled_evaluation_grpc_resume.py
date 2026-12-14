@@ -19,14 +19,14 @@ from tests.integration.runtime.test_distributed_evaluation_integration import (
     TestLearner,
     _config,
 )
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.replay import InMemoryReplayStore, UniformSampler
-from trackmaniarl.core.runtime import ResolvedRun
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.distributed.actor import ActorRuntime
-from trackmaniarl.distributed.actor_requests import ActorProcessRequest
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.core.runtime.resolution import ResolvedRun
+from trackmaniarl.distributed.actor.requests import ActorProcessRequest
+from trackmaniarl.distributed.actor.runtime import ActorRuntime
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.trackmania.reward.points import save_reward_points
 
 
@@ -160,7 +160,7 @@ def _run_until_evaluations(coordinator: Coordinator, actor: ActorRuntime, target
             assert len(coordinator.run.replay_store) > 0
         # The actor's client must connect to the actual bound gRPC endpoint.
         actor.client.close()
-        from trackmaniarl.distributed.actor_transport import Client
+        from trackmaniarl.distributed.actor.transport import Client
 
         actor.client = Client(
             f"127.0.0.1:{coordinator.bound_port}", _DISTRIBUTED_TOKEN, actor.codec

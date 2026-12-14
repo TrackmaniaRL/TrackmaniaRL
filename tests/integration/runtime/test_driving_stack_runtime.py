@@ -7,11 +7,11 @@ import pytest
 import torch
 import yaml
 
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import BatchRequest, Transition
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.models.composite import BatchLayout
 from trackmaniarl.models.contracts import ValuePhase
 from trackmaniarl.trackmania.imitation_learning.camera.config import (
@@ -19,6 +19,7 @@ from trackmaniarl.trackmania.imitation_learning.camera.config import (
     camera_identity,
 )
 from trackmaniarl.trackmania.imitation_learning.camera.export import export_iqn_checkpoint
+from trackmaniarl.trackmania.imitation_learning.camera.labels import LABEL_VERSION
 from trackmaniarl.trackmania.imitation_learning.camera.models import (
     DrivingStackBehaviorCloningModel,
 )
@@ -116,6 +117,7 @@ def test_stack_bc_export_preserves_policy_preferences(tmp_path: Path) -> None:
     codec.save(
         {
             "schema_version": "trackmaniarl-bc-policy-v2",
+            "label_estimator": LABEL_VERSION,
             "camera_identity": camera_identity(RunSpec.model_validate(config)),
             "learner": {
                 "schema_version": "trackmaniarl-bc-checkpoint-v2",

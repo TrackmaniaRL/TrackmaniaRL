@@ -14,7 +14,7 @@ from trackmaniarl.trackmania.native_headless._runtime import ownership
 from trackmaniarl.trackmania.native_headless._runtime.posix_api import linux_signal
 from trackmaniarl.trackmania.native_headless.concurrent.transport import SCHEMA, receive, send
 from trackmaniarl.trackmania.native_headless.config import NativeRuntimeConfig
-from trackmaniarl.trackmania.native_headless.training_storage import (
+from trackmaniarl.trackmania.native_headless.training.storage import (
     verify_native_cleanup,
 )
 
@@ -22,7 +22,7 @@ EnvironmentFactory = Callable[[NativeRuntimeConfig, int], Any]
 
 
 def native_environment(config: NativeRuntimeConfig, seed: int) -> Any:
-    from trackmaniarl.trackmania.native_headless.immediate_environment import (
+    from trackmaniarl.trackmania.native_headless.environments.immediate import (
         NativeImmediateEnvironmentFactory,
     )
 

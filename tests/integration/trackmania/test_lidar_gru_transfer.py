@@ -10,8 +10,8 @@ import pytest
 import torch
 
 from tests.integration.trackmania.workflow_fixtures import base_config, bc_config
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.models.composite import BatchLayout
 from trackmaniarl.models.contracts import RiskSpec, ValuePhase
 

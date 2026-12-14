@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from trackmaniarl.distributed.actor import ActorRuntime
-from trackmaniarl.distributed.actor_collection import summary
+from trackmaniarl.distributed.actor.collection import summary
+from trackmaniarl.distributed.actor.runtime import ActorRuntime
 
 
 def native_goal_summary(reward: float, info: Mapping[str, Any], transitions: int) -> dict[str, Any]:

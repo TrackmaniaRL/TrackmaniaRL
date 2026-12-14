@@ -11,7 +11,7 @@ from tests.integration.runtime.test_distributed_submission import (
     _close,
     _coordinator,
 )
-from trackmaniarl.distributed.coordinator import Coordinator
+from trackmaniarl.distributed.coordinator.service import Coordinator
 
 
 def _new_coordinator(tmp_path: Path) -> Coordinator:

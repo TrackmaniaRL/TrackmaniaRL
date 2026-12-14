@@ -19,9 +19,9 @@ from tests.integration.runtime._sensor_matrix import (
 )
 from tests.integration.runtime.core_runtime_support import assert_sensor_training
 from trackmaniarl.commands.assets import _trackmania_factory
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.core.training import Trainer
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
+from trackmaniarl.core.training.trainer import Trainer
 from trackmaniarl.project.scaffold_run_templates import (
     _trackmania_ppo_config,
     _trackmania_vision_config,
@@ -53,7 +53,9 @@ class ImageEnvironmentFactory:
 
 @pytest.fixture(scope="module")
 def vision_checkpoint(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return trained_vision_checkpoint(tmp_path_factory.mktemp("vision-bc") / "encoder.pt")
+    root = tmp_path_factory.mktemp("vision-bc")
+    path = root / "encoder.pt"
+    return trained_vision_checkpoint(path, _off_policy_spec(root, "q", path))
 
 
 def test_off_policy_vision_update_train_and_resume(

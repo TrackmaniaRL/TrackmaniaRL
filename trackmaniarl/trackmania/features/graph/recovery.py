@@ -11,7 +11,7 @@ import numpy as np
 import torch
 from gymnasium import spaces
 
-from trackmaniarl.core.spec import EvaluationMapSpec
+from trackmaniarl.core.config.spec import EvaluationMapSpec
 from trackmaniarl.trackmania.features.graph.context import (
     CONTEXT_V3_DIM,
     BoundaryGraphFeaturePipelineV3,

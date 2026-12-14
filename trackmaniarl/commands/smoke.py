@@ -11,8 +11,8 @@ from time import time_ns
 from typing import Any
 
 from trackmaniarl.commands.training import _train
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec, TrainingSpec
+from trackmaniarl.core.config.spec import RunSpec, TrainingSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,8 +122,8 @@ def _restore_smoke_checkpoint(config: Path, spec: RunSpec) -> None:
 
 
 def _smoke_coordinator(config: Path, spec: RunSpec, run: Any) -> Any:
-    from trackmaniarl.distributed.coordinator import Coordinator
-    from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+    from trackmaniarl.distributed.coordinator.service import Coordinator
+    from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
     from trackmaniarl.distributed.protocol import run_fingerprint
 
     return Coordinator(

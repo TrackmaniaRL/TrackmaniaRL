@@ -19,7 +19,7 @@ from trackmaniarl.trackmania.imitation_learning import (
     LidarBehaviorCloningModel,
     split_behavior_cloning_laps,
 )
-from trackmaniarl.trackmania.imitation_learning._learner_metrics import (
+from trackmaniarl.trackmania.imitation_learning.cloning.metrics import (
     ClassificationBatch,
     LossConfiguration,
     classification_loss_terms,

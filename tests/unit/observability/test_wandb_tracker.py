@@ -90,7 +90,9 @@ def test_wandb_tracker_maps_training_metrics(
         },
         step=7,
     )
-    tracker.log("distributed/wal_recovery", {"transitions": 2, "total_transitions": 533}, step=7)
+    tracker.log(
+        "distributed/wal_recovery", {"recovered_transitions": 2, "total_transitions": 533}, step=7
+    )
     tracker.close()
 
     assert run.finished == [0]

@@ -20,11 +20,11 @@ from tests.integration.runtime.distributed_runtime_support import (
     _SlowLearner,
     _spawn_probe,
 )
-from trackmaniarl.distributed import coordinator_checkpoint
-from trackmaniarl.distributed.actor_transport import Client
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_support import _Counters
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig, ReplayRestoreMode
+from trackmaniarl.distributed.actor.transport import Client
+from trackmaniarl.distributed.coordinator import checkpoint as coordinator_checkpoint
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.support import _Counters
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig, ReplayRestoreMode
 from trackmaniarl.distributed.protocol import (
     PROTOCOL_VERSION,
     auth_metadata,
@@ -58,6 +58,11 @@ def _restore_case(tmp_path: Path) -> _RestoreCase:
         "schema_version": "2.0",
         "journal_contract_version": 2,
         "journal_id": "pending",
+        "training_run_id": "a" * 32,
+        "training_seed": 1,
+        "metric_segment_id": "b" * 32,
+        "fingerprint_manifest": None,
+        "training_completed": False,
         "run_fingerprint": "fingerprint",
         "learner": {"value": 7},
         "replay_store": {"transitions": ["old"]},
@@ -74,13 +79,17 @@ def _restore_case(tmp_path: Path) -> _RestoreCase:
     run = _restore_run(_RestoreParts(tmp_path, learner, replay, sampler, checkpoint))
     config = CoordinatorConfig(f"127.0.0.1:{_ephemeral_port()}", _DISTRIBUTED_TOKEN, "fingerprint")
     coordinator = Coordinator(run, config)
+    from trackmaniarl.distributed.journal.store import position_digest
+
     checkpoint["journal_id"] = coordinator.journal.identity
+    checkpoint["journal_position_sha256"] = position_digest(checkpoint)
     return _RestoreCase(coordinator, learner, replay, sampler)
 
 
 def _restore_run(parts: _RestoreParts) -> SimpleNamespace:
     return SimpleNamespace(
         spec=SimpleNamespace(
+            training_seed=1,
             distributed=SimpleNamespace(
                 max_message_bytes=1024 * 1024,
                 max_update_credit=512,
@@ -211,7 +220,7 @@ def _assert_malformed_request(heartbeat: Any) -> None:
 
 def _assert_decompression_limit(heartbeat: Any, coordinator: Coordinator) -> None:
     expanded = b"decompression-bomb-marker" * 128
-    compressed = zstandard.ZstdCompressor().compress(expanded)
+    compressed = zstandard.ZstdCompressor(write_checksum=True).compress(expanded)
     assert len(compressed) < coordinator.codec.max_message_bytes < len(expanded)
     with pytest.raises(grpc.RpcError) as exhausted:
         heartbeat(
@@ -245,6 +254,7 @@ def _assert_response_limit(client: Client, coordinator: Coordinator) -> None:
         "actor_id": "actor-after-bomb",
         "session_id": "session-after-bomb",
         "current_version": -1,
+        "policy_generation": "",
     }
     with pytest.raises(grpc.RpcError) as exhausted:
         client.call("Policy", payload, timeout=5.0)

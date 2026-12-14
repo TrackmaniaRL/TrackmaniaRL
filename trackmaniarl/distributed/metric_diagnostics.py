@@ -113,7 +113,7 @@ def validate_metric_diagnostics(value: Any, *, steps: int | None = None) -> dict
 
 
 def metric_is_available(info: Mapping[str, Any], name: str) -> bool:
-    """Absent optional contract keeps legacy behavior; explicit unknown is false."""
+    """When an environment reports availability, only trust explicitly observed metrics."""
     if METRIC_DIAGNOSTICS_KEY not in info:
         return True
     diagnostics = validate_metric_diagnostics(info[METRIC_DIAGNOSTICS_KEY])

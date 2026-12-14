@@ -11,10 +11,10 @@ from typing import Any, Protocol
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
+from trackmaniarl.core.collection.environment_errors import EnvironmentPausedError
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.contracts import FeaturePipeline
 from trackmaniarl.core.data import Transition
-from trackmaniarl.core.environment_errors import EnvironmentPausedError
-from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironmentFactory
 from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.vision.capture import WindowCaptureConfig, WindowsClientCapture

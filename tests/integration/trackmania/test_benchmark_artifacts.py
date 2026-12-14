@@ -10,8 +10,8 @@ import numpy as np
 from tests.integration.runtime.core_runtime_support import runtime_spec
 from tests.integration.trackmania.test_evaluation_provenance import _ScenarioEnvironment
 from trackmaniarl.commands.evaluation import _evaluate_checkpoint
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.evaluation.artifacts import BenchmarkRun, load_benchmark_trials
 from trackmaniarl.trackmania.geometry import file_sha256
 from trackmaniarl.trackmania.reward.points import save_reward_points

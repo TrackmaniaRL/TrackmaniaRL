@@ -25,9 +25,10 @@ from tests.integration.runtime.distributed_runtime_support import (
     _transition,
     _TransitionSpec,
     _TransitionState,
+    tag_policy_generation,
 )
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.distributed.protocol import (
     PROTOCOL_VERSION,
     transition_to_wire,
@@ -67,6 +68,7 @@ def _payload(sequence: int, state: _TransitionState) -> dict[str, Any]:
 
 
 def _request(coordinator: Coordinator, payload: dict[str, Any]) -> BytesValue:
+    tag_policy_generation(coordinator, payload)
     wire = {"protocol_version": PROTOCOL_VERSION, "fingerprint": "fingerprint", **payload}
     return BytesValue(value=coordinator.codec.encode(wire))
 

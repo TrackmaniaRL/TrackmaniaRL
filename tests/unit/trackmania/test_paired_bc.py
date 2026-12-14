@@ -10,12 +10,14 @@ import torch
 from tests.integration.trackmania.test_vision_bc import _episode
 from tests.unit.trackmania._lidar_fixtures import _asset
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
-from trackmaniarl.trackmania.imitation_learning.vision import LidarVisionBehaviorCloningPipeline
-from trackmaniarl.trackmania.imitation_learning.vision_data import (
+from trackmaniarl.trackmania.imitation_learning.vision.dataset import (
     VisionLapLoadRequest,
     load_vision_behavior_cloning_laps,
     load_vision_demonstration,
     save_vision_demonstration,
+)
+from trackmaniarl.trackmania.imitation_learning.vision.model import (
+    LidarVisionBehaviorCloningPipeline,
 )
 
 

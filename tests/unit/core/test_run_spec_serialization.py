@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from trackmaniarl.core.spec import (
+from trackmaniarl.core.config.spec import (
     ComponentSpec,
     DistributedSpec,
     EvaluationSuiteSpec,
@@ -19,7 +19,7 @@ _NON_FINITE_CASES: tuple[tuple[type[BaseModel], dict[str, object]], ...] = (
     (
         ComponentSpec,
         {
-            "class_path": "trackmaniarl.core.builtins:SmokeLearner",
+            "class_path": "trackmaniarl.core.runtime.components:SmokeLearner",
             "kwargs": {"schedule": [float("nan")]},
         },
     ),
@@ -36,11 +36,11 @@ def _run_payload() -> dict[str, object]:
     return {
         "run_id": "round-trip",
         "components": {
-            "learner": {"class_path": "trackmaniarl.core.builtins:SmokeLearner"},
+            "learner": {"class_path": "trackmaniarl.core.runtime.components:SmokeLearner"},
             "replay_store": {"class_path": "trackmaniarl.core.replay:InMemoryReplayStore"},
             "sampler": {"class_path": "trackmaniarl.core.replay:UniformSampler"},
             "feature_pipeline": {
-                "class_path": "trackmaniarl.core.builtins:IdentityFeaturePipeline"
+                "class_path": "trackmaniarl.core.runtime.components:IdentityFeaturePipeline"
             },
         },
     }

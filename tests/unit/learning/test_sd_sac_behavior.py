@@ -42,10 +42,10 @@ def test_entropy_penalty_uses_stored_behavior_and_has_the_expected_gradient() ->
 
 
 def test_behavior_entropy_survives_replay_checkpoint_and_matches_sample_ids() -> None:
-    from trackmaniarl.core.builtins import IdentityFeaturePipeline
     from trackmaniarl.core.data import BatchRequest, Transition
     from trackmaniarl.core.replay import InMemoryReplayStore, UniformSampler
-    from trackmaniarl.distributed.coordinator_ingest import replay_info_for_transition
+    from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
+    from trackmaniarl.distributed.coordinator.ingestion.rollouts import replay_info_for_transition
 
     store = InMemoryReplayStore(capacity=8)
     for i in range(8):

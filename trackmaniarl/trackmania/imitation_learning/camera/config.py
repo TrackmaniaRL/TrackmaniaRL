@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.trackmania.actions import BRAKE_TAP_ACTION_IDS, select_brake_tap_actions
 from trackmaniarl.trackmania.vision.driving import DrivingVisionConfig
 

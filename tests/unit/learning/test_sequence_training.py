@@ -9,9 +9,9 @@ import numpy as np
 import pytest
 import torch
 
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, Transition
 from trackmaniarl.core.replay import InMemoryReplayStore, PrioritizedSampler
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
 
 
 class _EpisodeKind(StrEnum):

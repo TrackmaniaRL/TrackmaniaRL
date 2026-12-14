@@ -9,9 +9,9 @@ from tests.unit.core._replay_sampler_support import (
     _EpisodeSpec,
     _paced_store,
 )
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, PriorityUpdate
 from trackmaniarl.core.replay import InMemoryReplayStore, PrioritizedSampler
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
 
 
 def _elite_sampler(seed: int, boost: float = 100.0) -> PrioritizedSampler:

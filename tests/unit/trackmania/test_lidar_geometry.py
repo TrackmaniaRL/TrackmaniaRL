@@ -9,7 +9,7 @@ import pytest
 import torch
 
 from tests.unit.trackmania._lidar_fixtures import _asset
-from trackmaniarl.core.spec import EvaluationMapSpec
+from trackmaniarl.core.config.spec import EvaluationMapSpec
 from trackmaniarl.trackmania.features import LidarFeaturePipeline
 from trackmaniarl.trackmania.features.lidar_config import LidarFeatureConfig
 from trackmaniarl.trackmania.geometry import BoundaryGeometry, build_geometry_asset

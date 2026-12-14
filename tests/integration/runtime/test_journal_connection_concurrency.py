@@ -6,7 +6,7 @@ from threading import Barrier
 
 import pytest
 
-from trackmaniarl.distributed.journal import JournalPayloadConflictError, RolloutJournal
+from trackmaniarl.distributed.journal.store import JournalPayloadConflictError, RolloutJournal
 
 
 def test_concurrent_append_keeps_one_durable_row_per_session_and_sequence(

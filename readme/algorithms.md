@@ -121,11 +121,9 @@ expected return when distributions have different spreads. Upper-CVaR uses
 the same decoded returns and accepts a positive normal float32
 `upper_cvar_alpha` up to one. Replay priorities retain the regression scale.
 
-New learner checkpoints record `value_rescaling` and reject a different
-setting. Older checkpoints remain readable. Check the original configuration
-when loading one directly. Earlier builds averaged transformed quantiles, so
-resuming a rescaled distributional run can change greedy actions. Record the
-change of code revision when comparing those experiments.
+Value-based learner checkpoints must record the active `value_rescaling`
+setting. A missing or mismatched setting makes the action values ambiguous
+and the loader rejects the checkpoint.
 
 Common metrics are `loss/value`, `loss/total`, `loss/objectives`,
 `gradients/norm`, `debug/trained_positions`,
@@ -463,8 +461,8 @@ same weighted sum of per-axis log densities, including the tanh Jacobian
 and action scale. Equal entries follow the scalar reduction order.
 
 The checkpoint records the ordered temperatures. Scalar and vector runs
-have distinct identities even for equal entries. Direct learner loads of
-legacy states without an entropy marker are limited to scalar settings.
+have distinct identities even for equal entries. REDQ requires a matching
+entropy marker for both scalar and per-axis temperatures.
 Full resume still requires the original training fingerprint.
 
 Monitor `actor_updates` and `critic_updates` for completed optimizer steps.

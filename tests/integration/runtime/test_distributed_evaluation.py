@@ -14,11 +14,11 @@ from tests.integration.runtime.distributed_evaluation_support import (
     _finished_evaluation,
 )
 from tests.integration.runtime.distributed_runtime_support import _Logger, _Pipeline, _Policy
-from trackmaniarl.distributed.actor_evaluation import EvaluationPlan, _evaluation_trials
-from trackmaniarl.distributed.actor_metrics import summarize_episode
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_checkpoint import EvaluationCheckpointKind
-from trackmaniarl.distributed.coordinator_support import _Counters
+from trackmaniarl.distributed.actor.evaluation import EvaluationPlan, _evaluation_trials
+from trackmaniarl.distributed.actor.metrics import summarize_episode
+from trackmaniarl.distributed.coordinator.checkpoint import EvaluationCheckpointKind
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.support import _Counters
 
 
 def test_ingest_aggregates_evaluation_batches_and_checkpoints_best(tmp_path: Path) -> None:
@@ -239,7 +239,7 @@ def _evaluation_stop_coordinator() -> Coordinator:
 
 
 def _assert_failure_progress_exclusions() -> None:
-    from trackmaniarl.distributed.coordinator_evaluation import _evaluation_batch_stats
+    from trackmaniarl.distributed.coordinator.evaluation.assignments import _evaluation_batch_stats
     from trackmaniarl.observability.wandb_metrics import _evaluation_metrics
 
     dnf = {**_failed_evaluation(), "termination": "off_track", "progress_pct": 80.0}

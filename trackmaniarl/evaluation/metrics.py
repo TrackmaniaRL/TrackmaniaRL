@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from math import isfinite
 from statistics import mean, median
 
-from trackmaniarl.core.spec import DEFAULT_EVALUATION_TIME_BUCKETS_S
+from trackmaniarl.core.config.spec import DEFAULT_EVALUATION_TIME_BUCKETS_S
 
 STANDARD_METRICS = (
     "eval/finish_rate",

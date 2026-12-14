@@ -8,11 +8,11 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.runtime_validation import validate_resolved_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.core.training import Trainer
+from trackmaniarl.core.runtime.resolution import resolve_run
+from trackmaniarl.core.runtime.validation import validate_resolved_run
+from trackmaniarl.core.training.trainer import Trainer
 
 
 class FakeEnvironment:
@@ -84,11 +84,11 @@ def runtime_spec(tmp_path: Path) -> RunSpec:
             "run_id": "smoke",
             "artifacts_dir": str(tmp_path / "artifacts"),
             "components": {
-                "learner": {"class_path": "trackmaniarl.core.builtins:SmokeLearner"},
+                "learner": {"class_path": "trackmaniarl.core.runtime.components:SmokeLearner"},
                 "replay_store": {"class_path": "trackmaniarl.core.replay:InMemoryReplayStore"},
                 "sampler": {"class_path": "trackmaniarl.core.replay:UniformSampler"},
                 "feature_pipeline": {
-                    "class_path": "trackmaniarl.core.builtins:IdentityFeaturePipeline"
+                    "class_path": "trackmaniarl.core.runtime.components:IdentityFeaturePipeline"
                 },
             },
         }

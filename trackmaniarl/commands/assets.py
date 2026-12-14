@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import numpy as np
 
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.trackmania.actions import BRAKE_TAP_TABLE_N_STEER
 from trackmaniarl.trackmania.control import GamepadController
 from trackmaniarl.trackmania.control.steering import (

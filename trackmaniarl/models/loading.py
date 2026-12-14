@@ -10,8 +10,8 @@ from typing import Any
 
 import torch
 
-from trackmaniarl.core.builtins import TorchCheckpointCodec
-from trackmaniarl.core.checkpoints import validate_policy_checkpoint_v2
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.schema import validate_policy_checkpoint_v2
 from trackmaniarl.models import bc_transfer
 from trackmaniarl.models.composite import CompositeValueModel
 from trackmaniarl.models.temporal import GruTemporalCore
@@ -175,7 +175,10 @@ def _validate_metadata(
     required = set(payload.get("required_warm_start_metadata", ()))
     if "camera_identity" in payload or (options.metadata and "camera_identity" in options.metadata):
         required.add("camera_identity")
-    if "sensor_contract" in payload:
+    if "sensor_contract" in payload or (
+        payload.get("schema_version") == "trackmaniarl-bc-policy-v2"
+        and "camera_identity" not in payload
+    ):
         required.add("sensor_contract")
     for key in required:
         if options.metadata is None or key not in options.metadata or key not in payload:

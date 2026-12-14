@@ -143,10 +143,8 @@ class _ObservationNormalizer:
             moments[key] = _Moments.from_state(value)
         if self.enabled and trained and not moments:
             raise ValueError("trained PPO checkpoint is missing observation statistics")
-        # New snapshots retain the observation schema separately from mutable
-        # moments. For legacy snapshots we can also check an initialized learner.
         shapes = {key: tuple(item.mean.shape) for key, item in moments.items()}
-        if shapes != state.get("shapes", shapes):
+        if shapes != state.get("shapes"):
             raise ValueError("inconsistent PPO observation statistics")
         if self._moments and moments:
             expected = {key: tuple(item.mean.shape) for key, item in self._moments.items()}

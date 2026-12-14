@@ -13,8 +13,8 @@ from scripts.study.manifest import (
     load_manifest,
     write_json,
 )
-from trackmaniarl.core.fingerprint import run_fingerprint
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.fingerprint import run_fingerprint
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.evaluation.artifacts import evaluation_protocol_fingerprint
 from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
 

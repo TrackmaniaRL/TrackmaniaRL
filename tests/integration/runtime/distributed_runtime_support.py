@@ -13,15 +13,15 @@ import grpc
 import numpy as np
 from google.protobuf.wrappers_pb2 import BytesValue
 
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.replay import InMemoryReplayStore, UniformSampler
-from trackmaniarl.core.runtime import ResolvedRun
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.distributed.actor import ActorRuntime
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.core.runtime.resolution import ResolvedRun
+from trackmaniarl.distributed.actor.runtime import ActorRuntime
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.distributed.protocol import (
     PROTOCOL_VERSION,
     transition_to_wire,
@@ -166,7 +166,15 @@ def _crash_submit_request(coordinator: Coordinator) -> BytesValue:
         "evaluations": [],
         "evaluation_snapshot": b"",
     }
+    tag_policy_generation(coordinator, payload)
     return BytesValue(value=coordinator.codec.encode(payload))
+
+
+def tag_policy_generation(coordinator: Coordinator, payload: dict[str, Any]) -> None:
+    for row in payload.get("transitions", ()):
+        row["info"]["policy_generation"] = coordinator._policy_generation
+    for summary in payload.get("episodes", ()):
+        summary["policy_generation"] = coordinator._policy_generation
 
 
 def _persist_spool_then_exit(path: str, payload: bytes) -> None:

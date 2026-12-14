@@ -6,12 +6,12 @@ from typing import Any
 
 import pytest
 
-from trackmaniarl.core.builtins import IdentityFeaturePipeline, ZeroPolicy
-from trackmaniarl.core.collector import (
+from trackmaniarl.core.collection.collector import (
     FixedStepRolloutCollector,
     RolloutCollectionConfig,
 )
 from trackmaniarl.core.replay import InMemoryReplayStore
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline, ZeroPolicy
 
 
 class FakeTrackmania:

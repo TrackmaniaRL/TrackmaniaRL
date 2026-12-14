@@ -10,7 +10,7 @@ import yaml
 
 from trackmaniarl.algorithms.common.execution import TorchExecutionConfig, resolve_torch_execution
 from trackmaniarl.commands.parser_types import CommandParsers
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.trackmania.imitation_learning.camera.config import behavior_cloning_config
 from trackmaniarl.trackmania.imitation_learning.camera.export import export_iqn_checkpoint
 from trackmaniarl.trackmania.imitation_learning.camera.recording import (

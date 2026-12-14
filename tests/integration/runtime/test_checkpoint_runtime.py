@@ -12,12 +12,12 @@ import pytest
 import torch
 
 from tests.integration.runtime.core_runtime_support import ppo_spec, runtime_spec
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.data import Transition
-from trackmaniarl.core.runtime import ResolvedRun, resolve_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.core.training import Trainer
-from trackmaniarl.core.training_support import TrainingCounters
+from trackmaniarl.core.runtime.resolution import ResolvedRun, resolve_run
+from trackmaniarl.core.training.support import TrainingCounters
+from trackmaniarl.core.training.trainer import Trainer
 
 
 def _initialized_run(run: ResolvedRun) -> ResolvedRun:
@@ -109,7 +109,7 @@ def test_checkpoint_decompression_has_a_configured_limit(tmp_path: Path) -> None
         TorchCheckpointCodec(max_decompressed_bytes=64).load(path)
 
 
-def test_checkpoint_frame_integrity_and_legacy_compatibility(
+def test_checkpoint_rejects_damaged_or_unchecked_frames(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import io
@@ -117,7 +117,7 @@ def test_checkpoint_frame_integrity_and_legacy_compatibility(
     import zstandard
 
     # Exercise multiple input and output chunks, including a split checksum.
-    monkeypatch.setattr("trackmaniarl.core.builtins._CHECKPOINT_COPY_CHUNK_BYTES", 4096)
+    monkeypatch.setattr("trackmaniarl.core.checkpoints.codecs._CHECKPOINT_COPY_CHUNK_BYTES", 4096)
     codec = TorchCheckpointCodec()
     path = tmp_path / "checkpoint.pt"
     tensor = torch.randint(
@@ -137,4 +137,5 @@ def test_checkpoint_frame_integrity_and_legacy_compatibility(
     legacy = io.BytesIO()
     torch.save({"online": tensor}, legacy)
     path.write_bytes(zstandard.ZstdCompressor(write_checksum=False).compress(legacy.getvalue()))
-    assert torch.equal(codec.load(path)["online"], tensor)
+    with pytest.raises(ValueError, match="checksum"):
+        codec.load(path)

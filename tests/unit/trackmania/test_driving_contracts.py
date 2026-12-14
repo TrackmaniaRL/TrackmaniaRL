@@ -9,10 +9,10 @@ import numpy as np
 import pytest
 import torch
 
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.replay import InMemoryReplayStore, PrioritizedSampler
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
 from trackmaniarl.models.composite import BatchLayout, CompositeModules
 from trackmaniarl.models.driving_stack import DrivingStackValueModel
 from trackmaniarl.models.encoders.driving_stack import DrivingStackEncoder

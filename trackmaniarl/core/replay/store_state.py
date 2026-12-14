@@ -254,7 +254,7 @@ def _rebuild_row_indexes(store: InMemoryReplayStore) -> None:
 
 def _restore_episode_boundaries(store: InMemoryReplayStore, state: Mapping[str, Any]) -> None:
     """Rebuild completed ranges and sparse episodes whose endpoint left the ring."""
-    prefixes = state.get("completed_prefixes", {})
+    prefixes = state.get("completed_prefixes")
     if not isinstance(prefixes, Mapping):
         raise ValueError("Replay completed_prefixes must be a mapping")
     available_evictions = store._next_index - store._size
@@ -266,8 +266,7 @@ def _restore_episode_boundaries(store: InMemoryReplayStore, state: Mapping[str, 
         available_evictions -= _restore_completed_episode(store, code, endpoint)
         if available_evictions < 0:
             raise ValueError("Completed replay episodes exceed the available history")
-    _restore_evicted_endpoints(store, state.get("evicted_endpoints", {}), available_evictions)
-    # Older snapshots can only reconstruct fully resident episodes.
+    _restore_evicted_endpoints(store, state.get("evicted_endpoints"), available_evictions)
     for code in tuple(store._episode_terminal_steps):
         store._release_completed_episode(code)
 

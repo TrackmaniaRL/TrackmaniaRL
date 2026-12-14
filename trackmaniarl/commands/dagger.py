@@ -16,9 +16,9 @@ from trackmaniarl.commands.helpers import (
     _load_behavior_policy,
     _recovery_contract,
 )
+from trackmaniarl.core.config.spec import EvaluationMapSpec, RunSpec
 from trackmaniarl.core.contracts import PolicyMode
-from trackmaniarl.core.runtime import ResolvedRun, resolve_run
-from trackmaniarl.core.spec import EvaluationMapSpec, RunSpec
+from trackmaniarl.core.runtime.resolution import ResolvedRun, resolve_run
 from trackmaniarl.trackmania.actions import (
     continuous_control_to_discrete_index,
     select_brake_tap_actions,

@@ -22,12 +22,15 @@ from trackmaniarl.algorithms.ppo.support import (
     generalized_advantage_estimate,
 )
 from trackmaniarl.algorithms.ppo.update import PPOUpdater, _FlatBatch, _normalized_rewards
-from trackmaniarl.core.builtins import TensorFeaturePipeline
-from trackmaniarl.core.collector import FixedStepRolloutCollector, RolloutCollectionConfig
+from trackmaniarl.core.collection.collector import (
+    FixedStepRolloutCollector,
+    RolloutCollectionConfig,
+)
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.data import BatchRequest, TrainingBatch, Transition
 from trackmaniarl.core.replay import InMemoryReplayStore, OnPolicySequenceSampler
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.components import TensorFeaturePipeline
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.models.encoders import ConvolutionalSensorEncoder, MlpSensorEncoder
 from trackmaniarl.project.scaffold_run_templates import (
     _trackmania_ppo_config,
@@ -193,8 +196,8 @@ def test_ppo_restore_blocks_training_and_export_only_after_live_state_may_change
             with pytest.raises(ValueError, match="processed_transitions"):
                 learner.load_state_dict({**learner.state_dict(), "processed_transitions": count})
             assert learner.state_dict()["processed_transitions"] == 0
-    with subtests.test(statistics="legacy pipeline shape"):
-        _assert_legacy_statistics_match_pipeline(tmp_path)
+    with subtests.test(statistics="pipeline shape"):
+        _assert_statistics_match_pipeline(tmp_path)
     _check_trained_statistics(subtests)
     _check_failed_restore(subtests)
 
@@ -239,7 +242,16 @@ def _check_trained_statistics(subtests: pytest.Subtests) -> None:
     learner.load_state_dict(learner.state_dict())
     learner.update(_rollout(learner, [1.0, 2.0]))
     original = deepcopy(learner.state_dict())
-    for problem in ("empty", "wrong key", "extra", "broadcast", "variance", "count", "mean"):
+    for problem in (
+        "empty",
+        "missing shapes",
+        "wrong key",
+        "extra",
+        "broadcast",
+        "variance",
+        "count",
+        "mean",
+    ):
         with subtests.test(invalid_statistic=problem):
             target = _learner()
             state = deepcopy(original)
@@ -248,6 +260,7 @@ def _check_trained_statistics(subtests: pytest.Subtests) -> None:
             item = moments[key]
             if problem == "empty":
                 moments.clear()
+            elif problem == "missing shapes":
                 state["observation_normalizer"].pop("shapes")
             elif problem == "wrong key":
                 moments['[["mapping",["str","x"]]]'] = moments.pop(key)
@@ -269,14 +282,14 @@ def _check_trained_statistics(subtests: pytest.Subtests) -> None:
             assert not target.optimizer.state
 
 
-def _assert_legacy_statistics_match_pipeline(tmp_path: Path) -> None:
+def _assert_statistics_match_pipeline(tmp_path: Path) -> None:
     run = resolve_run(ppo_spec(tmp_path))
     try:
         run.learner.setup(run.learner_context())
         state = deepcopy(dict(run.learner.state_dict()))
         state["processed_transitions"] = 1
         normalizer = state["observation_normalizer"]
-        normalizer.pop("shapes")
+        normalizer["shapes"] = {"[]": (1,)}
         normalizer["moments"]["[]"] = {
             "mean": torch.zeros(1),
             "variance": torch.ones(1),

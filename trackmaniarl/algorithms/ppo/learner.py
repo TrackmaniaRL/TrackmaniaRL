@@ -177,8 +177,7 @@ class ProximalPolicyOptimization(TorchLearnerBase):
             and self.observation_normalizer.enabled
             and callable(getattr(pipeline, "synthetic_observation", None))
         ):
-            # Keep synthetic history out of the live pipeline. This also checks
-            # legacy statistics against the current feature schema on restore.
+            # Check the feature schema without adding synthetic history to the live pipeline.
             probe = deepcopy(pipeline)
             self._observation_example = probe.transform_observation(probe.synthetic_observation())
         super().setup(context)

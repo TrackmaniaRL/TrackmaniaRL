@@ -7,7 +7,6 @@ from enum import Enum
 import pytest
 import torch
 
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, Transition
 from trackmaniarl.core.replay import (
     InMemoryReplayStore,
@@ -15,6 +14,7 @@ from trackmaniarl.core.replay import (
     _n_step_transition,
 )
 from trackmaniarl.core.replay.n_step import _NStepInput
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
 
 
 class _Boundary(Enum):

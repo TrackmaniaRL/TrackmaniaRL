@@ -11,11 +11,11 @@ import numpy as np
 import pytest
 
 import trackmaniarl as tm
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.fingerprint import run_fingerprint
 from trackmaniarl.core.contracts import PolicyMode
-from trackmaniarl.core.fingerprint import run_fingerprint
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.training import Trainer
+from trackmaniarl.core.runtime.resolution import resolve_run
+from trackmaniarl.core.training.trainer import Trainer
 from trackmaniarl.recipes.cpu import CueEnvironment
 
 

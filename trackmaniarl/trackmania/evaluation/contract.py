@@ -22,10 +22,10 @@ def fingerprint_contracts() -> dict[str, Any]:
 def validate_pipeline_binding(pipeline: Any, asset: Any, map_spec: Any) -> None:
     """Require a known map-independent pipeline or explicit map attestation."""
     from trackmaniarl.builtins.features import TransitionFeaturePipeline
-    from trackmaniarl.core.builtins import IdentityFeaturePipeline
+    from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
     from trackmaniarl.trackmania.common_training.features import CommonFeaturePipeline
     from trackmaniarl.trackmania.features import LidarFeaturePipeline, TelemetryFeaturePipeline
-    from trackmaniarl.trackmania.native_headless.vision import RibbonVisionFeaturePipeline
+    from trackmaniarl.trackmania.native_headless.vision.pipeline import RibbonVisionFeaturePipeline
     from trackmaniarl.trackmania.reward.points import RewardPoints
     from trackmaniarl.trackmania.vision import PreparedVisionFeaturePipeline, VisionFeaturePipeline
     from trackmaniarl.trackmania.vision.driving import DrivingVisionFeaturePipeline

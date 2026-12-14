@@ -12,7 +12,7 @@ from tests.unit._composite_value_fixtures import (
     _scalar_model,
 )
 from trackmaniarl.algorithms.value_based import DiscreteValueLearner
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
 
 
 def _warm_start_checkpoint(tmp_path: Path) -> Path:

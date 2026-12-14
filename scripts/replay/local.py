@@ -16,9 +16,9 @@ import torch
 import yaml
 
 import trackmaniarl
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.core.training import Trainer
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
+from trackmaniarl.core.training.trainer import Trainer
 from trackmaniarl.project.scaffold_run_templates import _trackmania_vision_config
 
 

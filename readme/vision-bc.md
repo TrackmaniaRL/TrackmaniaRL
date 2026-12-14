@@ -23,7 +23,7 @@ release gate. `--report-only` prints the result without failing that gate.
 
 Camera BC requires at least three distinct complete episode archives. Each
 `.npz` contains `frames`, `actions`, `timestamps_ms` and JSON `metadata`. Use the
-public functions in `trackmaniarl.trackmania.imitation_learning.vision_data` to
+public functions in `trackmaniarl.trackmania.imitation_learning.vision.dataset` to
 write and read them. Loading never enables pickle.
 
 - `frames` is a uint8 RGB array of shape `(steps, height, width, 3)`.
@@ -59,7 +59,7 @@ using its own `rgb_frames`, `canonical_actions`, `capture_times_ms` and
 ```python
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
 from trackmaniarl.trackmania.imitation_learning import RecoveryContract
-from trackmaniarl.trackmania.imitation_learning.vision_data import (
+from trackmaniarl.trackmania.imitation_learning.vision.dataset import (
     VisionDemonstration,
     save_vision_demonstration,
 )
@@ -89,8 +89,8 @@ out control-input overlays that would reveal the label being predicted.
 ## Model and dataset behavior
 
 The public components are
-`imitation_learning.vision:VisionBehaviorCloningPipeline` and
-`imitation_learning.vision:VisionBehaviorCloningModelFactory`, both under
+`imitation_learning.vision.model:VisionBehaviorCloningPipeline` and
+`imitation_learning.vision.model:VisionBehaviorCloningModelFactory`, both under
 `trackmaniarl.trackmania`. The pipeline returns an `images` tensor in a mapping.
 It shares resizing, grayscale conversion and episode-local channel stacking with
 the RL vision pipeline. Default observations contain four grayscale 84x84 frames.
@@ -107,7 +107,7 @@ control switching during inference.
 This CNN uses stacked frames rather than a recurrent hidden state. BC shares
 weighted classification, class balancing, validation, optimizer, scheduler,
 gradient-scaler and RNG checkpoint handling with lidar models. The common
-`BehaviorCloningModel` base in `imitation_learning.model_contract` defines the
+`BehaviorCloningModel` base in `imitation_learning.cloning.contract` defines the
 interface for other BC encoders without forcing lidar-shaped observations.
 
 Splitting happens by complete episode before augmentation. Identical visual/action

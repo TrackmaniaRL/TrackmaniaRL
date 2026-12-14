@@ -4,7 +4,7 @@ import pytest
 
 from tests.unit.learning._algorithm_fixtures import BatchKind, RedqModel, _batch
 from trackmaniarl.algorithms import RandomizedEnsembleSAC
-from trackmaniarl.distributed.coordinator_support import _MetricAccumulator
+from trackmaniarl.distributed.coordinator.support import _MetricAccumulator
 
 
 def test_actor_loss_uses_only_completed_optimizer_steps() -> None:

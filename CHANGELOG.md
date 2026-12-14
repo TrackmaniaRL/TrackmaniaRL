@@ -12,6 +12,13 @@ and the [development guide](readme/development.md#release-checklist) for release
 - **Breaking change**. Update Python imports and YAML component paths using
   the current examples. Removed module aliases and graph version redirects.
   Policy loading and recovery require the current architecture fingerprint.
+- Group core services, distributed workers, imitation learning and native
+  environments into subpackages. Update custom imports and component paths
+  before running an existing project. There are no forwarding modules.
+- Require current resume metadata, checksummed zstd frames, policy generation
+  IDs for new training submissions and timed camera demonstration windows.
+  Use the original revision for archived runs. Recorded native resets use
+  the neutral prelude.
 - New Trackmania projects use `run-graph-qr.yaml` and `run-graph-iqn.yaml`.
   Recipe IDs and existing project files stay unchanged.
 

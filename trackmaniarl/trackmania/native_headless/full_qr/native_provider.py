@@ -17,6 +17,10 @@ from trackmaniarl.trackmania.native_headless._runtime.immediate_evidence import 
 from trackmaniarl.trackmania.native_headless._runtime.ownership import process_identity
 from trackmaniarl.trackmania.native_headless.assets import VerifiedAssets
 from trackmaniarl.trackmania.native_headless.config import NativeRuntimeConfig
+from trackmaniarl.trackmania.native_headless.environments.protocols import (
+    NativeInconclusiveError,
+    NativeLifecycleError,
+)
 from trackmaniarl.trackmania.native_headless.full_qr.adherence_capture import HeldAdherenceReader
 from trackmaniarl.trackmania.native_headless.full_qr.environment import (
     FullQrReset,
@@ -32,10 +36,6 @@ from trackmaniarl.trackmania.native_headless.full_qr.reward_events import (
 from trackmaniarl.trackmania.native_headless.full_qr.trace_retention import ClosedTraceRetention
 from trackmaniarl.trackmania.native_headless.full_qr.vehicle_capture import VehicleCaptureContext
 from trackmaniarl.trackmania.native_headless.full_qr.vehicle_reader import HeldVehicleReader
-from trackmaniarl.trackmania.native_headless.protocols import (
-    NativeInconclusiveError,
-    NativeLifecycleError,
-)
 
 
 def _action_for_tick(action: int, offset: int) -> int:

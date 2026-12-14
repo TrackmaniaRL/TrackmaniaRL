@@ -10,11 +10,13 @@ from typing import Any
 import numpy as np
 import torch
 
-from trackmaniarl.core.builtins import TorchCheckpointCodec
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.trackmania.imitation_learning import BehaviorCloningLearner
-from trackmaniarl.trackmania.imitation_learning.vision import VisionBehaviorCloningModelFactory
+from trackmaniarl.trackmania.imitation_learning.vision.model import (
+    VisionBehaviorCloningModelFactory,
+)
 
 VALUE_ALGORITHMS = ("q", "qr", "iqn", "fqf")
 OFF_POLICY = (*VALUE_ALGORITHMS, "sac", "redq", "tqc", "sd-sac")
@@ -82,7 +84,7 @@ def _compact_encoder(encoder: dict[str, Any]) -> None:
             settings["hidden_dim"] = 16
 
 
-def trained_vision_checkpoint(path: Path) -> Path:
+def trained_vision_checkpoint(path: Path, spec: RunSpec) -> Path:
     factory = VisionBehaviorCloningModelFactory((0, 36, 72), {"hidden_dim": _WIDTH})
     learner = BehaviorCloningLearner(execution=_CPU)
     learner.setup({"seed": 17, "model_factory": factory})
@@ -93,8 +95,11 @@ def trained_vision_checkpoint(path: Path) -> Path:
     assert all(np.isfinite(v) for v in metrics.values())
     state = learner.state_dict()
     assert not torch.equal(before, state["model"][key])
+    run = resolve_run(spec)
+    with closing(run.logger):
+        metadata = run.feature_pipeline.warm_start_metadata(spec)
     TorchCheckpointCodec().save(
-        {"schema_version": "trackmaniarl-bc-policy-v2", "learner": state}, path
+        {**metadata, "schema_version": "trackmaniarl-bc-policy-v2", "learner": state}, path
     )
     return path
 

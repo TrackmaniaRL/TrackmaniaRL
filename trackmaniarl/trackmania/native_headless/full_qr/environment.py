@@ -21,6 +21,7 @@ import torch
 from trackmaniarl.core.pytree import tree_snapshot
 from trackmaniarl.trackmania.actions import BRAKE_TAP_DURATION_S
 from trackmaniarl.trackmania.native_headless._runtime.continuous import ContinuousControl
+from trackmaniarl.trackmania.native_headless.environments.protocols import NativeLifecycleError
 from trackmaniarl.trackmania.native_headless.full_qr.committed_terminal import (
     NativeCommittedGoalFrame,
 )
@@ -33,7 +34,6 @@ from trackmaniarl.trackmania.native_headless.full_qr.reward_events import (
     EventStreamIdentity,
     RewardEventCollector,
 )
-from trackmaniarl.trackmania.native_headless.protocols import NativeLifecycleError
 from trackmaniarl.trackmania.reward.config import RewardConfig
 from trackmaniarl.trackmania.reward.info import reward_result_info
 from trackmaniarl.trackmania.reward.types import RewardResult

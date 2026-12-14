@@ -133,27 +133,22 @@ def qualify_plan(spec: QualifyPlanSpec) -> Any:
     require(type(eof) is bool, "explicit EOF flag")
     contract = packet.get("terminalContract")
     stage = packet.get("eofStage")
-    if contract is None:
-        # Historical captures only had the EOF-before-ACK path.
-        require(stage is None, "terminal stage requires versioned contract")
-        stage = "boundary" if eof else None
-    else:
-        require(contract == TERMINAL_CONTRACT, "terminal contract version")
+    require(contract == TERMINAL_CONTRACT, "terminal contract version")
+    require(
+        stage in ("boundary", "reader") if eof else stage is None,
+        "EOF transport stage",
+    )
+    if eof:
+        receive_error: Any = packet.get("receiveError")
+        require(isinstance(receive_error, dict), "literal EOF receive evidence")
         require(
-            stage in ("boundary", "reader") if eof else stage is None,
-            "EOF transport stage",
+            type(receive_error.get("reason")) is str
+            and receive_error["reason"].startswith("EOFError:")
+            and type(receive_error.get("currentResponseBytes")) is int
+            and receive_error["currentResponseBytes"] == 0
+            and receive_error.get("currentResponseHex") == "",
+            "zero-tail socket EOF required",
         )
-        if eof:
-            receive_error: Any = packet.get("receiveError")
-            require(isinstance(receive_error, dict), "literal EOF receive evidence")
-            require(
-                type(receive_error.get("reason")) is str
-                and receive_error["reason"].startswith("EOFError:")
-                and type(receive_error.get("currentResponseBytes")) is int
-                and receive_error["currentResponseBytes"] == 0
-                and receive_error.get("currentResponseHex") == "",
-                "zero-tail socket EOF required",
-            )
     has_ack = not eof or stage == "reader"
     require(
         len(frames) == (3 if not eof else 2 if has_ack else 1),
@@ -283,7 +278,7 @@ class Native16Env:
         *,
         duration_limit: Any = 39950,
         root: Any,
-        reset_profile: str = "legacy-gas-prelude/v1",
+        reset_profile: str,
     ) -> None:
         require(callable(session_factory), "explicit session factory required")
         require(
@@ -382,10 +377,7 @@ class Native16Env:
         require(
             self.current["nativeT"] == 2230
             and self.current["pendingOwnP"] == 155
-            and (
-                self.current["pendingSGB"]
-                == [0.0, float(self.reset_profile == "legacy-gas-prelude/v1"), 0.0]
-            )
+            and self.current["pendingSGB"] == [0.0, 0.0, 0.0]
             and (packet["pendingProvenance"].get("actionId") is None),
             "uncredited administrative start required",
         )

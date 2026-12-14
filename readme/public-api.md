@@ -43,10 +43,9 @@ If promotions tie at the same update and filesystem timestamp, automatic
 selection raises `ValueError`. Choose the path using the recorded promotion
 events. Full training resume is independent of such a tie.
 
-New Torch checkpoints include a zstd frame checksum. Loading rejects
-incomplete frames, checksum mismatches and trailing data. Legacy frames
-without a checksum remain readable. Verify their bytes against an independent
-digest before relying on them. A checksum cannot authenticate the writer.
+Torch checkpoints require a zstd frame checksum. Loading rejects missing
+checksums, incomplete frames, checksum mismatches and trailing data.
+A checksum cannot authenticate the writer.
 
 | Family | What to use it for |
 | --- | --- |
@@ -97,7 +96,7 @@ reconstructed by another interpreter.
 
 At inference, learner setup receives `seed`, `total_transitions`, `model_factory`,
 `feature_pipeline` and `restoring_checkpoint=True`. Training alone supplies
-`run_dir`. Older policy bundles can omit `total_transitions`. A custom learner
+`run_dir`. Bundles must include the learner context and training budget. A custom learner
 can declare `checkpoint_progress = ("updates", "training", "update_count")`
 to check the local update counter against its nested state during resume
 and export. Use `"transitions"` as the first entry for a transition clock.

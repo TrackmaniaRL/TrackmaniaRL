@@ -33,10 +33,10 @@ from trackmaniarl.commands.recovery_finetune_types import (
     _RecoveryBuildContext,
     _RecoveryEpisode,
 )
-from trackmaniarl.core.attempts import with_model_initialization
-from trackmaniarl.core.checkpoints import training_learner_state
-from trackmaniarl.core.runtime import prepare_run, record_run_attempt, resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.checkpoints.schema import training_learner_state
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.attempts import with_model_initialization
+from trackmaniarl.core.runtime.resolution import prepare_run, record_run_attempt, resolve_run
 from trackmaniarl.experiments.graph_iqn import (
     IncidentRecoveryOnlyDiscreteValueLearner,
 )

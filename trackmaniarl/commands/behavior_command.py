@@ -28,8 +28,13 @@ from trackmaniarl.commands.helpers import (
     _load_behavior_policy,
     _recovery_contract,
 )
-from trackmaniarl.core.runtime import ResolvedRun, prepare_run, record_run_attempt, resolve_run
-from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
+from trackmaniarl.core.config.spec import EvaluationSuiteSpec, RunSpec
+from trackmaniarl.core.runtime.resolution import (
+    ResolvedRun,
+    prepare_run,
+    record_run_attempt,
+    resolve_run,
+)
 from trackmaniarl.trackmania.demonstrations import load_demonstration, resolve_demonstration_paths
 from trackmaniarl.trackmania.environment.openplanet import (
     OpenPlanetEnvironmentFactory,
@@ -46,12 +51,12 @@ from trackmaniarl.trackmania.imitation_learning import (
     load_behavior_cloning_recovery,
     split_behavior_cloning_laps,
 )
-from trackmaniarl.trackmania.imitation_learning.data import validate_disjoint_laps
-from trackmaniarl.trackmania.imitation_learning.vision import VisionBehaviorCloningPipeline
-from trackmaniarl.trackmania.imitation_learning.vision_data import (
+from trackmaniarl.trackmania.imitation_learning.data.laps import validate_disjoint_laps
+from trackmaniarl.trackmania.imitation_learning.vision.dataset import (
     VisionLapLoadRequest,
     load_vision_behavior_cloning_laps,
 )
+from trackmaniarl.trackmania.imitation_learning.vision.model import VisionBehaviorCloningPipeline
 from trackmaniarl.trackmania.vision.environment import VisionEnvironmentFactory
 
 

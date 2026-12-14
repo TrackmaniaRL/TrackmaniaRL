@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
@@ -245,16 +244,11 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
         count = checkpoint_count(state["update_count"], "REDQ checkpoint update_count")
         alpha = self.entropy_coefficient
         markers = {"redq_entropy_v1", "pedal_entropy_v1"}.intersection(state)
-        legacy_scalar = not markers and isinstance(alpha, float)
-        if not legacy_scalar and (
+        if (
             markers != {self._entropy_marker}
             or redq_temperature(state[self._entropy_marker]) != alpha
         ):
             raise ValueError("REDQ checkpoint entropy_coefficient does not match")
-        if legacy_scalar:
-            logging.getLogger(__name__).warning(
-                "Legacy REDQ checkpoint has no temperature marker. Cannot verify scalar alpha."
-            )
         validate_action_bounds(self.model.actor, state["model"])
         validate_action_bounds(self.model.actor, state["target_model"])
         self.model.load_state_dict(state["model"])

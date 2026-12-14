@@ -11,14 +11,14 @@ import pytest
 import torch
 
 from trackmaniarl.core.contracts import ActionSelectionRequest, PolicyMode
-from trackmaniarl.distributed.actor_metrics import EpisodeMetrics, summarize_episode
-from trackmaniarl.distributed.actor_requests import SpoolRequest
-from trackmaniarl.distributed.actor_spool import _spool_value
+from trackmaniarl.distributed.actor.metrics import EpisodeMetrics, summarize_episode
+from trackmaniarl.distributed.actor.requests import SpoolRequest
+from trackmaniarl.distributed.actor.spool import _spool_value
 from trackmaniarl.distributed.codec import WireCodec
-from trackmaniarl.distributed.coordinator_evaluation import _evaluation_batch_stats
-from trackmaniarl.distributed.coordinator_ingest import log_episode
-from trackmaniarl.distributed.coordinator_support import _Counters
-from trackmaniarl.distributed.coordinator_validation import _validate_submit_payload
+from trackmaniarl.distributed.coordinator.evaluation.assignments import _evaluation_batch_stats
+from trackmaniarl.distributed.coordinator.ingestion.rollouts import log_episode
+from trackmaniarl.distributed.coordinator.ingestion.validation import _validate_submit_payload
+from trackmaniarl.distributed.coordinator.support import _Counters
 from trackmaniarl.distributed.protocol import PROTOCOL_VERSION
 from trackmaniarl.observability.wandb_metrics import _event_metrics
 from trackmaniarl.trackmania.actions import TrackmaniaActionSelector

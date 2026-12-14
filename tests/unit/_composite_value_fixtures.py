@@ -7,9 +7,9 @@ import numpy as np
 import torch
 from torch import nn
 
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, TrainingBatch, Transition
 from trackmaniarl.core.replay import InMemoryReplayStore, SequenceSampler
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
 from trackmaniarl.models.composite import CompositeModules, CompositeValueModel
 from trackmaniarl.models.encoders import MlpSensorEncoder
 from trackmaniarl.models.heads import (

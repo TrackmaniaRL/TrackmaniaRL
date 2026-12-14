@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 import torch
 
-import trackmaniarl.core.builtins as core_builtins
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+import trackmaniarl.core.checkpoints.codecs as core_builtins
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
 
 
 def test_torch_checkpoints_are_zstd_streamed_and_round_trip(tmp_path: Path) -> None:

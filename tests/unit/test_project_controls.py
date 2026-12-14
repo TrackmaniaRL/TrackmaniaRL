@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from trackmaniarl.commands.parser import entrypoint
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.project.scaffold import create_project
 from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
 

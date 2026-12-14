@@ -11,8 +11,8 @@ from trackmaniarl.api import (
     load_policy,
 )
 from trackmaniarl.core import RunSpec, Trainer, resolve_run
-from trackmaniarl.core.checkpoints import checkpoint_paths
-from trackmaniarl.core.runtime_validation import validate_run
+from trackmaniarl.core.checkpoints.schema import checkpoint_paths
+from trackmaniarl.core.runtime.validation import validate_run
 from trackmaniarl.recipes.cpu import cpu_dqn
 
 __all__ = [

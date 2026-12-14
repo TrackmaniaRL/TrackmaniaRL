@@ -11,9 +11,9 @@ from typing import Any
 import numpy as np
 
 import trackmaniarl.trackmania.environment.step as environment_step
+from trackmaniarl.core.collection.environment_errors import EnvironmentResetError
 from trackmaniarl.core.contracts import FeaturePipeline
 from trackmaniarl.core.data import Transition
-from trackmaniarl.core.environment_errors import EnvironmentResetError
 from trackmaniarl.trackmania.actions import select_brake_tap_actions
 from trackmaniarl.trackmania.control import Controller, GamepadController, KeyboardController
 from trackmaniarl.trackmania.control.steering import SteeringCurve

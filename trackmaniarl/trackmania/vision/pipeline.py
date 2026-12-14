@@ -13,8 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from torch.nn import functional as F
 
 from trackmaniarl.builtins.features import GymnasiumObservationCollator
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.data import Transition
-from trackmaniarl.core.spec import RunSpec
 
 
 class VisionConfig(BaseModel):

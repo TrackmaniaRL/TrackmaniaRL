@@ -23,10 +23,10 @@ from tests.unit.learning._algorithm_fixtures import _assert_batch_guards
 from trackmaniarl.algorithms import DiscreteValueLearner
 from trackmaniarl.algorithms.value_based.targets import inverse_rescale_value, rescale_value
 from trackmaniarl.algorithms.value_based.updater import ValueUpdater
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import TrainingBatch
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.models.composite import CompositeValueModel
 from trackmaniarl.models.contracts import ValueSupport
 from trackmaniarl.models.encoders import StructuredMlpSensorEncoder
@@ -435,8 +435,9 @@ def _check_rescaled_quantile_checkpoint() -> None:
     learner.load_state_dict(state)
     assert learner.policy().act(torch.zeros(4)) == 1
     del state["runtime"]["value_rescaling"]
-    with pytest.warns(RuntimeWarning, match="value_rescaling"):
-        learner.load_state_dict(state)
+    for load in (learner.load_state_dict, learner.load_policy_state_dict):
+        with pytest.raises(ValueError, match="value_rescaling"):
+            load(state)
     assert learner.policy().act(torch.zeros(4)) == 1
 
 

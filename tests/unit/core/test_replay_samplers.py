@@ -9,13 +9,13 @@ from tests.unit.core._replay_sampler_support import (
     _behavior_store,
     _store,
 )
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, PriorityUpdate, TrainingBatch
 from trackmaniarl.core.replay import (
     InMemoryReplayStore,
     PrioritizedSampler,
     SequenceSampler,
 )
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
 
 
 def _assert_interleaved_sequence_batch(batch: TrainingBatch) -> None:

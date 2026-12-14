@@ -8,7 +8,7 @@ from typing import Any, TypedDict
 from trackmaniarl.algorithms.common.execution import TorchExecutionConfig
 from trackmaniarl.algorithms.common.optimization import is_positive_float32
 from trackmaniarl.algorithms.value_based.objectives import ValueObjective
-from trackmaniarl.core.runtime import import_symbol
+from trackmaniarl.core.runtime.resolution import import_symbol
 
 
 class DiscreteValueOptions(TypedDict, total=False):

@@ -10,19 +10,24 @@ from pathlib import Path
 from statistics import mean
 from typing import Any
 
-from trackmaniarl.core.attempts import checkpoint_attempt, original_attempt, reserve_attempt
-from trackmaniarl.core.builtins import TorchCheckpointCodec
-from trackmaniarl.core.checkpoints import training_learner_state
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.schema import training_learner_state
+from trackmaniarl.core.config.fingerprint import run_fingerprint
+from trackmaniarl.core.config.resolved import revalidate_spec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.contracts import EnvironmentFactory, ReplicablePolicy
-from trackmaniarl.core.fingerprint import run_fingerprint
-from trackmaniarl.core.inference import InferencePolicy as InferencePolicy
-from trackmaniarl.core.inference import PolicyDefinition, PolicyReconstructionError
-from trackmaniarl.core.local_progress import validate_local_progress
-from trackmaniarl.core.resolved_config import revalidate_spec
-from trackmaniarl.core.runtime import ResolvedRun, _instantiate, import_symbol, resolve_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.core.training import Trainer, TrainingResult
-from trackmaniarl.core.training_support import restored_training_run_id
+from trackmaniarl.core.policy.inference import InferencePolicy as InferencePolicy
+from trackmaniarl.core.policy.inference import PolicyDefinition, PolicyReconstructionError
+from trackmaniarl.core.runtime.attempts import checkpoint_attempt, original_attempt, reserve_attempt
+from trackmaniarl.core.runtime.resolution import (
+    ResolvedRun,
+    _instantiate,
+    import_symbol,
+    resolve_run,
+)
+from trackmaniarl.core.training.progress import validate_local_progress
+from trackmaniarl.core.training.support import TrainingResult, restored_training_run_id
+from trackmaniarl.core.training.trainer import Trainer
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,9 +183,7 @@ def export_policy(  # noqa: PLR0913 - explicit lifecycle options
     actor = definition.build(learner_state)
     if not isinstance(actor.policy, ReplicablePolicy):
         raise TypeError("policy export requires export_state and load_state")
-    bundle = definition.bundle(
-        actor.policy, version=version, training_id=state.get("training_run_id")
-    )
+    bundle = definition.bundle(actor.policy, version=version, training_id=state["training_run_id"])
     TorchCheckpointCodec().save(bundle, destination, overwrite=False)
     return destination
 

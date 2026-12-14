@@ -17,11 +17,11 @@ from tests.integration.trackmania.workflow_fixtures import (
 )
 from trackmaniarl.cli import entrypoint
 from trackmaniarl.commands.recovery_finetune_checkpoint import _file_sha256
-from trackmaniarl.core.builtins import TorchCheckpointCodec
-from trackmaniarl.core.checkpoints import validate_policy_checkpoint_v2
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.schema import validate_policy_checkpoint_v2
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.trackmania.actions import (
     build_brake_tap_action_table,
     continuous_control_to_discrete_indices_batch,

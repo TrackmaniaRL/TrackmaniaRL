@@ -26,11 +26,11 @@ from trackmaniarl.algorithms import (
     TruncatedQuantileCritic,
 )
 from trackmaniarl.algorithms.sac.support import SACBatch, continuous_batch, frozen_modules
-from trackmaniarl.core.builtins import TensorFeaturePipeline
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.data import BatchRequest, Transition
 from trackmaniarl.core.replay import InMemoryReplayStore, UniformSampler
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.components import TensorFeaturePipeline
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.project.scaffold_run_templates import (
     _trackmania_actor_critic_config,
     _trackmania_sd_sac_comparison,

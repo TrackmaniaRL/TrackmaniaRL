@@ -15,15 +15,15 @@ from tests.integration.runtime.distributed_runtime_support import (
     _Pipeline,
     _SlowLearner,
 )
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.replay import InMemoryReplayStore, UniformSampler
-from trackmaniarl.core.runtime import ResolvedRun
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.distributed.actor import ActorRuntime
-from trackmaniarl.distributed.actor_background import _accept_evaluation_request
-from trackmaniarl.distributed.actor_requests import ActorProcessRequest
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.core.runtime.resolution import ResolvedRun
+from trackmaniarl.distributed.actor.background import _accept_evaluation_request
+from trackmaniarl.distributed.actor.requests import ActorProcessRequest
+from trackmaniarl.distributed.actor.runtime import ActorRuntime
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 
 
 class AttestedEnvironment:

@@ -197,7 +197,7 @@ Select one for validation, training, resume and benchmarking. Off-policy camera
 templates use a 2048-transition replay buffer and batch size 32 to bound memory.
 
 `run-bc-vision.yaml` uses supervised camera behavior cloning. Supply at least three
-complete RGB/action archives from the `imitation_learning.vision_data` API, then
+complete RGB/action archives from the `imitation_learning.vision.dataset` API, then
 run `bc-train run-bc-vision.yaml --demo demonstrations/vision`. Resume with
 `--resume artifacts/RUN/checkpoints/bc-latest.pt` and evaluate the selected
 `bc-best-validation.pt` with `bc-benchmark`. Telemetry-only recordings lack RGB

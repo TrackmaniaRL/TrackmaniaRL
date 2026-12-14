@@ -7,9 +7,9 @@ from typing import Any, TypedDict, Unpack
 
 from torch import nn
 
+from trackmaniarl.core.config.spec import ComponentSpec
 from trackmaniarl.core.contracts import ModelContract
-from trackmaniarl.core.runtime import import_symbol
-from trackmaniarl.core.spec import ComponentSpec
+from trackmaniarl.core.runtime.resolution import import_symbol
 from trackmaniarl.models.composite import CompositeModules, CompositeValueModel
 
 

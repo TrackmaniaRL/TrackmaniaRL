@@ -28,7 +28,7 @@ def _check_examples(examples: Path, work: Path) -> None:
     """Run the examples with the installed package and no checkout on sys.path."""
     import numpy as np
 
-    from trackmaniarl.core.spec import RunSpec
+    from trackmaniarl.core.config.spec import RunSpec
     from trackmaniarl.trackmania.reward.points import save_reward_points
 
     python = [sys.executable, "-I"]
@@ -166,8 +166,8 @@ def main() -> None:
 
 
 def _validate_game_configurations(directory: Path) -> None:
-    from trackmaniarl.core.runtime_validation import validate_run
-    from trackmaniarl.core.spec import RunSpec
+    from trackmaniarl.core.config.spec import RunSpec
+    from trackmaniarl.core.runtime.validation import validate_run
 
     for name in (
         "run",

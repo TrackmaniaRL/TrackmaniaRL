@@ -9,10 +9,10 @@ from urllib.parse import unquote, urlsplit
 
 import pytest
 
-from trackmaniarl.core.runtime import resolve_run, validate_resolved_run
-from trackmaniarl.core.spec import (
+from trackmaniarl.core.config.spec import (
     RunSpec,
 )
+from trackmaniarl.core.runtime.resolution import resolve_run, validate_resolved_run
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "readme" / "examples"

@@ -10,11 +10,11 @@ from unittest.mock import Mock
 import pytest
 
 from tests.unit.trackmania._lidar_fixtures import _asset
-from trackmaniarl.core.spec import EvaluationMapSpec
+from trackmaniarl.core.config.spec import EvaluationMapSpec
 from trackmaniarl.experiments.full_qr import campaign_launcher
 from trackmaniarl.trackmania.native_headless.config import NativeRuntimeConfig
 from trackmaniarl.trackmania.native_headless.full_qr import factory as factory_module
-from trackmaniarl.trackmania.native_headless.training_storage import TrainingStorageError
+from trackmaniarl.trackmania.native_headless.training.storage import TrainingStorageError
 from trackmaniarl.trackmania.reward.config import RewardConfig
 
 

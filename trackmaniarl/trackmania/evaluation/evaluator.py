@@ -10,18 +10,18 @@ from pathlib import Path
 from time import perf_counter, sleep
 from typing import Any, cast
 
+from trackmaniarl.core.collection.environment_errors import EnvironmentPausedError
+from trackmaniarl.core.collection.environment_errors import (
+    EvaluationCancelledError as EvaluationCancelledError,
+)
+from trackmaniarl.core.config.spec import EvaluationMapSpec, EvaluationSuiteSpec
 from trackmaniarl.core.contracts import (
     EnvironmentFactory,
     EvaluatorRuntimeRequest,
     Policy,
     PolicyMode,
 )
-from trackmaniarl.core.environment_errors import EnvironmentPausedError
-from trackmaniarl.core.environment_errors import (
-    EvaluationCancelledError as EvaluationCancelledError,
-)
 from trackmaniarl.core.pytree import policy_observation_snapshot, tree_snapshot
-from trackmaniarl.core.spec import EvaluationMapSpec, EvaluationSuiteSpec
 from trackmaniarl.evaluation import EvaluationResult, aggregate_results
 from trackmaniarl.trackmania.evaluation.artifacts import EvaluationArtifacts, TrialKey
 from trackmaniarl.trackmania.evaluation.observability import EvaluationObservability

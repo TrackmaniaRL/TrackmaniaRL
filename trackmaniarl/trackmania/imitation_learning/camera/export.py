@@ -9,9 +9,9 @@ from typing import Any
 import torch
 import yaml
 
-from trackmaniarl.core.builtins import TorchCheckpointCodec
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.models.bc_transfer import value_prior
 from trackmaniarl.models.heads import ImplicitQuantileHead
 from trackmaniarl.models.loading import WarmStartOptions, apply_bc_weights, bc_model_state
@@ -20,6 +20,7 @@ from trackmaniarl.trackmania.imitation_learning.camera.config import (
     camera_identity,
     require_canonical_actions,
 )
+from trackmaniarl.trackmania.imitation_learning.camera.labels import LABEL_VERSION
 
 
 def initialize_iqn_head(head: Any, state: dict[str, torch.Tensor]) -> None:
@@ -53,6 +54,8 @@ def export_iqn_checkpoint(
     checkpoint = codec.load(checkpoint_path)
     if checkpoint.get("schema_version") != "trackmaniarl-bc-policy-v2":
         raise ValueError("export requires a selected BC policy checkpoint")
+    if checkpoint.get("label_estimator") != LABEL_VERSION:
+        raise ValueError("unsupported camera label estimator")
     source = checkpoint.get("learner", {})
     state = bc_model_state(source)
     if not all(torch.isfinite(value).all() for value in state.values()):
@@ -98,7 +101,7 @@ def export_iqn_checkpoint(
                         "learner": learner.state_dict(),
                         "required_warm_start_metadata": ("camera_identity",),
                         "camera_identity": identity,
-                        "label_estimator": checkpoint.get("label_estimator"),
+                        "label_estimator": LABEL_VERSION,
                         "dataset_fingerprint": source.get("dataset_fingerprint"),
                     },
                     output,

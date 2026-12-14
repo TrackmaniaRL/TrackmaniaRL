@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from trackmaniarl.core.runtime import _resolve_evaluation_map
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import _resolve_evaluation_map
 
 
 def validate_scheduled_evaluation(  # noqa: PLR0913

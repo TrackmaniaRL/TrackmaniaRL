@@ -14,11 +14,11 @@ import torch
 
 from trackmaniarl.commands.expert_progress import ExpertProgressReporter
 from trackmaniarl.commands.helpers import _learner_context
-from trackmaniarl.core.checkpoints import training_learner_state
+from trackmaniarl.core.checkpoints.schema import training_learner_state
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.pytree import sanitize_finite, tree_collate, tree_to_device
-from trackmaniarl.core.runtime import prepare_run, record_run_attempt, resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import prepare_run, record_run_attempt, resolve_run
 from trackmaniarl.models.composite import CompositeValueModel
 from trackmaniarl.models.contracts import ValuePhase
 from trackmaniarl.trackmania.actions import select_brake_tap_actions

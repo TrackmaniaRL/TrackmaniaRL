@@ -10,7 +10,6 @@ import pytest
 import torch
 
 from tests.unit.core import _replay_boundary_cases as cases
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, PriorityUpdate, Transition
 from trackmaniarl.core.replay import (
     DemoMixSampler,
@@ -19,6 +18,7 @@ from trackmaniarl.core.replay import (
     SequenceSampler,
     UniformSampler,
 )
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
 from trackmaniarl.trackmania.vision.driving import DrivingVisionFeaturePipeline
 
 

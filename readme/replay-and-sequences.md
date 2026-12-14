@@ -195,8 +195,8 @@ samplers reconstruct contiguous histories within each episode.
   Numbered steps increment by one along a link. The actor protocol accepts
   earlier steps arriving after the endpoint, but rejects steps beyond it.
   The endpoint stays known until the episode leaves replay, including when
-  its final step was evicted before the earlier steps arrived. New checkpoints
-  preserve that boundary. Older checkpoints can only restore recorded boundaries.
+  its final step was evicted before the earlier steps arrived. Checkpoints
+  must include completed prefixes and evicted endpoints to preserve that boundary.
   The local store also supports disconnected fragments with distinct step
   numbers after an endpoint. History and returns never cross that boundary.
   Existing steps remain protected against duplicates, including on restore.

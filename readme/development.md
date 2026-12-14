@@ -36,7 +36,14 @@ uv run pytest tests/integration/runtime/test_core_runtime.py::test_resolved_run_
 
 ```text
 trackmaniarl/              published library
-  core/                    stable contracts, data, replay, spec and runtime
+  core/                    contracts, data types and PyTrees
+    config/                 run specifications, resolution and fingerprints
+    runtime/                component construction, logging and run attempts
+    collection/             environment interaction and observation boundaries
+    training/               local learner loop and progress tracking
+    replay/                 storage and sampling
+    checkpoints/            codecs, schemas and retention
+    policy/                 inference and bundle export
   algorithms/              learners and optimization utilities
     common/                 execution, batch checks and optimizer utilities
     value_based/            unified scalar/quantile learner, targets and losses
@@ -49,7 +56,10 @@ trackmaniarl/              published library
     heads/                  scalar, quantile, actor and critic heads
     strategies/             scalar/fixed/random/learned value support
   builtins/                supported component catalogue
-  distributed/             actor/learner protocol and durability
+  distributed/             shared rollout protocol and diagnostics
+    actor/                  collection, policy refresh and durable delivery
+    coordinator/            learner, ingestion and evaluation services
+    journal/                rollout persistence and recovery
   trackmania/              game adapter and driving models
     openplanet_client/      session and telemetry clients
     control/                keyboard, gamepad and steering
@@ -64,10 +74,21 @@ trackmaniarl/              published library
     demonstrations/         recording, alignment and transition building
     guidance/               trajectory tracking and replay policies
     human_recovery/         recovery recordings and safety checks
-    imitation_learning/     offline training and synthetic recovery
+    imitation_learning/     offline training
+      cloning/              learner, models, metrics and checkpoints
+      data/                 lap loading, splitting and augmentation
+      recovery/             intervention archives and synthetic recovery
+      vision/               vision models and datasets
+      camera/               timed recordings and policy export
     trajectory/             optimization, scheduling and stitching
     common_training/        contracts shared across game backends
-    native_headless/        native runtime, actor pool and wire formats
+    native_headless/        native assets, configuration and provisioning
+      environments/         recorded and immediate execution
+      training/             interval validation, sampling and storage
+      vision/               ribbon rendering and feature pipelines
+      concurrent/           actor pool
+      full_qr/              full telemetry and reward integration
+      _runtime/             native sessions and wire formats
   observability/           manifests, events and artifacts
   evaluation/              episode metrics and benchmark artifact validation
   policies/                reusable action filters
@@ -160,8 +181,8 @@ Dependencies used only by generated projects belong in the generated
 
 The distributed rollout journal owns one SQLite connection and lock per
 instance. Evaluation delivery and promotion operations live in
-`distributed/journal_evaluation.py` and share that connection and lock; in
-particular, claiming an evaluation result remains part of the rollout append
+`distributed/journal/evaluation.py` and share that connection and lock.
+Claiming an evaluation result remains part of the rollout append
 transaction. Append acquires a SQLite write transaction before checking its
 receipt, so separate journal connections serialize the idempotency decision.
 Pruning also reserves the write transaction before checking the frontier, so

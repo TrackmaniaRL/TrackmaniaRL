@@ -11,10 +11,11 @@ from tests.integration.runtime.distributed_runtime_support import (
     _Context,
     _ephemeral_port,
     _resolved_run,
+    tag_policy_generation,
 )
-from trackmaniarl.distributed.actor_metrics import summarize_episode
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.distributed.actor.metrics import summarize_episode
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.distributed.protocol import PROTOCOL_VERSION
 
 
@@ -45,6 +46,7 @@ def _base_payload(sequence: int) -> dict[str, Any]:
 
 
 def _request(coordinator: Coordinator, payload: dict[str, Any]) -> BytesValue:
+    tag_policy_generation(coordinator, payload)
     return BytesValue(value=coordinator.codec.encode(payload))
 
 
@@ -170,7 +172,7 @@ def _assert_atomic_admission(tmp_path: Path) -> None:
 
 
 def _assert_durable_admission(tmp_path: Path) -> None:
-    from trackmaniarl.distributed import coordinator_submission
+    from trackmaniarl.distributed.coordinator.ingestion import submission
 
     coordinator = _coordinator(tmp_path, "evaluation-admission-crash")
     try:
@@ -180,7 +182,7 @@ def _assert_durable_admission(tmp_path: Path) -> None:
             raise RuntimeError("simulated crash after append")
 
         with pytest.MonkeyPatch.context() as context:
-            context.setattr(coordinator_submission, "_assign_evaluation", fail)
+            context.setattr(submission, "_assign_evaluation", fail)
             with pytest.raises(RuntimeError, match="simulated crash after append"):
                 _submit(coordinator, request)
         assert coordinator.journal.has_receipt("session", 1, request.value)

@@ -105,16 +105,14 @@ fresh Gaussian heads. Supervised training currently uses discrete labels.
 The loader validates the complete selected BC components, names, shapes,
 dtypes and finite values before applying any weights. The batched LiDAR
 wrapper explicitly delegates transfer to its frame encoder. The generated
-LiDAR BC profile uses 20 telemetry fields and zero spatial bins. A legacy BC
-factory's 26 fields and 12 bins are incompatible with this configuration.
+LiDAR BC profile uses 20 telemetry fields and zero spatial bins.
 A partial match fails. Each selected LiDAR encoder must mask the same set of
 telemetry indices as its source. Its configured index order is preserved.
-Newly selected SDK policies also record a sensor contract. Older generic v2
-policies without this field receive tensor checks only. Check preprocessing
-manually for those policies. Driving camera policies require matching camera
+SDK policies require a matching sensor contract. The loader rejects missing
+contracts before applying weights. Driving camera policies require matching camera
 metadata. Inspect `warm-start.json` and the run manifest.
 
-Before driving, `bc-benchmark` checks the ordered actions and any saved sensor
+Before driving, `bc-benchmark` checks the ordered actions and the saved sensor
 contract against the active pipeline. BC and demonstration benchmark artifacts
 must refer to the selected source and contain exactly one entry per planned
 map and trial index, even with `--report-only`.

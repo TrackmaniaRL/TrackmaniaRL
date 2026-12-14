@@ -19,8 +19,8 @@ from trackmaniarl.core.data import EpisodeArtifact
 from trackmaniarl.observability.provenance import capture_source_snapshot
 
 if TYPE_CHECKING:
-    from trackmaniarl.core.runtime import ResolvedRun
-    from trackmaniarl.core.spec import EvaluationMapSpec
+    from trackmaniarl.core.config.spec import EvaluationMapSpec
+    from trackmaniarl.core.runtime.resolution import ResolvedRun
 
 
 def _git_revision() -> str | None:
@@ -155,9 +155,7 @@ def _append_environment_snapshot(run: ResolvedRun, *, training_seed: int | None 
             key: value for key, value in source.items() if key not in {"files", "omitted"}
         }
         snapshot["environment"]["git_revision"] = source["git_revision"]
-        # Older cached manifests do not contain scope_root. The current package
-        # location is the conservative fallback for deciding project coverage.
-        scope_root = Path(source.get("scope_root", Path(__file__).resolve().parents[1]))
+        scope_root = Path(source["scope_root"])
         if not run.base_dir.resolve().is_relative_to(scope_root):
             try:
                 project = capture_source_snapshot(

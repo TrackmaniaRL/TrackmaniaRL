@@ -303,7 +303,7 @@ def _trackmania_bc_vision_config(*, fusion: bool = False) -> str:
         "class_path": "trackmaniarl.trackmania.imitation_learning:BehaviorCloningLearner",
         "kwargs": {"max_steps": 20000, "validation_interval": 100},
     }
-    prefix = "trackmaniarl.trackmania.imitation_learning.vision:"
+    prefix = "trackmaniarl.trackmania.imitation_learning.vision.model:"
     components["model_factory"] = {
         "class_path": prefix + "VisionBehaviorCloningModelFactory",
         "kwargs": {"action_ids": list(range(78))},

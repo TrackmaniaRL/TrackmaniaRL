@@ -12,8 +12,8 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from trackmaniarl.core.attempts import checkpoint_attempt, reserve_attempt
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.attempts import checkpoint_attempt, reserve_attempt
 from trackmaniarl.project.scaffold import create_project
 
 
@@ -57,7 +57,7 @@ def _init(args: argparse.Namespace) -> None:
 
 
 def _validate(args: argparse.Namespace) -> None:
-    from trackmaniarl.core.runtime_validation import validate_run
+    from trackmaniarl.core.runtime.validation import validate_run
 
     spec = RunSpec.from_yaml(args.config)
     metrics = validate_run(spec, base_dir=Path(args.config).parent)
@@ -80,7 +80,7 @@ def _iter_class_paths(value: Any, path: str = "") -> Iterator[tuple[str, str]]:
 def _inspect_config(args: argparse.Namespace) -> None:
     spec = RunSpec.from_yaml(args.config)
     from trackmaniarl._version import __version__
-    from trackmaniarl.core.checkpoints import CHECKPOINT_SCHEMA_VERSION
+    from trackmaniarl.core.checkpoints.schema import CHECKPOINT_SCHEMA_VERSION
     from trackmaniarl.trackmania.openplanet_client.session import PLUGIN_PROTOCOL_VERSION
 
     print(

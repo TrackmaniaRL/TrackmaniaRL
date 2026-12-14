@@ -14,9 +14,14 @@ from typing import Any, cast
 
 import numpy as np
 
-from trackmaniarl.core.checkpoints import training_learner_state
-from trackmaniarl.core.runtime import ResolvedRun, prepare_run, record_run_attempt, resolve_run
-from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
+from trackmaniarl.core.checkpoints.schema import training_learner_state
+from trackmaniarl.core.config.spec import EvaluationSuiteSpec, RunSpec
+from trackmaniarl.core.runtime.resolution import (
+    ResolvedRun,
+    prepare_run,
+    record_run_attempt,
+    resolve_run,
+)
 from trackmaniarl.evaluation.artifacts import TrainingEvidence
 from trackmaniarl.evaluation.statistics import wilson_interval
 from trackmaniarl.trackmania.vision.recording import RecordingOptions, record_window

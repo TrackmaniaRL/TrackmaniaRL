@@ -20,10 +20,10 @@ from tests.integration.runtime.distributed_runtime_support import (
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.replay import InMemoryReplayStore
 from trackmaniarl.core.replay.readiness import validate_replay
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_replay_admission import ReplayAdmission
-from trackmaniarl.distributed.coordinator_runtime import _run_forever, _run_offline_pretraining
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.distributed.coordinator.ingestion.replay_admission import ReplayAdmission
+from trackmaniarl.distributed.coordinator.runtime import _run_forever, _run_offline_pretraining
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.distributed.protocol import PROTOCOL_VERSION, transition_to_wire
 
 

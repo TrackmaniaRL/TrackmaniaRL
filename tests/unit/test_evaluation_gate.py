@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from trackmaniarl.commands.evaluation import _apply_benchmark_gate, _checked_artifact_trials
-from trackmaniarl.core.spec import EvaluationMapSpec, EvaluationSuiteSpec
+from trackmaniarl.core.config.spec import EvaluationMapSpec, EvaluationSuiteSpec
 
 
 def _suite(

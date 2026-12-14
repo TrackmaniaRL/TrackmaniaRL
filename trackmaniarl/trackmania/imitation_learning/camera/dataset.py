@@ -54,7 +54,6 @@ def iter_episodes(
     paths: Iterable[Path], pipeline: DrivingVisionFeaturePipeline, contract: dict[str, Any]
 ) -> Iterator[DrivingEpisode]:
     """Apply identical label, source and effective-input checks for BC and replay."""
-    estimator_kind: str | None = None
     seen_sources: set[str] = set()
     seen_inputs: set[str] = set()
     if pipeline.config.control_history != "measured":
@@ -79,41 +78,39 @@ def iter_episodes(
         for tensor in (images, vehicle):
             digest.update(tensor.contiguous().numpy())
         effective = digest.hexdigest()
-        source = str(data.get("source_lap_id", effective))
-        estimator = str(data.get("label_estimator", "legacy-packet-mean-v1"))
+        source = data["source_lap_id"].item()
         if source in seen_sources or effective in seen_inputs:
             raise ValueError(
                 f"{path}: duplicate source lap or effective episode after preprocessing"
             )
         seen_sources.add(source)
         seen_inputs.add(effective)
-        if estimator_kind is not None and estimator != estimator_kind:
-            raise ValueError("separate recordings with different camera label estimators")
-        estimator_kind = estimator
         yield DrivingEpisode(
             path,
             images,
             vehicle,
             labels,
             source,
-            estimator,
+            LABEL_VERSION,
             float(np.max(np.diff(data["timestamps_ms"].astype(np.float64)))),
         )
 
 
 def load_recording(path: Path, contract: dict[str, Any]) -> dict[str, Any]:
     """Read each compressed column once and validate it for both BC and replay."""
-    required = {"frames", "telemetry", "actions", "timestamps_ms", "finish_time_s"}
+    required = {
+        "frames",
+        "telemetry",
+        "actions",
+        "timestamps_ms",
+        "finish_time_s",
+        "source_lap_id",
+        "label_estimator",
+        "control_packets",
+        "packet_offsets",
+        "coverage",
+    }
     with np.load(path, allow_pickle=False) as archive:
-        timing = {
-            "source_lap_id",
-            "label_estimator",
-            "control_packets",
-            "packet_offsets",
-            "coverage",
-        }
-        if "label_estimator" in archive.files:
-            required.update(timing)
         if set(archive.files) != required | {"metadata"}:
             raise ValueError(f"{path}: expected a driving demonstration archive")
         if json.loads(str(archive["metadata"].item())) != contract:
@@ -123,10 +120,14 @@ def load_recording(path: Path, contract: dict[str, Any]) -> dict[str, Any]:
     interval = float(contract["interval_ms"])
     _validate_recorded_frames(data)
     _validate_recording_clock(data, interval)
-    if "label_estimator" in data:
-        if data["label_estimator"].item() != LABEL_VERSION or not str(data["source_lap_id"].item()):
-            raise ValueError("unknown label estimator or missing source lap")
-        check_windows(data, interval)
+    source = data["source_lap_id"].item()
+    if (
+        data["label_estimator"].item() != LABEL_VERSION
+        or not isinstance(source, str)
+        or not source.strip()
+    ):
+        raise ValueError("unknown label estimator or missing source lap")
+    check_windows(data, interval)
     return data
 
 

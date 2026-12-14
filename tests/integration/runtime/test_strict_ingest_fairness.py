@@ -9,11 +9,11 @@ import numpy as np
 import pytest
 
 from tests.integration.runtime.distributed_runtime_support import _DISTRIBUTED_TOKEN, _resolved_run
+from trackmaniarl.core.config.spec import DistributedSpec
 from trackmaniarl.core.data import Transition
-from trackmaniarl.core.spec import DistributedSpec
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_rpc import _policy_response
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.distributed.coordinator.rpc import _policy_response
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.distributed.protocol import PROTOCOL_VERSION, transition_to_wire
 
 
@@ -119,7 +119,7 @@ def test_owed_updates_preserve_durable_rows_and_release_submit_wakeups(
 
 
 def test_inactive_actor_does_not_change_strict_training_order(coordinator: Coordinator) -> None:
-    from trackmaniarl.distributed.coordinator_learning import ready_to_update
+    from trackmaniarl.distributed.coordinator.learning import ready_to_update
 
     coordinator._last_heartbeats.clear()
     coordinator.counters.update_credit = 1.0
@@ -134,7 +134,7 @@ def test_inactive_actor_does_not_change_strict_training_order(coordinator: Coord
 
 
 def test_new_heartbeat_survives_stale_timeout(coordinator: Coordinator) -> None:
-    from trackmaniarl.distributed.coordinator_metrics import _record_actor_timeout
+    from trackmaniarl.distributed.coordinator.metrics import _record_actor_timeout
 
     fresh = coordinator._last_heartbeats["actor"]
     _record_actor_timeout(coordinator, "actor", fresh - 9999)
@@ -161,7 +161,7 @@ def test_budget_wait_releases_once_before_sleep_and_never_while_allowed() -> Non
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from trackmaniarl.distributed.actor_collection import CollectionContext, _wait_for_update_budget
+    from trackmaniarl.distributed.actor.collection import CollectionContext, _wait_for_update_budget
 
     events: list[str] = []
     allowed = Mock()

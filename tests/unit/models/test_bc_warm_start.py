@@ -9,9 +9,9 @@ import pytest
 import torch
 import yaml
 
-from trackmaniarl.core.builtins import TorchCheckpointCodec
-from trackmaniarl.core.runtime import import_symbol, resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import import_symbol, resolve_run
 from trackmaniarl.models.contracts import RiskSpec, ValuePhase
 from trackmaniarl.models.factory import CompositeValueModelFactory
 from trackmaniarl.models.loading import (
@@ -33,7 +33,9 @@ from trackmaniarl.trackmania.imitation_learning import (
     BehaviorCloningLearner,
     LidarBehaviorCloningModelFactory,
 )
-from trackmaniarl.trackmania.imitation_learning.vision import VisionBehaviorCloningModelFactory
+from trackmaniarl.trackmania.imitation_learning.vision.model import (
+    VisionBehaviorCloningModelFactory,
+)
 from trackmaniarl.trackmania.vision import VisionConfig
 
 
@@ -55,8 +57,10 @@ def _check_encoder_warm_start(checkpoint: Path, *, vision: bool) -> None:
     )
     learner = BehaviorCloningLearner()
     learner.setup({"seed": 17, "model_factory": factory})
+    metadata = {"sensor_contract": {"version": 1, "vision": vision}}
     TorchCheckpointCodec().save(
         {
+            **metadata,
             "schema_version": "trackmaniarl-bc-policy-v2",
             "learner": learner.state_dict(),
         },
@@ -67,11 +71,11 @@ def _check_encoder_warm_start(checkpoint: Path, *, vision: bool) -> None:
     before = {name: tensor.clone() for name, tensor in model.state_dict().items()}
     with pytest.raises(ValueError, match="required tensors"):
         warm_start_composite_model(
-            model, checkpoint, WarmStartOptions(required_tensors=("absent",))
+            model, checkpoint, WarmStartOptions(required_tensors=("absent",), metadata=metadata)
         )
     for name, value in model.state_dict().items():
         torch.testing.assert_close(value, before[name], rtol=0, atol=0)
-    report = warm_start_composite_model(model, checkpoint, WarmStartOptions())
+    report = warm_start_composite_model(model, checkpoint, WarmStartOptions(metadata=metadata))
     assert set(report.matched) == {k for k in before if k.startswith("encoder.")}
     assert report.matched
     assert all(name.startswith(("encoder.", "temporal.")) for name in report.matched)
@@ -87,11 +91,11 @@ def _check_encoder_warm_start(checkpoint: Path, *, vision: bool) -> None:
     name = next(name for name in report.matched if poisoned["model"][name].is_floating_point())
     poisoned["model"][name].fill_(float("nan"))
     TorchCheckpointCodec().save(
-        {"schema_version": "trackmaniarl-bc-policy-v2", "learner": poisoned},
+        {**metadata, "schema_version": "trackmaniarl-bc-policy-v2", "learner": poisoned},
         checkpoint,
     )
     with pytest.raises(ValueError, match="non-finite"):
-        warm_start_composite_model(model, checkpoint, WarmStartOptions())
+        warm_start_composite_model(model, checkpoint, WarmStartOptions(metadata=metadata))
     for name, value in model.state_dict().items():
         torch.testing.assert_close(value, valid[name], rtol=0, atol=0)
 
@@ -119,6 +123,10 @@ def test_bc_action_priors_preserve_preferences_or_reject_incompatible_heads(
     spec = RunSpec.model_validate(yaml.safe_load(_trackmania_bc_vision_config()))
     metadata = sensor_metadata(spec, images=VisionConfig().model_dump(mode="json"))
     state = _save_policy(spec, checkpoint, metadata)
+    unchecked = dict(TorchCheckpointCodec().load(checkpoint))
+    del unchecked["sensor_contract"]
+    unverified = tmp_path / "no-contract.pt"
+    TorchCheckpointCodec().save(unchecked, unverified)
     malformed = []
     for key, dtype in (("head.weight", torch.int64), ("head.bias", torch.bool)):
         payload = TorchCheckpointCodec().load(checkpoint)
@@ -140,6 +148,8 @@ def test_bc_action_priors_preserve_preferences_or_reject_incompatible_heads(
             )
             load = warm_start_actor_critic if actor else warm_start_composite_model
             before = deepcopy(model.state_dict())
+            with pytest.raises(ValueError, match="sensor_contract"):
+                load(model, unverified, options)
             with pytest.raises(ValueError, match="action IDs"):
                 load(
                     model,
@@ -261,7 +271,7 @@ def test_bc_transfer_preserves_configured_index_sets_atomically(
     checkpoint = tmp_path / "lidar.pt"
     config = yaml.safe_load(_trackmania_bc_lidar_config())
     config["components"]["model_factory"]["kwargs"]["masked_telemetry_indices"] = [5, 4]
-    _save_policy(RunSpec.model_validate(config), checkpoint, {})
+    _save_policy(RunSpec.model_validate(config), checkpoint, {"sensor_contract": {"version": 1}})
     for algorithm in ("q", "sac"):
         with subtests.test(algorithm=algorithm):
             _check_telemetry_mask(checkpoint, algorithm)
@@ -273,7 +283,10 @@ def _check_telemetry_mask(checkpoint: Path, algorithm: str) -> None:
     encoder["masked_telemetry_indices"] = [4, 5]
     model = _factory(RunSpec.model_validate(config)).build()
     actor = algorithm == "sac"
-    options = WarmStartOptions(("actor", "critics") if actor else ("encoder", "temporal"))
+    options = WarmStartOptions(
+        ("actor", "critics") if actor else ("encoder", "temporal"),
+        metadata={"sensor_contract": {"version": 1}},
+    )
     load = warm_start_actor_critic if actor else warm_start_composite_model
     before = deepcopy(model.state_dict())
     for bad in ([4, 6], [4, 20], [4, -1], [4, 4]):

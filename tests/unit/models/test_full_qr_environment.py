@@ -14,6 +14,7 @@ from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.models.factory import CompositeValueModelFactory
 from trackmaniarl.models.sensor_actor_critic import SensorActorCriticModelFactory
 from trackmaniarl.trackmania.native_headless import NativeTelemetryEnvironment
+from trackmaniarl.trackmania.native_headless.environments.protocols import NativeLifecycleError
 from trackmaniarl.trackmania.native_headless.full_qr.environment import (
     FullQrEnvironment,
     FullQrEnvironmentSettings,
@@ -28,7 +29,6 @@ from trackmaniarl.trackmania.native_headless.full_qr.reward_events import (
     EventStreamIdentity,
     RewardEventCollector,
 )
-from trackmaniarl.trackmania.native_headless.protocols import NativeLifecycleError
 from trackmaniarl.trackmania.reward.config import RewardConfig
 
 

@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from trackmaniarl.core.spec import EvaluationSuiteSpec
+from trackmaniarl.core.config.spec import EvaluationSuiteSpec
 from trackmaniarl.evaluation import EvaluationResult
 from trackmaniarl.trackmania.openplanet_client.session import PLUGIN_PROTOCOL_VERSION
 

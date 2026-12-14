@@ -11,7 +11,20 @@ from trackmaniarl.trackmania.native_headless.config import (
     NativeConfigurationError,
     NativeRuntimeConfig,
 )
-from trackmaniarl.trackmania.native_headless.environment import (
+from trackmaniarl.trackmania.native_headless.environments.immediate import (
+    NativeImmediateEnvironment,
+    NativeImmediateEnvironmentFactory,
+)
+from trackmaniarl.trackmania.native_headless.environments.protocols import (
+    NativeBackend,
+    NativeExecutionDisabledError,
+    NativeInconclusiveError,
+    NativeLifecycleError,
+    NativeObservationUnavailableError,
+    RawResult,
+    RawState,
+)
+from trackmaniarl.trackmania.native_headless.environments.recorded import (
     NativeFeaturePipeline,
     NativeHeadlessEnvironment,
     NativeHeadlessEnvironmentFactory,
@@ -24,19 +37,6 @@ from trackmaniarl.trackmania.native_headless.full_qr.environment import (
 )
 from trackmaniarl.trackmania.native_headless.full_qr.factory import (
     FullQrEnvironmentFactory as NativeTelemetryEnvironmentFactory,
-)
-from trackmaniarl.trackmania.native_headless.immediate_environment import (
-    NativeImmediateEnvironment,
-    NativeImmediateEnvironmentFactory,
-)
-from trackmaniarl.trackmania.native_headless.protocols import (
-    NativeBackend,
-    NativeExecutionDisabledError,
-    NativeInconclusiveError,
-    NativeLifecycleError,
-    NativeObservationUnavailableError,
-    RawResult,
-    RawState,
 )
 
 __all__ = [

@@ -1,6 +1,6 @@
 """Trackmania adapter contracts and action encodings."""
 
-from trackmaniarl.core.collector import CollectionResult, Environment, EpisodeCollector
+from trackmaniarl.core.collection.collector import CollectionResult, Environment, EpisodeCollector
 from trackmaniarl.trackmania.actions import build_brake_tap_action_table
 from trackmaniarl.trackmania.environment.openplanet import (
     OpenPlanetEnvironmentFactory,

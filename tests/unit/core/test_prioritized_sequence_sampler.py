@@ -12,13 +12,13 @@ from tests.unit.core._replay_sampler_support import (
     _ReplayOrigin,
     _store,
 )
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, PriorityUpdate, TrainingBatch
 from trackmaniarl.core.replay import (
     InMemoryReplayStore,
     OnPolicySequenceSampler,
     PrioritizedSampler,
 )
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
 
 
 def _assert_final_n_step_targets(store: InMemoryReplayStore, batch: TrainingBatch) -> None:

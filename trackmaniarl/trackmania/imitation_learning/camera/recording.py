@@ -12,7 +12,7 @@ from uuid import uuid4
 import numpy as np
 import torch
 
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.imitation_learning.camera.config import require_canonical_actions
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import validate_lap

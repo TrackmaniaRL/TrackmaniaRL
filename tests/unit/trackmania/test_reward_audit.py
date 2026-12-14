@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from examples.reward_audit import audit, main, synthetic_episodes
-from trackmaniarl.core.builtins import JsonlRunLogger
-from trackmaniarl.distributed.actor_metrics import summarize_episode
+from trackmaniarl.core.runtime.logging import JsonlRunLogger
+from trackmaniarl.distributed.actor.metrics import summarize_episode
 
 
 def test_synthetic_audit_preserves_pair_denominator_and_exposes_scale(

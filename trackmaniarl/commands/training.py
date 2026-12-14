@@ -19,11 +19,11 @@ from trackmaniarl.commands.distributed import (
     _configure_child_process,
     _learner_process,
 )
-from trackmaniarl.core.attempts import with_model_initialization
-from trackmaniarl.core.runtime import import_symbol, resolve_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.distributed.actor_requests import ActorProcessRequest
-from trackmaniarl.distributed.coordinator_types import (
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.attempts import with_model_initialization
+from trackmaniarl.core.runtime.resolution import import_symbol, resolve_run
+from trackmaniarl.distributed.actor.requests import ActorProcessRequest
+from trackmaniarl.distributed.coordinator.types import (
     CoordinatorConfig,
     LearnerProcessRequest,
     ReplayRestoreMode,
@@ -370,7 +370,7 @@ def _offline_training_spec(args: argparse.Namespace) -> tuple[Path, RunSpec, tup
 
 
 def _run_offline_pretraining(config: Path, spec: RunSpec, demonstrations: tuple[Path, ...]) -> Any:
-    from trackmaniarl.distributed.coordinator import Coordinator
+    from trackmaniarl.distributed.coordinator.service import Coordinator
     from trackmaniarl.distributed.protocol import run_fingerprint
 
     run = resolve_run(spec, base_dir=config.parent)

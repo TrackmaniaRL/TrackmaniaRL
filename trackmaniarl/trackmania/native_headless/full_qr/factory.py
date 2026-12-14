@@ -16,8 +16,8 @@ from types import MappingProxyType
 from typing import Any, cast
 from uuid import uuid4
 
-from trackmaniarl.core.runtime import import_symbol
-from trackmaniarl.core.spec import ComponentSpec, EvaluationMapSpec
+from trackmaniarl.core.config.spec import ComponentSpec, EvaluationMapSpec
+from trackmaniarl.core.runtime.resolution import import_symbol
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
 from trackmaniarl.trackmania.native_headless.assets import (
     VerifiedAssets,
@@ -258,7 +258,9 @@ class FullQrEnvironmentFactory:
     def _validate_native_pipeline_binding(
         pipeline: NativeObservationPipeline, geometry: BoundaryGeometry, evaluation_map: Any
     ) -> None:
-        from trackmaniarl.trackmania.native_headless.vision import NativeSchematicVisionPipeline
+        from trackmaniarl.trackmania.native_headless.vision.pipeline import (
+            NativeSchematicVisionPipeline,
+        )
 
         if type(pipeline) in (NativeGraphFeaturePipeline, NativeSchematicVisionPipeline):
             pipeline_geometry = pipeline.geometry  # type: ignore[attr-defined]

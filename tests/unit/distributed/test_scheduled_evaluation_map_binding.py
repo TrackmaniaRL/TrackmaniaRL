@@ -5,10 +5,10 @@ from unittest.mock import Mock
 import pytest
 
 from tests.unit.trackmania._lidar_fixtures import _asset
-from trackmaniarl.core.runtime import ResolvedRun
-from trackmaniarl.core.spec import EvaluationMapSpec, RunSpec
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.core.config.spec import EvaluationMapSpec, RunSpec
+from trackmaniarl.core.runtime.resolution import ResolvedRun
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.distributed.evaluation_contract import validate_scheduled_evaluation
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironmentFactory
 from trackmaniarl.trackmania.features import LidarFeaturePipeline, TelemetryFeaturePipeline

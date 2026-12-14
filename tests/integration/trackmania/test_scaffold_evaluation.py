@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from trackmaniarl.core.config.spec import EvaluationMapSpec, EvaluationSuiteSpec, RunSpec
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest, PolicyMode
-from trackmaniarl.core.spec import EvaluationMapSpec, EvaluationSuiteSpec, RunSpec
 from trackmaniarl.project.scaffold import create_project
 from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator
 

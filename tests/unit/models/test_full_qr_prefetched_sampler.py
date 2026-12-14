@@ -5,10 +5,10 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, Transition
 from trackmaniarl.core.replay import InMemoryReplayStore, UniformSampler
-from trackmaniarl.distributed.coordinator_support import _BatchPrefetcher
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
+from trackmaniarl.distributed.coordinator.support import _BatchPrefetcher
 from trackmaniarl.experiments.full_qr.training_performance import PrefetchedUniformSampler
 
 

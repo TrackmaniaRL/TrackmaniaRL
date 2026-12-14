@@ -14,16 +14,16 @@ from torch import nn
 
 import trackmaniarl as tm
 from trackmaniarl.cli import entrypoint
-from trackmaniarl.core.builtins import TorchCheckpointCodec
-from trackmaniarl.core.checkpoints import prune_checkpoint_family
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.schema import prune_checkpoint_family
+from trackmaniarl.core.config.fingerprint import run_fingerprint
 from trackmaniarl.core.contracts import ReplicablePolicy
 from trackmaniarl.core.data import Transition
-from trackmaniarl.core.fingerprint import run_fingerprint
-from trackmaniarl.core.runtime import resolve_run
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.recipes.cpu import CueEnvironment
 
 if TYPE_CHECKING:
-    from trackmaniarl.distributed.coordinator import Coordinator
+    from trackmaniarl.distributed.coordinator.service import Coordinator
 
 
 class NarrowEncoder(nn.Module):
@@ -296,12 +296,12 @@ def distributed_saves(
     tmp_path = tmp_path_factory.mktemp("distributed-export")
     pytest.importorskip("grpc")
     from tests.integration.runtime.distributed_runtime_support import _DISTRIBUTED_TOKEN
-    from trackmaniarl.distributed.coordinator import Coordinator
-    from trackmaniarl.distributed.coordinator_checkpoint import (
+    from trackmaniarl.distributed.coordinator.checkpoint import (
         EvaluatedPolicyCheckpoint,
         EvaluationCheckpointKind,
     )
-    from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+    from trackmaniarl.distributed.coordinator.service import Coordinator
+    from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 
     spec = tm.cpu_dqn().model_copy(update={"runtime": "async"})
     run = resolve_run(spec, base_dir=tmp_path)
@@ -378,7 +378,7 @@ def _advance_learner(coordinator: Coordinator) -> None:
 
 
 def test_external_resume_reserves_the_destination_before_construction(tmp_path: Path) -> None:
-    from trackmaniarl.core.attempts import checkpoint_attempt, reserve_attempt
+    from trackmaniarl.core.runtime.attempts import checkpoint_attempt, reserve_attempt
 
     external = tmp_path / "source.pt"
     external.touch()
@@ -398,7 +398,7 @@ def test_tied_promotions_cannot_be_ranked_by_policy_number(
 
 
 def _assert_tied_promotions(directory: Path, family: str) -> None:
-    from trackmaniarl.core.checkpoints import latest_full_checkpoint
+    from trackmaniarl.core.checkpoints.schema import latest_full_checkpoint
 
     directory.mkdir(parents=True)
     full = directory / "distributed-update-00000012.pt"

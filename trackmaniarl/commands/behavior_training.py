@@ -18,6 +18,7 @@ from trackmaniarl.commands.behavior_validation import (
     _SelectionCandidate,
     _validate_behavior_cloning,
 )
+from trackmaniarl.commands.helpers import behavior_policy_metadata
 from trackmaniarl.trackmania.imitation_learning import (
     class_weights,
     clone_state,
@@ -126,8 +127,7 @@ def _save_validation_checkpoints(
 
 
 def _save_best(runtime: _BehaviorRuntime, state: Mapping[str, Any]) -> None:
-    metadata = getattr(runtime.run.feature_pipeline, "warm_start_metadata", None)
-    contract = metadata(runtime.run.spec) if callable(metadata) else {}
+    contract = behavior_policy_metadata(runtime.run)
     runtime.run.checkpoint_codec.save(
         {**contract, "schema_version": "trackmaniarl-bc-policy-v2", "learner": clone_state(state)},
         runtime.checkpoints.best,

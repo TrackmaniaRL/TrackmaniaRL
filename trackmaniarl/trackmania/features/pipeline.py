@@ -13,8 +13,8 @@ import torch
 import trackmaniarl.trackmania.features.lidar_geometry as lidar_geometry_features
 import trackmaniarl.trackmania.features.observation as lidar_observation
 from trackmaniarl.builtins.features import GymnasiumObservationCollator
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.data import Transition
-from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.features.lidar_config import (
     LidarFeatureAssets,
     LidarFeatureConfig,

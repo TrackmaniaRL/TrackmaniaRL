@@ -8,8 +8,8 @@ import pytest
 from trackmaniarl.cli import entrypoint
 from trackmaniarl.commands.common import _resumed_attempt_spec
 from trackmaniarl.commands.smoke import _smoke_training
-from trackmaniarl.core.attempts import reserve_attempt
-from trackmaniarl.core.spec import RunSpec, TrainingSpec
+from trackmaniarl.core.config.spec import RunSpec, TrainingSpec
+from trackmaniarl.core.runtime.attempts import reserve_attempt
 
 
 def _components(learner: str) -> dict[str, dict[str, str]]:
@@ -17,7 +17,9 @@ def _components(learner: str) -> dict[str, dict[str, str]]:
         "learner": {"class_path": learner},
         "replay_store": {"class_path": "trackmaniarl.core.replay:InMemoryReplayStore"},
         "sampler": {"class_path": "trackmaniarl.core.replay:UniformSampler"},
-        "feature_pipeline": {"class_path": "trackmaniarl.core.builtins:IdentityFeaturePipeline"},
+        "feature_pipeline": {
+            "class_path": "trackmaniarl.core.runtime.components:IdentityFeaturePipeline"
+        },
     }
 
 
@@ -43,7 +45,9 @@ def test_smoke_training_reserves_transitions_for_a_learner_update() -> None:
 
 def test_resume_recovers_numbered_sibling_for_a_descriptive_run_id(tmp_path: Path) -> None:
     config = tmp_path / "project" / "run.yaml"
-    spec = _run_spec("trackmania-v102d-completion", "trackmaniarl.core.builtins:SmokeLearner")
+    spec = _run_spec(
+        "trackmania-v102d-completion", "trackmaniarl.core.runtime.components:SmokeLearner"
+    )
     run_dir = config.parent / "artifacts" / "trackmania-v102d-completion-1"
     checkpoint = _write_checkpoint(run_dir)
     _write_manifest(run_dir)

@@ -18,9 +18,9 @@ from trackmaniarl.commands.evaluation import (
     _require_evaluation,
 )
 from trackmaniarl.commands.trajectory import _with_environment_decision_interval
+from trackmaniarl.core.config.spec import EvaluationSuiteSpec, RunSpec
 from trackmaniarl.core.contracts import Policy
-from trackmaniarl.core.runtime import ResolvedRun, resolve_run
-from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
+from trackmaniarl.core.runtime.resolution import ResolvedRun, resolve_run
 from trackmaniarl.trackmania.demonstrations import (
     demonstration_timing_summary,
     load_demonstration,

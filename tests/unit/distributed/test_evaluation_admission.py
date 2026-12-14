@@ -6,7 +6,7 @@ import grpc
 import pytest
 from google.protobuf.wrappers_pb2 import BytesValue
 
-from trackmaniarl.distributed import coordinator_submission
+from trackmaniarl.distributed.coordinator.ingestion import submission
 
 
 def test_submit_rejects_unadmitted_suite_before_journal(
@@ -21,7 +21,7 @@ def test_submit_rejects_unadmitted_suite_before_journal(
         codec=object(),
         journal=Mock(),
     )
-    monkeypatch.setattr(coordinator_submission, "_validate_submit_payload", lambda *a, **k: None)
+    monkeypatch.setattr(submission, "_validate_submit_payload", lambda *a, **k: None)
     for cadence, summary, message in (
         (None, {"evaluation_assignment_id": "assignment"}, "scheduled evaluation is disabled"),
         (1, {}, "require a coordinator assignment"),
@@ -32,7 +32,7 @@ def test_submit_rejects_unadmitted_suite_before_journal(
             context = Mock()
             context.abort.side_effect = RuntimeError("aborted")
             with pytest.raises(RuntimeError, match="aborted"):
-                coordinator_submission.submit(coordinator, BytesValue(), context)
+                submission.submit(coordinator, BytesValue(), context)
             assert context.abort.call_args.args[0] == grpc.StatusCode.FAILED_PRECONDITION
             assert message in context.abort.call_args.args[1]
             coordinator.journal.append.assert_not_called()

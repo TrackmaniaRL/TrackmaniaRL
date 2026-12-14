@@ -7,7 +7,7 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from trackmaniarl.distributed import journal
+from trackmaniarl.distributed.journal import store as journal
 
 
 def test_unsupported_journal_is_rejected_without_upgrading(tmp_path: Path) -> None:

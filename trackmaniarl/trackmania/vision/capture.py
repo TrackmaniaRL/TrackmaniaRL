@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from trackmaniarl.core.environment_errors import EnvironmentPausedError
+from trackmaniarl.core.collection.environment_errors import EnvironmentPausedError
 
 
 class WindowCaptureConfig(BaseModel):

@@ -11,11 +11,11 @@ import torch
 import yaml
 
 from trackmaniarl.algorithms import DiscreteValueLearner
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.data import BatchRequest
 from trackmaniarl.core.replay import InMemoryReplayStore, PrioritizedSampler
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.models.composite import CompositeValueModel
 from trackmaniarl.models.contracts import ValuePhase
 from trackmaniarl.models.loading import WarmStartOptions, warm_start_composite_model
@@ -85,7 +85,8 @@ def _prepare(tmp_path: Path) -> tuple[Path, Path]:
             demos / f"lap-{index}.npz",
             frames=frames,
             telemetry=telemetry,
-            actions=np.full(64, 40, dtype=np.int64),
+            source_lap_id=f"lap-{index}",
+            **_control_windows(telemetry),
             timestamps_ms=telemetry[:, 3],
             finish_time_s=3.25,
             metadata=json.dumps(contract),
@@ -143,6 +144,7 @@ def _export_checkpoint(path: Path, model: DrivingBehaviorCloningModel) -> Path:
     TorchCheckpointCodec().save(
         {
             "schema_version": "trackmaniarl-bc-policy-v2",
+            "label_estimator": LABEL_VERSION,
             "camera_identity": camera_identity(RunSpec.from_yaml(path)),
             "learner": {
                 "schema_version": "trackmaniarl-bc-checkpoint-v2",
@@ -162,7 +164,11 @@ def test_camera_export_rejects_incompatible_inputs_before_publishing(
         path = _export_config(tmp_path)
         checkpoint = tmp_path / "bc.pt"
         TorchCheckpointCodec().save(
-            {"schema_version": "trackmaniarl-bc-policy-v2", "learner": {"schema_version": "v1"}},
+            {
+                "schema_version": "trackmaniarl-bc-policy-v2",
+                "label_estimator": LABEL_VERSION,
+                "learner": {"schema_version": "v1"},
+            },
             checkpoint,
         )
         _assert_export_rejected(path, checkpoint, "learner checkpoint schema")
@@ -303,41 +309,30 @@ def test_bc_sequences_do_not_cross_laps_and_duplicates_are_rejected(
     observations, labels = sequence_batch(episodes, [(0, 0), (1, 3)], 4)
     assert observations["images"].dtype == torch.uint8
     torch.testing.assert_close(observations["images"][0, 0], observations["images"][0, -1])
-    assert labels.tolist() == [40, 40]
+    assert labels.tolist() == [36, 36]  # Neutral controls.
     with np.load(demos / "lap-0.npz") as archive:
         data = dict(archive)
     cropped = data["frames"].copy()
     cropped[:, -3:] = 255
-    for field, altered in (("frames", cropped), ("actions", np.full_like(data["actions"], 41))):
+    for field, altered in (("frames", cropped), ("source_lap_id", "different-lap")):
         with subtests.test(changed=field):
             np.savez(demos / "copy.npz", **{**data, field: altered})
             with pytest.raises(ValueError, match="duplicate"):
                 load_episodes(demos, pipeline, contract)
 
 
-def _timed_recording(path: Path, destination: Path, *, gap: bool) -> None:
-    with np.load(path, allow_pickle=False) as archive:
-        data = dict(archive)
-    telemetry = data["telemetry"]
-    if gap:
-        telemetry[1:, 3] += 10.0
-    data["timestamps_ms"] = telemetry[:, 3]
+def _control_windows(telemetry: np.ndarray) -> dict[str, Any]:
     packets = np.repeat(telemetry[:, [3, 31, 32, 30]], 2, axis=0)
     packets[1::2, 0] += 25
     action, coverage = window_label(packets[:2], 50.0)
     count = len(telemetry)
-    np.savez(
-        destination,
-        **{
-            **data,
-            "actions": np.full(count, action, dtype=np.int64),
-            "label_estimator": LABEL_VERSION,
-            "source_lap_id": "timed",
-            "packet_offsets": np.arange(0, 2 * count + 1, 2, dtype=np.int64),
-            "control_packets": packets,
-            "coverage": np.full(count, coverage),
-        },
-    )
+    return {
+        "actions": np.full(count, action, dtype=np.int64),
+        "label_estimator": LABEL_VERSION,
+        "packet_offsets": np.arange(0, 2 * count + 1, 2, dtype=np.int64),
+        "control_packets": packets,
+        "coverage": np.full(count, coverage),
+    }
 
 
 def _assert_camera_import_boundaries(config: Path, demos: Path) -> None:
@@ -348,14 +343,26 @@ def _assert_camera_import_boundaries(config: Path, demos: Path) -> None:
     contract = recording_contract(config)
     original = demos / "lap-0.npz"
     timed = config.with_name("timed.npz")
-    _timed_recording(original, timed, gap=False)
-    factory.validate_demonstration_set((timed,), pipeline, spec)
-    with pytest.raises(ValueError, match="different camera label estimators"):
-        factory.validate_demonstration_set((timed, demos / "lap-1.npz"), pipeline, spec)
+    factory.validate_demonstration_set((original,), pipeline, spec)
+    with np.load(original, allow_pickle=False) as archive:
+        data = dict(archive)
+    untimed = {
+        key: value
+        for key, value in data.items()
+        if key
+        not in {"source_lap_id", "label_estimator", "packet_offsets", "control_packets", "coverage"}
+    }
+    np.savez(timed, **untimed)
+    with pytest.raises(ValueError, match="driving demonstration archive"):
+        factory.validate_demonstration_set((timed,), pipeline, spec)
     masked = spec.model_copy(update={"metadata": {**spec.metadata, "deployment_action_ids": [41]}})
     with pytest.raises(ValueError, match="actions excluded by deployment mask"):
         factory.validate_demonstration_set((original,), pipeline, masked)
-    _timed_recording(original, timed, gap=True)
+    telemetry = data["telemetry"]
+    telemetry[1:, 3] += 10.0
+    data["timestamps_ms"] = telemetry[:, 3]
+    data.update(_control_windows(telemetry))
+    np.savez(timed, **data)
     data = load_recording(timed, contract)
     assert np.all(data["coverage"] == 1.0)
     with pytest.raises(ValueError, match="exceeds labelled window"):
@@ -372,6 +379,7 @@ def _assert_raw_controls_rejected(path: Path, contract: dict[str, Any]) -> None:
     packets = data["control_packets"].copy()
     packets[1, 2] = -0.5
     for field, value, message in (
+        ("label_estimator", "unknown", "unknown label estimator"),
         ("packet_offsets", data["packet_offsets"].astype(np.float32), "control windows"),
         ("control_packets", packets, "invalid measured camera controls"),
         ("actions", data["actions"].astype(np.float32) + 0.4, "integer array"),

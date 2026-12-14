@@ -9,10 +9,10 @@ import yaml
 
 from tests.integration.runtime._sensor_matrix import ALGORITHMS, assert_action, compact_model
 from tests.integration.trackmania.test_scaffold_evaluation import _evaluation_suite, _patch_geometry
+from trackmaniarl.core.config.spec import EvaluationSuiteSpec, RunSpec
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest, PolicyMode
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
-from trackmaniarl.core.training import Trainer
+from trackmaniarl.core.runtime.resolution import resolve_run
+from trackmaniarl.core.training.trainer import Trainer
 from trackmaniarl.project.scaffold_run_templates import _trackmania_telemetry_config
 from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator
 

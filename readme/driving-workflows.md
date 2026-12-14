@@ -78,10 +78,10 @@ packet with at most 80% of the interval and must reach 95%. This is a
 missing-data check. Durations in the actual average remain uncapped.
 The archive keeps packet times and values, offsets and coverage for rechecking.
 
-Legacy v2 recordings without packet windows use `legacy-packet-mean-v1`.
-Keep estimators in separate directories. Do not mix derivatives of one lap
-across splits. The loader rejects repeated source IDs and repeated processed
-image, vehicle and action sequences even if filenames or unused telemetry
+Recordings must include the source lap ID, current label estimator and
+packet windows. Re-record demonstrations missing these fields. Do not mix
+derivatives of one lap across splits. The loader rejects repeated source IDs and repeated processed
+image and vehicle sequences even if filenames or unused telemetry
 differ. Choose held-out sessions to guard against similar laps.
 
 Capture starts after telemetry arrives. Host pairing delays cannot date the

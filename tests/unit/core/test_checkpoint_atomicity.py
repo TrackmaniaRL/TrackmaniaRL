@@ -12,8 +12,8 @@ import numpy as np
 import pytest
 import torch
 
-from trackmaniarl.core import builtins
-from trackmaniarl.core.builtins import JsonCheckpointCodec, TorchCheckpointCodec
+from trackmaniarl.core.checkpoints import codecs
+from trackmaniarl.core.checkpoints.codecs import JsonCheckpointCodec, TorchCheckpointCodec
 
 
 def _mark_execution(path: str) -> None:
@@ -52,7 +52,7 @@ def test_torch_checkpoint_rejects_unsupported_versions_before_deserializing(
             with pytest.raises(
                 RuntimeError, match="Cannot load a checkpoint with this PyTorch version"
             ):
-                builtins._load_torch_checkpoint(tmp_path / "checkpoint")
+                codecs._load_torch_checkpoint(tmp_path / "checkpoint")
 
 
 def test_checkpoint_atomicity_under_interruption_and_overlapping_retries(

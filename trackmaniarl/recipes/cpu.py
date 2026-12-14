@@ -7,10 +7,10 @@ import torch
 from gymnasium import spaces
 from torch import nn
 
-from trackmaniarl.core.builtins import TensorFeaturePipeline
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest, Policy
-from trackmaniarl.core.runtime import import_symbol
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.components import TensorFeaturePipeline
+from trackmaniarl.core.runtime.resolution import import_symbol
 
 
 class CueEnvironment:

@@ -13,8 +13,6 @@ import numpy as np
 import pytest
 
 from tests.unit.trackmania._immediate_wire_fixtures import capture
-from trackmaniarl.trackmania.native_headless import environment as raw_module
-from trackmaniarl.trackmania.native_headless import immediate_environment as immediate_module
 from trackmaniarl.trackmania.native_headless._runtime import immediate as immediate_runtime
 from trackmaniarl.trackmania.native_headless._runtime import immediate_evidence, ownership
 from trackmaniarl.trackmania.native_headless._runtime.immediate_evidence import (
@@ -25,10 +23,12 @@ from trackmaniarl.trackmania.native_headless.concurrent import pool as actor_poo
 from trackmaniarl.trackmania.native_headless.config import (
     NativeRuntimeConfig,
 )
-from trackmaniarl.trackmania.native_headless.immediate_environment import (
+from trackmaniarl.trackmania.native_headless.environments import immediate as immediate_module
+from trackmaniarl.trackmania.native_headless.environments import recorded as raw_module
+from trackmaniarl.trackmania.native_headless.environments.immediate import (
     NativeImmediateEnvironment,
 )
-from trackmaniarl.trackmania.native_headless.training_storage import TrainingStorageError
+from trackmaniarl.trackmania.native_headless.training.storage import TrainingStorageError
 
 
 def test_synthetic_n5_tap_has_exactly_one_applied_brake_interval() -> None:

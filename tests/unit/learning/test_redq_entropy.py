@@ -159,7 +159,8 @@ def test_vector_entropy_requires_a_matching_experiment(subtests: pytest.Subtests
     scalar = _redq()
     legacy = dict(scalar.state_dict())
     del legacy["redq_entropy_v1"]
-    scalar.load_state_dict(legacy)
+    with pytest.raises(ValueError, match="entropy_coefficient"):
+        scalar.load_state_dict(legacy)
     learner = _redq(_PEDALS)
     state = learner.state_dict_for_policy(learner.policy().export_state())
     assert state["redq_entropy_v1"] == list(_PEDALS)

@@ -34,8 +34,8 @@ from trackmaniarl.trackmania.common_training import (
 from trackmaniarl.trackmania.common_training.contract import sha256
 from trackmaniarl.trackmania.common_training.learning import lazy_targets
 from trackmaniarl.trackmania.common_training.replay import collate_rows
-from trackmaniarl.trackmania.native_headless.training_learning import NativeRaggedLearner
-from trackmaniarl.trackmania.native_headless.training_sampler import CONTRACT
+from trackmaniarl.trackmania.native_headless.training.learning import NativeRaggedLearner
+from trackmaniarl.trackmania.native_headless.training.sampler import CONTRACT
 
 
 def contract(**changes: Any) -> CommonTrainingContract:

@@ -29,7 +29,7 @@ from trackmaniarl.experiments.full_qr.campaign_processes import CampaignProcessC
 from trackmaniarl.experiments.full_qr.campaign_signal import MappedStopSignal
 from trackmaniarl.experiments.full_qr.campaign_worker import WorkerSettings, publish_once
 from trackmaniarl.trackmania.native_headless._runtime.posix_api import linux_os
-from trackmaniarl.trackmania.native_headless.training_storage import preflight_hard_links
+from trackmaniarl.trackmania.native_headless.training.storage import preflight_hard_links
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,8 +136,8 @@ def _budget_deadline(  # noqa: PLR0913 - independent persisted state, readiness 
     if (
         not math.isfinite(started)
         or not 0 <= clock_seconds(clock_source) - started < startup_seconds
-        or budget.get("clock_source", "monotonic") != clock_source
-        or ready.get("clock_source", "monotonic") != clock_source
+        or budget.get("clock_source") != clock_source
+        or ready.get("clock_source") != clock_source
         or budget.get("duration_seconds") != duration_seconds
         or budget.get("started_utc") != ready.get("started_utc")
         or budget.get("deadline_utc") != ready.get("deadline_utc")
@@ -166,7 +166,7 @@ def verify_campaign_result(  # noqa: PLR0913 - independent result, closure, proc
         or result.get("campaign_mode", "qualification")
         != ("diagnostic" if duration_seconds == 1800 else "qualification")
         or result.get("budget", {}).get("duration_seconds") != duration_seconds
-        or result.get("budget", {}).get("clock_source", "monotonic") != clock_source
+        or result.get("budget", {}).get("clock_source") != clock_source
         or type(elapsed) not in (int, float)
         or not math.isfinite(elapsed)
         or elapsed < duration_seconds

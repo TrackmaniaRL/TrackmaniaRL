@@ -17,13 +17,13 @@ import torch
 import yaml
 
 import trackmaniarl
-from trackmaniarl.core.environment_errors import EnvironmentPausedError
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.distributed.actor import ActorRuntime
-from trackmaniarl.distributed.actor_requests import ActorProcessRequest
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.core.collection.environment_errors import EnvironmentPausedError
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
+from trackmaniarl.distributed.actor.requests import ActorProcessRequest
+from trackmaniarl.distributed.actor.runtime import ActorRuntime
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.distributed.protocol import run_fingerprint
 from trackmaniarl.project.scaffold_run_templates import _trackmania_vision_config
 

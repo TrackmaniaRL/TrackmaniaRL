@@ -15,7 +15,7 @@ from trackmaniarl.models.encoders.driving_stack import DrivingStackEncoder
 from trackmaniarl.models.encoders.driving_vision import DrivingVisionEncoder
 from trackmaniarl.models.temporal import GruTemporalCore
 from trackmaniarl.trackmania.actions import BRAKE_TAP_ACTION_IDS
-from trackmaniarl.trackmania.imitation_learning.model_contract import BehaviorCloningModel
+from trackmaniarl.trackmania.imitation_learning.cloning.contract import BehaviorCloningModel
 
 
 class _DrivingClassifier(BehaviorCloningModel):

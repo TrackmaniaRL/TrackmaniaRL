@@ -9,8 +9,8 @@ import pytest
 import trackmaniarl
 from trackmaniarl.commands.evaluation import _benchmark_spec
 from trackmaniarl.commands.parser import build_parser
-from trackmaniarl.core.checkpoints import training_learner_state
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.checkpoints.schema import training_learner_state
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.project.scaffold import create_project
 
 
