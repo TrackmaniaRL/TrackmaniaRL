@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from pathlib import Path
 from statistics import mean, median
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
@@ -35,6 +36,12 @@ class ResultRegistry(BaseModel):
     runs: list[RegisteredRun] = Field(min_length=1)
     plan: ArtifactRef | None = None
     checkpoint_rule: str | None = None
+
+
+class _RunRequirements(TypedDict, total=False):
+    planned_fingerprint: str
+    planned_protocol: str
+    final_budget: int
 
 
 def _failure_reason(trial: BenchmarkTrial) -> str:
@@ -186,97 +193,15 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
     """Check every registered artifact and raise an error if a run is missing."""
     registry = ResultRegistry.model_validate_json(path.read_text("utf-8"))
     _check_map_identities(registry.runs)
-    final_budgets: dict[str, int] = {}
-    fingerprints: dict[str, str] = {}
-    protocols: dict[str, str] = {}
-    if registry.plan is not None:
-        plan = json.loads(registry.plan.verify(path.parent).read_text("utf-8"))
-        expected = {item["run_id"]: item for item in plan["runs"]}
-        if (
-            plan["status"] != "prepared"
-            or not registry.checkpoint_rule
-            or registry.checkpoint_rule != plan["checkpoint_rule"]
-            or len(expected) != len(plan["runs"])
-            or len(expected) != len(registry.runs)
-            or set(expected) != {run.planned_run_id for run in registry.runs}
-        ):
-            raise ValueError("study differs from planned runs or declared checkpoint rule")
-        for run in registry.runs:
-            entry = expected[run.planned_run_id or ""]
-            identity = entry.get("training_fingerprint")
-            if not isinstance(identity, str) or not identity:
-                raise ValueError("plan lacks a training fingerprint, regenerate the training plan")
-            fingerprints[run.run_id] = identity
-            protocol = entry.get("evaluation_protocol_sha256")
-            if not isinstance(protocol, str) or not protocol:
-                raise ValueError("plan lacks an evaluation protocol, regenerate the training plan")
-            protocols[run.run_id] = protocol
-            if registry.checkpoint_rule == "final":
-                budget = entry.get("training_transitions")
-                if type(budget) is not int or budget <= 0:
-                    raise ValueError("final checkpoint requires a positive planned training budget")
-                final_budgets[run.run_id] = budget
-            if (
-                run.scenario != plan["scenario"]
-                or run.map_asset is None
-                or run.map_asset.sha256 != entry.get("map_asset_sha256")
-                or any(
-                    getattr(run, key) != entry.get(key)
-                    for key in (
-                        "map_id",
-                        "map_uid",
-                        "split",
-                        "condition",
-                        "training_seed",
-                        "expected_trials",
-                        "timeout_s",
-                    )
-                )
-            ):
-                raise ValueError("registered evaluation differs from planned condition or budget")
+    requirements = _match_plan(registry, path.parent)
+    strict = registry.evidence == "confirmatory"
     rows: list[dict[str, Any]] = []
     trial_records: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    artifacts: set[str] = set()
-    checkpoint_seeds: dict[str, int] = {}
-    planned_training_ids: set[str] = set()
-    strict = registry.evidence == "confirmatory"
-    for run in registry.runs:
-        if run.run_id in seen or run.evaluation.sha256 in artifacts:
-            raise ValueError("duplicate run or evaluation artifact in registry")
-        seen.add(run.run_id)
-        artifacts.add(run.evaluation.sha256)
-        if registry.plan is not None and run.training_run_id is not None:
-            if run.training_run_id in planned_training_ids:
-                raise ValueError("one training run cannot satisfy multiple planned conditions")
-            planned_training_ids.add(run.training_run_id)
-        if run.checkpoint is not None and run.training_seed is not None:
-            if registry.plan is not None and run.checkpoint.sha256 in checkpoint_seeds:
-                raise ValueError("one checkpoint cannot satisfy multiple planned conditions")
-            previous_seed = checkpoint_seeds.setdefault(run.checkpoint.sha256, run.training_seed)
-            if previous_seed != run.training_seed:
-                raise ValueError("the same checkpoint cannot represent independent training seeds")
-        trials, missing = load_benchmark_trials(
-            run,
-            path.parent,
-            final_budget=final_budgets.get(run.run_id),
-            planned_fingerprint=fingerprints.get(run.run_id),
-            planned_protocol=protocols.get(run.run_id),
-        )
+    for run in _unique_runs(registry):
+        trials, missing = load_benchmark_trials(run, path.parent, **requirements[run.run_id])
         missing = [*run.provenance_gaps, *missing]
-        if strict and missing:
-            raise ValueError(f"confirmatory evaluation has provenance gaps: {missing}")
-        if strict and any(
-            trial.progress_pct is None
-            or trial.termination_reason in (None, "", "unknown", "operator_interruption")
-            or not {"telemetry_error", "controller_error"}.issubset(trial.model_fields_set)
-            or (trial.finished and trial.finish_time_source != "race_clock")
-            for trial in trials
-        ):
-            raise ValueError(
-                "confirmatory trials require progress, termination, runtime error status, "
-                "and race-clock times"
-            )
+        if strict:
+            _check_confirmatory_trials(trials, missing)
         rows.append(_summarize(run, trials, missing))
         trial_records.extend({"run_id": run.run_id, **trial.model_dump()} for trial in trials)
     return {
@@ -289,3 +214,102 @@ def aggregate_registry(path: Path) -> dict[str, Any]:
         "trials": trial_records,
         "registry": registry.model_dump(),
     }
+
+
+def _match_plan(registry: ResultRegistry, root: Path) -> dict[str, _RunRequirements]:
+    if registry.plan is None:
+        return {run.run_id: _RunRequirements() for run in registry.runs}
+
+    plan = json.loads(registry.plan.verify(root).read_text("utf-8"))
+    expected = {item["run_id"]: item for item in plan["runs"]}
+    if (
+        plan["status"] != "prepared"
+        or not registry.checkpoint_rule
+        or registry.checkpoint_rule != plan["checkpoint_rule"]
+        or len(expected) != len(plan["runs"])
+        or len(expected) != len(registry.runs)
+        or set(expected) != {run.planned_run_id for run in registry.runs}
+    ):
+        raise ValueError("study differs from planned runs or declared checkpoint rule")
+
+    requirements = {}
+    for run in registry.runs:
+        entry = expected[run.planned_run_id or ""]
+        requirements[run.run_id] = _run_requirements(entry, registry.checkpoint_rule)
+        _check_planned_condition(run, entry, plan["scenario"])
+    return requirements
+
+
+def _run_requirements(entry: dict[str, Any], checkpoint_rule: str) -> _RunRequirements:
+    fingerprint = entry.get("training_fingerprint")
+    if not isinstance(fingerprint, str) or not fingerprint:
+        raise ValueError("plan lacks a training fingerprint, regenerate the training plan")
+    protocol = entry.get("evaluation_protocol_sha256")
+    if not isinstance(protocol, str) or not protocol:
+        raise ValueError("plan lacks an evaluation protocol, regenerate the training plan")
+    requirements = _RunRequirements(planned_fingerprint=fingerprint, planned_protocol=protocol)
+    if checkpoint_rule == "final":
+        budget = entry.get("training_transitions")
+        if type(budget) is not int or budget <= 0:
+            raise ValueError("final checkpoint requires a positive planned training budget")
+        requirements["final_budget"] = budget
+    return requirements
+
+
+def _check_planned_condition(run: RegisteredRun, entry: dict[str, Any], scenario: str) -> None:
+    fields = (
+        "map_id",
+        "map_uid",
+        "split",
+        "condition",
+        "training_seed",
+        "expected_trials",
+        "timeout_s",
+    )
+    if (
+        run.scenario != scenario
+        or run.map_asset is None
+        or run.map_asset.sha256 != entry.get("map_asset_sha256")
+        or any(getattr(run, field) != entry.get(field) for field in fields)
+    ):
+        raise ValueError("registered evaluation differs from planned condition or budget")
+
+
+def _unique_runs(registry: ResultRegistry) -> Iterator[RegisteredRun]:
+    """Reject duplicate evidence before loading each run's artifacts."""
+    run_ids: set[str] = set()
+    artifacts: set[str] = set()
+    checkpoint_seeds: dict[str, int] = {}
+    planned_training_ids: set[str] = set()
+    for run in registry.runs:
+        if run.run_id in run_ids or run.evaluation.sha256 in artifacts:
+            raise ValueError("duplicate run or evaluation artifact in registry")
+        run_ids.add(run.run_id)
+        artifacts.add(run.evaluation.sha256)
+        if registry.plan is not None and run.training_run_id is not None:
+            if run.training_run_id in planned_training_ids:
+                raise ValueError("one training run cannot satisfy multiple planned conditions")
+            planned_training_ids.add(run.training_run_id)
+        if run.checkpoint is not None and run.training_seed is not None:
+            if registry.plan is not None and run.checkpoint.sha256 in checkpoint_seeds:
+                raise ValueError("one checkpoint cannot satisfy multiple planned conditions")
+            previous_seed = checkpoint_seeds.setdefault(run.checkpoint.sha256, run.training_seed)
+            if previous_seed != run.training_seed:
+                raise ValueError("the same checkpoint cannot represent independent training seeds")
+        yield run
+
+
+def _check_confirmatory_trials(trials: list[BenchmarkTrial], missing: list[str]) -> None:
+    if missing:
+        raise ValueError(f"confirmatory evaluation has provenance gaps: {missing}")
+    if any(
+        trial.progress_pct is None
+        or trial.termination_reason in (None, "", "unknown", "operator_interruption")
+        or not {"telemetry_error", "controller_error"}.issubset(trial.model_fields_set)
+        or (trial.finished and trial.finish_time_source != "race_clock")
+        for trial in trials
+    ):
+        raise ValueError(
+            "confirmatory trials require progress, termination, runtime error status, "
+            "and race-clock times"
+        )

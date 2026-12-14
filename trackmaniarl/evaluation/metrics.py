@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from math import isfinite
 from statistics import mean, median
 
+from trackmaniarl.core.spec import DEFAULT_EVALUATION_TIME_BUCKETS_S
+
 STANDARD_METRICS = (
     "eval/finish_rate",
     "eval/finished_trials",
@@ -321,7 +323,9 @@ def _outcome_metrics(summary: _EvaluationSummary) -> dict[str, float]:
 
 
 def aggregate_results(
-    results: Iterable[EvaluationResult], *, time_buckets_s: tuple[float, ...] = (40.0, 38.0, 36.0)
+    results: Iterable[EvaluationResult],
+    *,
+    time_buckets_s: tuple[float, ...] = DEFAULT_EVALUATION_TIME_BUCKETS_S,
 ) -> Mapping[str, float]:
     values = list(results)
     if not values:
