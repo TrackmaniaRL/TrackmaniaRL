@@ -77,20 +77,6 @@ def test_control_labels_weight_time_and_require_coverage() -> None:
         window_label(np.array([[0, 1, 0, -1], [1, 1, 0, 1]]), 50)
 
 
-def test_recording_keeps_decision_packet_separate_from_action_labels() -> None:
-    data = _record_episode(cast(OpenPlanetClient, _RecordedLap()), _Frames(), 50)
-    assert data["frames"].shape == (64, 90, 160, 3)
-    # Right for the first 25 ms and left for the next 25 ms average to neutral.
-    np.testing.assert_array_equal(data["actions"], [39, 75] * 32)
-    np.testing.assert_array_equal(data["coverage"], np.ones(64))
-    np.testing.assert_array_equal(data["telemetry"][:, 30:33], [[1, 1, 0]] * 64)
-    times = data["timestamps_ms"]
-    with pytest.raises(ValueError, match="complete lap"):
-        validate_lap(times + 10000, 13.25, 50)
-    with pytest.raises(ValueError, match="finish"):
-        validate_lap(times, 63, 50)
-
-
 class _QueuedControls:
     """The +5 ms steering change and its reversal queue while capturing RGB."""
 
@@ -112,15 +98,34 @@ class _QueuedControls:
         return TelemetryFrame(state)
 
 
-def test_recording_integrates_packets_queued_during_image_capture() -> None:
-    data = _record_episode(cast(OpenPlanetClient, _QueuedControls()), _Frames(), 50)
-    np.testing.assert_array_equal(data["control_packets"][:4, 0], [10, 15, 35, 45])
-    # 30 ms left and 20 ms right give -0.2 steer (closest action 33).
-    np.testing.assert_array_equal(data["actions"], np.full(64, 33))
-    np.testing.assert_array_equal(data["coverage"], np.ones(64))
+def test_recording_integrates_control_packets_without_changing_decision_telemetry(
+    subtests: pytest.Subtests,
+) -> None:
+    with subtests.test(packets="regular"):
+        data = _record_episode(cast(OpenPlanetClient, _RecordedLap()), _Frames(), 50)
+        assert data["frames"].shape == (64, 90, 160, 3)
+        # Right for the first 25 ms and left for the next 25 ms average to neutral.
+        np.testing.assert_array_equal(data["actions"], [39, 75] * 32)
+        np.testing.assert_array_equal(data["coverage"], np.ones(64))
+        np.testing.assert_array_equal(data["telemetry"][:, 30:33], [[1, 1, 0]] * 64)
+        times = data["timestamps_ms"]
+        with pytest.raises(ValueError, match="complete lap"):
+            validate_lap(times + 10000, 13.25, 50)
+        with pytest.raises(ValueError, match="finish"):
+            validate_lap(times, 63, 50)
+
+    with subtests.test(packets="queued during capture"):
+        data = _record_episode(cast(OpenPlanetClient, _QueuedControls()), _Frames(), 50)
+        np.testing.assert_array_equal(data["control_packets"][:4, 0], [10, 15, 35, 45])
+        # 30 ms left and 20 ms right give -0.2 steer (closest action 33).
+        np.testing.assert_array_equal(data["actions"], np.full(64, 33))
+        np.testing.assert_array_equal(data["coverage"], np.ones(64))
+
+    with subtests.test(packets="capture backlog"), pytest.MonkeyPatch.context() as patch:
+        _check_backlog_rejected(patch)
 
 
-def test_recording_rejects_a_backlog_even_with_good_packet_coverage(
+def _check_backlog_rejected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from trackmaniarl.trackmania.imitation_learning.camera import recording

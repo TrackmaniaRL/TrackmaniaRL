@@ -90,28 +90,34 @@ def test_checkpoint_cannot_be_loaded_as_a_policy(trained: tm.FitResult) -> None:
         tm.load_policy(trained.last_checkpoint)
 
 
-def test_export_requires_matching_configuration(tmp_path: Path, trained: tm.FitResult) -> None:
-    assert trained.last_checkpoint
-    with pytest.raises(ValueError, match="original training"):
-        tm.export_policy(tm.cpu_dqn(bonus=3), trained.last_checkpoint, tmp_path / "other.pt")
-
-
-def test_export_rejects_an_unsupported_checkpoint_schema(
-    tmp_path: Path, trained: tm.FitResult
+def test_export_requires_matching_training_configuration_and_schema(
+    tmp_path: Path, trained: tm.FitResult, subtests: pytest.Subtests
 ) -> None:
     assert trained.last_checkpoint
-    codec = TorchCheckpointCodec()
-    state = codec.load(trained.last_checkpoint)
-    checkpoint = tmp_path / "unsupported.pt"
-    codec.save({**state, "schema_version": "unsupported"}, checkpoint)
-    with pytest.raises(ValueError, match="unsupported training checkpoint schema"):
-        tm.export_policy(tm.cpu_dqn(), checkpoint, tmp_path / "driver.pt")
-    assert not (tmp_path / "driver.pt").exists()
+    with subtests.test(mismatch="configuration"):
+        with pytest.raises(ValueError, match="original training"):
+            tm.export_policy(tm.cpu_dqn(bonus=3), trained.last_checkpoint, tmp_path / "other.pt")
+        assert not (tmp_path / "other.pt").exists()
+    with subtests.test(mismatch="schema"):
+        codec = TorchCheckpointCodec()
+        state = codec.load(trained.last_checkpoint)
+        checkpoint = tmp_path / "unsupported.pt"
+        codec.save({**state, "schema_version": "unsupported"}, checkpoint)
+        with pytest.raises(ValueError, match="unsupported training checkpoint schema"):
+            tm.export_policy(tm.cpu_dqn(), checkpoint, tmp_path / "driver.pt")
+        assert not (tmp_path / "driver.pt").exists()
 
 
-def test_rewind_is_rejected_before_recording_an_attempt(
-    tmp_path: Path, trained: tm.FitResult
+def test_resuming_older_progress_requires_a_new_branch(
+    tmp_path: Path, trained: tm.FitResult, subtests: pytest.Subtests
 ) -> None:
+    with subtests.test(destination="original run"):
+        _assert_rewind_rejected(tmp_path / "original", trained)
+    with subtests.test(destination="new branch"):
+        _assert_branch_reproduces_final_weights(tmp_path / "branch", trained)
+
+
+def _assert_rewind_rejected(tmp_path: Path, trained: tm.FitResult) -> None:
     from shutil import copytree
 
     spec = tm.cpu_dqn()
@@ -125,7 +131,7 @@ def test_rewind_is_rejected_before_recording_an_attempt(
     assert attempts.read_bytes() == before
 
 
-def test_branch_reproduces_final_weights(tmp_path: Path, trained: tm.FitResult) -> None:
+def _assert_branch_reproduces_final_weights(tmp_path: Path, trained: tm.FitResult) -> None:
     branch = tm.cpu_dqn().model_copy(update={"run_id": "continued"})
     resumed = tm.fit(branch, directory=tmp_path, resume=trained.checkpoints[0])
     assert resumed.run_dir != trained.run_dir
@@ -139,13 +145,18 @@ def test_branch_reproduces_final_weights(tmp_path: Path, trained: tm.FitResult) 
     torch.testing.assert_close(before["policy"], after["policy"], rtol=0, atol=0)
 
 
-def test_main_module_encoder_is_not_portable() -> None:
-    script_encoder = type("ScriptEncoder", (NarrowEncoder,), {"__module__": "__main__"})
-    with pytest.raises(ValueError, match="importable top-level encoder"):
-        tm.cpu_dqn(encoder=script_encoder)
+def test_encoder_override_requires_a_portable_inference_contract(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(encoder="script-local"):
+        script_encoder = type("ScriptEncoder", (NarrowEncoder,), {"__module__": "__main__"})
+        with pytest.raises(ValueError, match="importable top-level encoder"):
+            tm.cpu_dqn(encoder=script_encoder)
+    with subtests.test(encoder="importable"):
+        _assert_encoder_inference_contract(tmp_path)
 
 
-def test_encoder_override_and_inference_contract(tmp_path: Path) -> None:
+def _assert_encoder_inference_contract(tmp_path: Path) -> None:
     spec = tm.cpu_dqn(encoder=NarrowEncoder, bonus=3)
     result = tm.fit(spec, directory=tmp_path)
     assert result.policy_path
@@ -193,23 +204,30 @@ def test_fresh_fit_and_cli_attempts_keep_distinct_artifacts(tmp_path: Path) -> N
     assert first.last_checkpoint.read_bytes() == before
 
 
-def test_fit_rejects_unsupported_options_before_creating_a_run(tmp_path: Path) -> None:
+def test_fit_rejects_invalid_requests_before_reserving_a_run(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     spec = tm.cpu_dqn()
     training = spec.training.model_copy(update={"offline_pretrain_updates": 1})
-    with pytest.raises(ValueError, match="offline-pretrain"):
-        tm.fit(spec.model_copy(update={"training": training}), directory=tmp_path)
-    stop = tmp_path / "stop"
-    stop.touch()
-    with pytest.raises(ValueError, match="Stop file already exists"):
-        tm.fit(spec, directory=tmp_path, stop_file=stop)
-    assert not (tmp_path / spec.artifacts_dir).exists()
-
-
-def test_invalid_run_id_fails_before_reserving_a_directory(tmp_path: Path) -> None:
-    spec = tm.cpu_dqn().model_copy(update={"run_id": "invalid/name"})
-    with pytest.raises(ValueError, match="run_id"):
-        tm.fit(spec, directory=tmp_path)
-    assert not (tmp_path / spec.artifacts_dir).exists()
+    seeded = tm.cpu_dqn()
+    seeded.components.learner.kwargs["seed"] = True
+    for name, request, error in (
+        ("offline", spec.model_copy(update={"training": training}), "offline-pretrain"),
+        ("name", spec.model_copy(update={"run_id": "invalid/name"}), "run_id"),
+        ("seed", seeded, "learner seed"),
+    ):
+        with subtests.test(invalid=name):
+            directory = tmp_path / name
+            directory.mkdir()
+            with pytest.raises(ValueError, match=error):
+                tm.fit(request, directory=directory)
+            assert not (directory / spec.artifacts_dir).exists()
+    with subtests.test(invalid="existing stop file"):
+        stop = tmp_path / "stop"
+        stop.touch()
+        with pytest.raises(ValueError, match="Stop file already exists"):
+            tm.fit(spec, directory=tmp_path, stop_file=stop)
+        assert not (tmp_path / spec.artifacts_dir).exists()
 
 
 def test_cpu_inference_setup_preserves_process_state(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -312,30 +330,31 @@ def test_export_uses_exact_evaluated_weights_and_version_zero(
     assert any(not torch.equal(online["policy"][k], candidate[k]) for k in candidate)
 
 
-@pytest.mark.parametrize(
-    ("invalid", "error"),
-    [
-        ({"distributed": {"updates": True}}, "update count"),
-        ({"distributed": {"updates": -1}}, "update count"),
-        ({"evaluated_policy_version": 2}, "policy version"),
-        ({"evaluated_policy_version": False}, "policy version"),
-        ({"training_seed": 0}, "training_seed"),
-    ],
-)
-def test_invalid_distributed_metadata_cannot_be_exported(  # noqa: PLR0913
+def test_invalid_distributed_metadata_cannot_be_exported(
     tmp_path: Path,
     distributed_saves: tuple[Path, Path, Mapping[str, Any]],
-    invalid: dict[str, Any],
-    error: str,
+    subtests: pytest.Subtests,
 ) -> None:
     leader, _, _ = distributed_saves
     spec = tm.cpu_dqn().model_copy(update={"runtime": "async"})
     codec = TorchCheckpointCodec()
-    checkpoint = tmp_path / "bad.pt"
-    codec.save({**codec.load(leader), **invalid}, checkpoint)
-    with pytest.raises(ValueError, match=error):
-        tm.export_policy(spec, checkpoint, tmp_path / "invalid.pt", directory=tmp_path)
-    assert not (tmp_path / "invalid.pt").exists()
+    state = codec.load(leader)
+    for index, (invalid, error) in enumerate(
+        (
+            ({"distributed": {"updates": True}}, "update count"),
+            ({"distributed": {"updates": -1}}, "update count"),
+            ({"evaluated_policy_version": 2}, "policy version"),
+            ({"evaluated_policy_version": False}, "policy version"),
+            ({"training_seed": 0}, "training_seed"),
+        )
+    ):
+        with subtests.test(**invalid):
+            checkpoint = tmp_path / f"bad-{index}.pt"
+            output = tmp_path / f"invalid-{index}.pt"
+            codec.save({**state, **invalid}, checkpoint)
+            with pytest.raises(ValueError, match=error):
+                tm.export_policy(spec, checkpoint, output, directory=tmp_path)
+            assert not output.exists()
 
 
 def _advance_learner(coordinator: Coordinator) -> None:
@@ -361,12 +380,18 @@ def test_external_resume_reserves_the_destination_before_construction(tmp_path: 
         checkpoint_attempt(spec, tmp_path, external)
 
 
-@pytest.mark.parametrize("family", ["best-eval", "fastest-eval"])
-def test_tied_promotions_cannot_be_ranked_by_policy_number(tmp_path: Path, family: str) -> None:
+def test_tied_promotions_cannot_be_ranked_by_policy_number(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    for family in ("best-eval", "fastest-eval"):
+        with subtests.test(family=family):
+            _assert_tied_promotions(tmp_path / family / "checkpoints", family)
+
+
+def _assert_tied_promotions(directory: Path, family: str) -> None:
     from trackmaniarl.core.checkpoints import latest_full_checkpoint
 
-    directory = tmp_path / "checkpoints"
-    directory.mkdir()
+    directory.mkdir(parents=True)
     full = directory / "distributed-update-00000012.pt"
     full.touch()
     for version in (8, 4):

@@ -97,7 +97,16 @@ def _restore_run(parts: _RestoreParts) -> SimpleNamespace:
     )
 
 
-def test_full_restore_rejects_a_missing_leader_rank(tmp_path: Path) -> None:
+def test_full_restore_validates_and_preserves_evaluation_progress(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(progress="missing leader rank"):
+        _assert_missing_rank_rejected(tmp_path / "missing-rank")
+    with subtests.test(progress="consecutive passes"):
+        _assert_evaluation_stop_progress(tmp_path / "passes")
+
+
+def _assert_missing_rank_rejected(tmp_path: Path) -> None:
     case = _restore_case(tmp_path)
     try:
         path = tmp_path / "checkpoint.pt"
@@ -109,7 +118,7 @@ def test_full_restore_rejects_a_missing_leader_rank(tmp_path: Path) -> None:
         case.coordinator._close_runtime()
 
 
-def test_restore_preserves_evaluation_stop_progress(tmp_path: Path) -> None:
+def _assert_evaluation_stop_progress(tmp_path: Path) -> None:
     case = _restore_case(tmp_path)
     checkpoint = case.coordinator.run.checkpoint_codec.load(tmp_path / "checkpoint.pt")
     checkpoint["distributed"]["consecutive_evaluation_passes"] = 1

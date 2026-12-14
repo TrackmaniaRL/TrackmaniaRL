@@ -4,6 +4,7 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
+import pytest
 import torch
 
 from tests.unit._composite_value_fixtures import (
@@ -27,7 +28,16 @@ def _optimizer_parameter_ids(optimizer: torch.optim.Optimizer) -> tuple[int, ...
     return tuple(id(parameter) for group in optimizer.param_groups for parameter in group["params"])
 
 
-def test_offline_pretraining_freezes_only_the_warm_started_encoder(tmp_path: Path) -> None:
+def test_offline_pretraining_restores_trainability_and_syncs_targets(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(initialization="warm-started encoder"):
+        _check_encoder_freeze_and_release(tmp_path)
+    with subtests.test(initialization="fresh model", target_interval=1000):
+        _check_exact_target_sync()
+
+
+def _check_encoder_freeze_and_release(tmp_path: Path) -> None:
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     (run_dir / "manifest.json").write_text('{"run_id": "warm-start"}', encoding="utf-8")
@@ -63,7 +73,7 @@ def test_offline_pretraining_freezes_only_the_warm_started_encoder(tmp_path: Pat
     assert model.encoder.network[0].weight.requires_grad
 
 
-def test_offline_pretraining_ends_with_an_exact_target_sync() -> None:
+def _check_exact_target_sync() -> None:
     model = _scalar_model()
     learner = DiscreteValueLearner(model, target_update_interval=1_000)
     learner.setup({"seed": 7})

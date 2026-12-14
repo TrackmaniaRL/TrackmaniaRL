@@ -60,7 +60,16 @@ def _plugin(name: str) -> tm.RunSpec:
     return tm.RunSpec.model_validate(settings)
 
 
-def test_plugin_policy_retains_training_horizon(tmp_path: Path) -> None:
+def test_plugin_export_requires_portable_setup_context(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(context="training horizon"):
+        _assert_portable_plugin(tmp_path / "portable")
+    with subtests.test(context="training directory"):
+        _assert_nonportable_plugin(tmp_path / "nonportable")
+
+
+def _assert_portable_plugin(tmp_path: Path) -> None:
     spec = _plugin("ContextLearner")
     observation = np.eye(3)[0]
     assert tm.initial_policy(spec).predict(observation) == 2
@@ -78,7 +87,7 @@ def test_plugin_policy_retains_training_horizon(tmp_path: Path) -> None:
         assert tm.load_policy(path).predict(observation) == 1
 
 
-def test_nonportable_plugin_warns_and_skips_export(tmp_path: Path) -> None:
+def _assert_nonportable_plugin(tmp_path: Path) -> None:
     with pytest.warns(RuntimeWarning, match="Skipping optional policy export.*run_dir"):
         other = tm.fit(_plugin("DirectoryLearner"), directory=tmp_path)
     assert other.last_checkpoint
@@ -97,28 +106,26 @@ class _TruncatedCue(CueEnvironment):
         return obs, reward, False, terminated, info
 
 
-@pytest.mark.parametrize(
-    ("environment_type", "limit", "ending"),
-    [
+def test_evaluation_distinguishes_endings(cpu_run: tm.FitResult, subtests: pytest.Subtests) -> None:
+    assert cpu_run.policy_path
+    for environment_type, limit, ending in (
         (CueEnvironment, 11, "capped"),
         (CueEnvironment, 12, "terminated"),
         (_TruncatedCue, 12, "truncated"),
-    ],
-)
-def test_evaluation_distinguishes_endings(  # noqa: PLR0913 - fixture and three case parameters
-    cpu_run: tm.FitResult, environment_type: type[CueEnvironment], limit: int, ending: str
-) -> None:
-    assert cpu_run.policy_path
-    actor = tm.load_policy(cpu_run.policy_path)
-    result = tm.evaluate(actor, environment_type(), trials=2, max_steps=limit, details=True)
-    for key in ("terminated", "truncated", "capped"):
-        assert result[key] == (2 if key == ending else 0)
-    assert result["trial/0/steps"] == result["trial/1/steps"] == limit
-    assert result["trial/0/return"] == result["trial/1/return"] == 2 * limit
-    assert result["score"] == 2 * limit
+    ):
+        with subtests.test(ending=ending):
+            actor = tm.load_policy(cpu_run.policy_path)
+            result = tm.evaluate(actor, environment_type(), trials=2, max_steps=limit, details=True)
+            for key in ("terminated", "truncated", "capped"):
+                assert result[key] == (2 if key == ending else 0)
+            assert result["trial/0/steps"] == result["trial/1/steps"] == limit
+            assert result["trial/0/return"] == result["trial/1/return"] == 2 * limit
+            assert result["score"] == 2 * limit
+    with subtests.test(ending="terminated and truncated"):
+        _assert_simultaneous_end_flags()
 
 
-def test_evaluation_counts_simultaneous_end_flags_without_a_cap() -> None:
+def _assert_simultaneous_end_flags() -> None:
     class BothEndings(CueEnvironment):
         def step(self, action: int) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
             observation, reward, _, _, info = super().step(action)
@@ -129,22 +136,22 @@ def test_evaluation_counts_simultaneous_end_flags_without_a_cap() -> None:
     assert (result["terminated"], result["truncated"], result["capped"]) == (1, 1, 0)
 
 
-def test_invalid_seed_is_rejected_before_opening_environment() -> None:
+def test_evaluation_rejects_invalid_arguments_before_opening_environment(
+    subtests: pytest.Subtests,
+) -> None:
     class Unavailable(CueEnvironment):
         def create(self, *, seed: int) -> CueEnvironment:
-            pytest.fail("invalid seed reached the environment factory")
+            pytest.fail("invalid arguments reached the environment factory")
 
     actor = tm.initial_policy(_plugin("ContextLearner"))
-    with pytest.raises(TypeError, match="integer"):
+    with subtests.test(seed=1.5), pytest.raises(TypeError, match="integer"):
         tm.evaluate(actor, Unavailable(), seed=1.5)
-
-
-def test_invalid_learner_seed_cannot_reserve_a_run(tmp_path: Path) -> None:
-    spec = tm.cpu_dqn()
-    spec.components.learner.kwargs["seed"] = True
-    with pytest.raises(ValueError, match="learner seed"):
-        tm.fit(spec, directory=tmp_path)
-    assert not (tmp_path / spec.artifacts_dir).exists()
+    for trials, steps in ((True, 1), (1, False), (0, 1), (1, 0), (1.5, 1)):
+        with (
+            subtests.test(trials=trials, max_steps=steps),
+            pytest.raises(ValueError, match="positive integers"),
+        ):
+            tm.evaluate(actor, Unavailable(), trials=trials, max_steps=steps)
 
 
 def test_evaluation_releases_controls_and_closes_after_failure() -> None:
@@ -165,14 +172,19 @@ def test_evaluation_releases_controls_and_closes_after_failure() -> None:
     assert events == ["release", "close"]
 
 
-@pytest.mark.parametrize(("trials", "steps"), [(True, 1), (1, False), (0, 1), (1, 0), (1.5, 1)])
-def test_evaluation_requires_integer_budgets(trials: Any, steps: Any) -> None:
-    actor = tm.initial_policy(_plugin("ContextLearner"))
-    with pytest.raises(ValueError, match="positive integers"):
-        tm.evaluate(actor, CueEnvironment(), trials=trials, max_steps=steps)
+def test_resolution_validates_and_snapshots_mutable_inputs(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(mutation="before resolution"):
+        spec = tm.cpu_dqn()
+        spec.components.learner.kwargs["learning_rate"] = float("nan")
+        with pytest.raises(ValueError, match="finite"):
+            resolve_run(spec, base_dir=tmp_path / "before")
+    with subtests.test(mutation="after resolution"):
+        _assert_immutable_snapshot(tmp_path / "after")
 
 
-def test_resolved_spec_is_an_immutable_snapshot(tmp_path: Path) -> None:
+def _assert_immutable_snapshot(tmp_path: Path) -> None:
     spec = tm.cpu_dqn()
     spec.components.learner.kwargs["seed"] = 17
     spec.metadata["nested"] = [{"name": "original"}]
@@ -197,13 +209,6 @@ def test_resolved_spec_is_an_immutable_snapshot(tmp_path: Path) -> None:
             run.spec.model_dump_json()
             == tm.RunSpec.model_validate_json(run.spec.model_dump_json()).model_dump_json()
         )
-
-
-def test_resolution_rechecks_mutated_parameters(tmp_path: Path) -> None:
-    spec = tm.cpu_dqn()
-    spec.components.learner.kwargs["learning_rate"] = float("nan")
-    with pytest.raises(ValueError, match="finite"):
-        resolve_run(spec, base_dir=tmp_path)
 
 
 @pytest.fixture(scope="module")
@@ -248,24 +253,23 @@ def stale_progress(saved_progress: Mapping[str, Any]) -> dict[str, Any]:
     return {**saved_progress, "learner": stale}
 
 
-def test_resume_rejects_stale_learner_before_mutation(
-    tmp_path: Path, stale_progress: dict[str, Any]
+def test_stale_learner_is_rejected_before_resume_or_export(
+    tmp_path: Path, stale_progress: dict[str, Any], subtests: pytest.Subtests
 ) -> None:
-    run = resolve_run(tm.cpu_dqn(), base_dir=tmp_path)
-    with closing(run.logger):
-        trainer = Trainer(run)
-        before = trainer.training_run_id
-        with pytest.raises(ValueError, match=r"learner training\.update_count"):
-            trainer._restore_checkpoint(stale_progress)
-        assert (trainer.training_run_id, len(run.replay_store)) == (before, 0)
+    error = r"learner training\.update_count"
+    with subtests.test(operation="resume"):
+        run = resolve_run(tm.cpu_dqn(), base_dir=tmp_path / "resume")
+        with closing(run.logger):
+            trainer = Trainer(run)
+            before = trainer.training_run_id
+            with pytest.raises(ValueError, match=error):
+                trainer._restore_checkpoint(stale_progress)
+            assert (trainer.training_run_id, len(run.replay_store)) == (before, 0)
 
-
-def test_export_rejects_stale_learner_before_writing(
-    tmp_path: Path, stale_progress: dict[str, Any]
-) -> None:
-    bad_path = tmp_path / "stale.pt"
-    TorchCheckpointCodec().save(stale_progress, bad_path)
-    output = tmp_path / "invalid.pt"
-    with pytest.raises(ValueError, match=r"learner training\.update_count"):
-        tm.export_policy(tm.cpu_dqn(), bad_path, output, directory=tmp_path)
-    assert not output.exists()
+    with subtests.test(operation="export"):
+        bad_path = tmp_path / "stale.pt"
+        TorchCheckpointCodec().save(stale_progress, bad_path)
+        output = tmp_path / "invalid.pt"
+        with pytest.raises(ValueError, match=error):
+            tm.export_policy(tm.cpu_dqn(), bad_path, output, directory=tmp_path)
+        assert not output.exists()

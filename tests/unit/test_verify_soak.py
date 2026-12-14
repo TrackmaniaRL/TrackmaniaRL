@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 from scripts import verify_soak
 
 RUN_FINGERPRINT = "c" * 64
@@ -295,7 +297,16 @@ def _assert_resume(view: ReportView) -> None:
     assert checkpoint["sha256"] == hashlib.sha256(b"resume checkpoint").hexdigest()
 
 
-def test_verify_soak_rejects_fingerprint_change_across_resume(tmp_path: Path) -> None:
+def test_verify_soak_rejects_inconsistent_resume_evidence(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(case="changed actor fingerprint"):
+        _check_changed_fingerprint(tmp_path / "identity")
+    with subtests.test(case="benchmark bound to resume source"):
+        _check_wrong_checkpoint(tmp_path / "checkpoint")
+
+
+def _check_changed_fingerprint(tmp_path: Path) -> None:
     run_dir = _bundle(tmp_path)
     path = run_dir / "events.jsonl"
     events = _load_jsonl(path)
@@ -310,7 +321,7 @@ def test_verify_soak_rejects_fingerprint_change_across_resume(tmp_path: Path) ->
     assert not view.check("run_fingerprint_identity")
 
 
-def test_verify_soak_rejects_benchmark_bound_to_resume_source(tmp_path: Path) -> None:
+def _check_wrong_checkpoint(tmp_path: Path) -> None:
     run_dir = _bundle(tmp_path)
     path = run_dir / "evaluation.json"
     evaluation = _load_json(path)

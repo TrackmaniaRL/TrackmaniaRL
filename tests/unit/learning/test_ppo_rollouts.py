@@ -90,7 +90,16 @@ def test_ppo_normalized_returns_are_independent_of_rollout_partition() -> None:
     assert whole[0, 1].item() == pytest.approx(2 / 0.95, rel=0.001)
 
 
-def test_invalid_rollouts_leave_ppo_training_state_unchanged() -> None:
+def test_ppo_update_recovery_depends_on_whether_weights_changed(subtests: pytest.Subtests) -> None:
+    with subtests.test(failure="invalid rollout before optimization"):
+        _assert_invalid_rollouts_leave_state_unchanged()
+    with subtests.test(failure="gradient clipping before first step"):
+        _assert_amp_retry_before_first_step()
+    with subtests.test(failure="second minibatch after first step"):
+        _assert_partial_update_requires_checkpoint()
+
+
+def _assert_invalid_rollouts_leave_state_unchanged() -> None:
     learner = _learner()
     batch = _rollout(learner, [0.0, 1.0] * 4)
     state = deepcopy(learner.state_dict())
@@ -123,7 +132,7 @@ def test_invalid_rollouts_leave_ppo_training_state_unchanged() -> None:
             torch.testing.assert_close(learner.state_dict()[key], state[key], rtol=0, atol=0)
 
 
-def test_clipping_failure_before_first_amp_step_allows_retry() -> None:
+def _assert_amp_retry_before_first_step() -> None:
     learner = _learner()
     learner.scaler = torch.amp.GradScaler("cpu", enabled=True)
     batch = _rollout(learner, [1.0, 2.0])
@@ -138,14 +147,7 @@ def test_clipping_failure_before_first_amp_step_allows_retry() -> None:
     assert learner.processed_transitions == 2
 
 
-@pytest.mark.parametrize("count", [-1, -0.5, 0.5, False, "0"])
-def test_ppo_rejects_invalid_checkpoint_transition_counts(count: object) -> None:
-    learner = _learner()
-    with pytest.raises(ValueError, match="processed_transitions"):
-        learner.load_state_dict({**learner.state_dict(), "processed_transitions": count})
-
-
-def test_failure_after_first_minibatch_requires_checkpoint_restore() -> None:
+def _assert_partial_update_requires_checkpoint() -> None:
     learner = _learner()
     batch = _rollout(learner, [0.0, 1.0] * 4)
     state = deepcopy(learner.state_dict())
@@ -182,41 +184,55 @@ def test_restored_reward_carry_is_owned_and_finite() -> None:
         initial.load_state_dict({**state, "discounted_returns": torch.tensor([torch.nan])})
 
 
-def test_trained_observation_statistics_are_checked_before_replacing_weights() -> None:
+def test_ppo_checks_progress_and_observation_statistics_before_loading_weights(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    for count in (-1, -0.5, 0.5, False, "0"):
+        with subtests.test(processed_transitions=count):
+            learner = _learner()
+            with pytest.raises(ValueError, match="processed_transitions"):
+                learner.load_state_dict({**learner.state_dict(), "processed_transitions": count})
+    with subtests.test(statistics="legacy pipeline shape"):
+        _assert_legacy_statistics_match_pipeline(tmp_path)
+    _check_trained_statistics(subtests)
+
+
+def _check_trained_statistics(subtests: pytest.Subtests) -> None:
     learner = _learner()
     learner.load_state_dict(learner.state_dict())
     learner.update(_rollout(learner, [1.0, 2.0]))
     original = deepcopy(learner.state_dict())
-    target = _learner()
     for problem in ("empty", "wrong key", "extra", "broadcast", "variance", "count", "mean"):
-        state = deepcopy(original)
-        moments = state["observation_normalizer"]["moments"]
-        key = next(iter(moments))
-        item = moments[key]
-        if problem == "empty":
-            moments.clear()
-            state["observation_normalizer"].pop("shapes")
-        elif problem == "wrong key":
-            moments['[["mapping",["str","x"]]]'] = moments.pop(key)
-        elif problem == "extra":
-            moments['[["tuple",0]]'] = item
-        elif problem == "broadcast":
-            item.update(mean=torch.zeros(1), variance=torch.ones(1))
-        elif problem == "count":
-            item["count"] = float("nan")
-        elif problem == "variance":
-            item["variance"].fill_(-1)
-        elif problem == "mean":
-            item["mean"].fill_(torch.inf)
-        before = deepcopy(target.model.state_dict())
-        next(iter(state["model"].values())).add_(1)
-        with pytest.raises(ValueError, match="statistics"):
-            target.load_state_dict(state)
-        torch.testing.assert_close(target.model.state_dict(), before)
-        assert not target.optimizer.state
+        with subtests.test(invalid_statistic=problem):
+            target = _learner()
+            state = deepcopy(original)
+            moments = state["observation_normalizer"]["moments"]
+            key = next(iter(moments))
+            item = moments[key]
+            if problem == "empty":
+                moments.clear()
+                state["observation_normalizer"].pop("shapes")
+            elif problem == "wrong key":
+                moments['[["mapping",["str","x"]]]'] = moments.pop(key)
+            elif problem == "extra":
+                moments['[["tuple",0]]'] = item
+            elif problem == "broadcast":
+                item.update(mean=torch.zeros(1), variance=torch.ones(1))
+            elif problem == "count":
+                item["count"] = float("nan")
+            elif problem == "variance":
+                item["variance"].fill_(-1)
+            elif problem == "mean":
+                item["mean"].fill_(torch.inf)
+            before = deepcopy(target.model.state_dict())
+            next(iter(state["model"].values())).add_(1)
+            with pytest.raises(ValueError, match="statistics"):
+                target.load_state_dict(state)
+            torch.testing.assert_close(target.model.state_dict(), before)
+            assert not target.optimizer.state
 
 
-def test_legacy_observation_statistics_checked_against_resolved_pipeline(tmp_path: Path) -> None:
+def _assert_legacy_statistics_match_pipeline(tmp_path: Path) -> None:
     run = resolve_run(ppo_spec(tmp_path))
     try:
         run.learner.setup(run.learner_context())
@@ -281,7 +297,7 @@ def test_single_step_actor_gradient_tracks_reward_sign() -> None:
     assert torch.all(changes[0] * changes[1] < 0)
 
 
-def test_single_step_returns_bootstrap_only_at_truncation() -> None:
+def _check_single_step_returns() -> None:
     learner = _learner(normalize_rewards=False)
     updater = PPOUpdater(learner)
     prepared = updater._prepare_batch(_rollout(learner, [1.0]), learner.reward_normalizer)
@@ -300,26 +316,34 @@ def test_single_step_returns_bootstrap_only_at_truncation() -> None:
     torch.testing.assert_close(returns, 3 * r)
 
 
-def test_clipped_policy_loss_stops_gradients_outside_improvement_range() -> None:
+def test_ppo_clipping_limits_policy_and_value_improvement(subtests: pytest.Subtests) -> None:
     updater = PPOUpdater(_learner())
-    ratios = torch.tensor([1.5, 0.5], requires_grad=True)
-    policy = updater._policy_loss(ratios, torch.tensor([1.0, -1.0]))
-    torch.testing.assert_close(policy, torch.tensor(-0.2))
-    (gradient,) = torch.autograd.grad(policy, ratios)
-    torch.testing.assert_close(gradient, torch.zeros(2))
+    with subtests.test(loss="policy", case="zero gradients outside clipping range"):
+        ratios = torch.tensor([1.5, 0.5], requires_grad=True)
+        policy = updater._policy_loss(ratios, torch.tensor([1.0, -1.0]))
+        torch.testing.assert_close(policy, torch.tensor(-0.2))
+        (gradient,) = torch.autograd.grad(policy, ratios)
+        torch.testing.assert_close(gradient, torch.zeros(2))
+
+    with subtests.test(loss="value", case="larger of clipped and raw error"):
+        z = torch.zeros(1)
+        sample = _FlatBatch(z, z, z, z, z, torch.ones(1))
+        value = updater._value_loss(torch.ones(1), sample)
+        torch.testing.assert_close(value, torch.tensor(0.32))
+        # Moving away from the return must use the worse, unclipped error.
+        torch.testing.assert_close(updater._value_loss(-torch.ones(1), sample), torch.tensor(2.0))
 
 
-def test_value_loss_uses_worse_of_clipped_and_raw_errors() -> None:
-    updater = PPOUpdater(_learner())
-    z = torch.zeros(1)
-    sample = _FlatBatch(z, z, z, z, z, torch.ones(1))
-    value = updater._value_loss(torch.ones(1), sample)
-    torch.testing.assert_close(value, torch.tensor(0.32))
-    # Moving away from the return must use the worse, unclipped error.
-    torch.testing.assert_close(updater._value_loss(-torch.ones(1), sample), torch.tensor(2.0))
+def test_gae_respects_episode_boundaries_for_single_and_batched_rollouts(
+    subtests: pytest.Subtests,
+) -> None:
+    with subtests.test(rollout="single terminal or truncated step"):
+        _check_single_step_returns()
+    with subtests.test(rollout="independent rows with truncation"):
+        _check_batched_returns()
 
 
-def test_gae_time_axis_stops_at_truncation_and_keeps_independent_rows() -> None:
+def _check_batched_returns() -> None:
     rewards = torch.tensor([[1.0, 2.0, 50.0], [3.0, 5.0, 8.0]])
     ends = torch.tensor([[False, True, True], [True, False, True]])
     discounts = torch.tensor([[0.9, 0.9, 0.0], [0.0, 0.9, 0.9]])

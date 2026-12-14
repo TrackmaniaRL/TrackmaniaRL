@@ -23,8 +23,9 @@ def _assert_roundtrip(store: InMemoryReplayStore) -> InMemoryReplayStore:
     return copy
 
 
-@pytest.mark.parametrize("truncated", [False, True])
-def test_bad_next_observation_does_not_replace_a_slot_or_a_schema(*, truncated: bool) -> None:
+def test_bad_next_observation_does_not_replace_a_slot_or_a_schema(
+    subtests: pytest.Subtests,
+) -> None:
     store = InMemoryReplayStore(2)
     ragged = [np.array([2]), np.array([2, 4])]
     with pytest.raises(TypeError, match="PyTree"):
@@ -33,11 +34,13 @@ def test_bad_next_observation_does_not_replace_a_slot_or_a_schema(*, truncated: 
     for i in range(2):
         store.append(_row(i))
     rev = store.changes_since(None)[0]
-    for malformed in (ragged, np.ones(3, dtype=np.int64), np.float32(3)):
-        with pytest.raises(TypeError, match="PyTree"):
-            store.append(replace(_row(2), truncated=truncated, next_observation=malformed))
-        assert store.changes_since(rev) == (rev, [])
-        assert store.get([0, 1]) == [_row(0), _row(1)]
+    for truncated in (False, True):
+        for malformed in (ragged, np.ones(3, dtype=np.int64), np.float32(3)):
+            with subtests.test(truncated=truncated, observation=type(malformed).__name__):
+                with pytest.raises(TypeError, match="PyTree"):
+                    store.append(replace(_row(2), truncated=truncated, next_observation=malformed))
+                assert store.changes_since(rev) == (rev, [])
+                assert store.get([0, 1]) == [_row(0), _row(1)]
     assert store.append(_row(2)) == 2
     assert _assert_roundtrip(store).get([1, 2]) == [_row(1), _row(2)]
 
@@ -74,10 +77,15 @@ def test_protected_demo_keeps_numpy_scalar_dtypes_when_reinserted() -> None:
     assert (demo.step, demo.observation.dtype, demo.action.dtype) == (0, np.float32, np.int32)
 
 
-@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
 def test_restore_remembers_evicted_steps_until_the_episode_leaves_replay(
-    order: tuple[int, int],
+    subtests: pytest.Subtests,
 ) -> None:
+    for order in ((0, 1), (1, 0)):
+        with subtests.test(order=order):
+            _check_evicted_step_lifetime(order)
+
+
+def _check_evicted_step_lifetime(order: tuple[int, int]) -> None:
     store = InMemoryReplayStore(2)
     for i in order:
         store.append(replace(_row(i), terminated=i == 1))

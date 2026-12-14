@@ -29,24 +29,21 @@ def clean_closure():
     }
 
 
-def test_forced_stop_rejects_qualification(tmp_path):
-    closure = {**clean_closure(), "cleanupPidfdSignals": [{"pid": 123}]}
-    (tmp_path / "native-supervisor.json").write_text(json.dumps(closure), encoding="utf-8")
-    report, row = {"cleanupErrors": []}, {}
-    with pytest.raises(RuntimeError, match="native closure failed"):
-        close_qualification_episode(StubEnvironment(tmp_path), report, row, 1)
-    assert row["closure"] == closure
-    assert report["cleanupErrors"] == [{"trial": 1, "stage": "supervisor", "closure": closure}]
-
-
-def test_missing_forced_signal_field_is_an_error(tmp_path):
-    closure = clean_closure()
-    del closure["cleanupPidfdSignals"]
-    (tmp_path / "native-supervisor.json").write_text(json.dumps(closure), encoding="utf-8")
-    report = {"cleanupErrors": []}
-    with pytest.raises(RuntimeError, match="native closure failed"):
-        close_qualification_episode(StubEnvironment(tmp_path), report, {}, 0)
-    assert report["cleanupErrors"][0]["closure"] == closure
+def test_qualification_requires_explicitly_empty_cleanup_signals(tmp_path, subtests):
+    missing = clean_closure()
+    del missing["cleanupPidfdSignals"]
+    forced = {**clean_closure(), "cleanupPidfdSignals": [{"pid": 123}]}
+    for trial, closure in enumerate((missing, forced)):
+        with subtests.test(signals=closure.get("cleanupPidfdSignals")):
+            path = tmp_path / "native-supervisor.json"
+            path.write_text(json.dumps(closure), encoding="utf-8")
+            report, row = {"cleanupErrors": []}, {}
+            with pytest.raises(RuntimeError, match="native closure failed"):
+                close_qualification_episode(StubEnvironment(tmp_path), report, row, trial)
+            assert row["closure"] == closure
+            assert report["cleanupErrors"] == [
+                {"trial": trial, "stage": "supervisor", "closure": closure}
+            ]
 
 
 def test_archive_rejects_forced_cleanup_without_touching_trace(tmp_path):

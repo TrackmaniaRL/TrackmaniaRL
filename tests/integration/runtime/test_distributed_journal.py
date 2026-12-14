@@ -123,16 +123,20 @@ def test_failed_checkpoint_never_advances_the_pruned_frontier(tmp_path: Path) ->
         journal.close()
 
 
-@pytest.mark.parametrize(("deleted", "prune"), [(2, 0), (3, 0), (1, 2)])
 def test_receipt_history_survives_pruning_and_detects_lost_pairs(
-    tmp_path: Path, deleted: int, prune: int
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
+    for deleted, prune in ((2, 0), (3, 0), (1, 2)):
+        with subtests.test(deleted_row=deleted, pruned_through=prune):
+            _assert_incomplete_history(tmp_path / f"rows-{deleted}-{prune}.sqlite3", deleted, prune)
+
+
+def _assert_incomplete_history(path: Path, deleted: int, prune: int) -> None:
     import sqlite3
     from contextlib import closing
 
     from trackmaniarl.distributed.journal import JournalSchemaError
 
-    path = tmp_path / "rollouts.sqlite3"
     with closing(RolloutJournal(path)) as journal:
         for index in (7, 2, 10):
             journal.append("session", index, bytes([index]))

@@ -13,8 +13,13 @@ from trackmaniarl.core.replay.prioritized import PrioritizedSampler
 from trackmaniarl.core.replay.store import InMemoryReplayStore
 
 
-@pytest.mark.parametrize(("sequence_length", "wait_in"), [(1, "transitions"), (2, "observations")])
-def test_prioritized_collator_does_not_hold_replay_lock(sequence_length: int, wait_in: str) -> None:
+def test_prioritized_collator_does_not_hold_replay_lock(subtests: pytest.Subtests) -> None:
+    for length, stage in ((1, "transitions"), (2, "observations")):
+        with subtests.test(sequence_length=length, stage=stage):
+            _check_unlocked_collation(length, stage)
+
+
+def _check_unlocked_collation(sequence_length: int, wait_in: str) -> None:
     store = InMemoryReplayStore(capacity=3)
 
     def add(step: int) -> None:

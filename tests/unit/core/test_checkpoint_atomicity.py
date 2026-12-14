@@ -55,11 +55,21 @@ def test_torch_checkpoint_rejects_unsupported_versions_before_deserializing(
                 builtins._load_torch_checkpoint(tmp_path / "checkpoint")
 
 
-@pytest.mark.parametrize(
-    "codec", [JsonCheckpointCodec(), TorchCheckpointCodec()], ids=["json", "torch"]
-)
 def test_checkpoint_atomicity_under_interruption_and_overlapping_retries(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codec: Any
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    for codec in (JsonCheckpointCodec(), TorchCheckpointCodec()):
+        name = type(codec).__name__
+        with subtests.test(codec=name), pytest.MonkeyPatch.context() as monkeypatch:
+            case = tmp_path / name
+            case.mkdir()
+            _check_atomicity(case, monkeypatch, codec)
+
+
+def _check_atomicity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    codec: JsonCheckpointCodec | TorchCheckpointCodec,
 ) -> None:
     target = tmp_path / "state.checkpoint"
     codec.save({"updates": 7}, target)

@@ -83,8 +83,16 @@ def test_local_resume_after_interrupt_during_episode(tmp_path: Path) -> None:
     assert result.transitions == 4
 
 
-@pytest.mark.parametrize("on_policy", [False, True])
 def test_interrupt_during_update_preserves_previous_checkpoint(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    for on_policy in (False, True):
+        mode = "on-policy" if on_policy else "off-policy"
+        with subtests.test(mode=mode), pytest.MonkeyPatch.context() as patch:
+            _assert_interrupted_update(tmp_path / mode, patch, on_policy=on_policy)
+
+
+def _assert_interrupted_update(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, on_policy: bool
 ) -> None:
     if on_policy:
@@ -118,10 +126,15 @@ def test_interrupt_during_update_preserves_previous_checkpoint(
     assert _train_and_close(resolve_run(spec), checkpoint).transitions == 4
 
 
-@pytest.mark.parametrize("warmup", [1, 4])
 def test_local_milestone_cannot_replace_or_prune_newer_progress(
-    tmp_path: Path, warmup: int
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
+    for warmup in (1, 4):
+        with subtests.test(warmup=warmup):
+            _assert_preserved_milestone(tmp_path / f"warmup-{warmup}", warmup)
+
+
+def _assert_preserved_milestone(tmp_path: Path, warmup: int) -> None:
     from trackmaniarl.core.training_support import TrainingCounters
 
     spec = _trainer_spec(tmp_path)

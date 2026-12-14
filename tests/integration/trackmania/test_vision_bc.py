@@ -101,15 +101,21 @@ class _ImageRollout:
         self.closed = True
 
 
-@pytest.mark.parametrize(("previous_action", "fusion"), [(False, False), (True, True)])
-def test_camera_bc_cli_train_resume_and_benchmark(  # noqa: PLR0913 - two fixtures and two input modes
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    previous_action: bool,
-    fusion: bool,
+def test_camera_bc_cli_train_resume_and_benchmark(
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
-    config = _config(tmp_path, previous_action=previous_action)
+    for mode, previous_action in (("camera", False), ("fusion", True)):
+        with subtests.test(mode=mode, previous_action=previous_action):
+            root = tmp_path / mode
+            root.mkdir()
+            config = _config(root, previous_action=previous_action)
+            with pytest.MonkeyPatch.context() as patch:
+                _check_camera_bc_cli(root, patch, config, fusion=mode == "fusion")
+
+
+def _check_camera_bc_cli(  # noqa: PLR0913 - isolated test resources and input mode
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, config: dict[str, Any], *, fusion: bool
+) -> None:
     if fusion:
         components = config["components"]
         components["environment"]["kwargs"]["include_telemetry"] = True

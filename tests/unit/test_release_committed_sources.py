@@ -90,29 +90,35 @@ def test_release_checks_membership_against_commit_even_when_checkout_differs(
                 check_distribution._validate_release_sources(wheel, sdist, "2.0.0", files)
 
 
-def test_release_rejects_modified_source_even_when_it_matches_checkout(
-    committed_checkout: tuple[str, dict[str, tuple[str, bool]]], tmp_path: Path
+def test_release_accepts_only_committed_content_with_allowed_text_conversions(
+    committed_checkout: tuple[str, dict[str, tuple[str, bool]]],
+    tmp_path: Path,
+    subtests: pytest.Subtests,
 ) -> None:
     _, files = committed_checkout
-    Path("trackmaniarl/module.py").write_bytes(b"modified\n")
-    wheel, sdist = _archives(tmp_path, source=b"modified\n")
-    with pytest.raises(RuntimeError, match="differs from the release commit"):
+    module = Path("trackmaniarl/module.py")
+    with subtests.test(case="modified source matches checkout"):
+        module.write_bytes(b"modified\n")
+        wheel, sdist = _archives(tmp_path, source=module.read_bytes())
+        with pytest.raises(RuntimeError, match="differs from the release commit"):
+            check_distribution._validate_release_sources(wheel, sdist, "2.0.0", files)
+
+    with subtests.test(case="Windows text checkout"):
+        module.write_bytes(b"committed\r\n")
+        wheel, sdist = _archives(tmp_path, source=module.read_bytes())
         check_distribution._validate_release_sources(wheel, sdist, "2.0.0", files)
 
-
-def test_release_accepts_windows_text_line_endings_but_not_binary_changes(
-    committed_checkout: tuple[str, dict[str, tuple[str, bool]]], tmp_path: Path
-) -> None:
-    _, files = committed_checkout
-    Path("trackmaniarl/module.py").write_bytes(b"committed\r\n")
-    wheel, sdist = _archives(tmp_path, source=b"committed\r\n")
-    check_distribution._validate_release_sources(wheel, sdist, "2.0.0", files)
     for path, changed in (
         ("trackmaniarl/frozen.txt", b"frozen\r\n"),
         ("trackmaniarl/binary.bin", b"binary\x00\r\n"),
     ):
-        with pytest.raises(RuntimeError, match="differs from the release commit"):
-            check_distribution._validate_committed_member(path, changed, files, wheel)
+        with (
+            subtests.test(path=path),
+            pytest.raises(RuntimeError, match="differs from the release commit"),
+        ):
+            check_distribution._validate_committed_member(
+                path, changed, files, tmp_path / "test.whl"
+            )
 
 
 def _metadata_archives(tmp_path: Path, changed: str | None = None) -> tuple[Path, Path]:

@@ -14,21 +14,15 @@ class ContractTests(unittest.TestCase):
         state[10] = x / 1000
         return state
 
-    def test_clock_is_not_a_policy_input(self):
+    def test_policy_observation_excludes_clock_and_unavailable_steering(self):
         route = np.array([[x, 0, 0] for x in range(140)])
-        a = RouteFeatures(route).observe(self.state(clock=0))[0]
-        b = RouteFeatures(route).observe(self.state(clock=20))[0]
-        np.testing.assert_array_equal(a, b)
-        assert a.shape == (47,)
-
-    def test_unavailable_filtered_steering_cannot_leak_into_policy(self):
-        route = np.array([[x, 0, 0] for x in range(140)])
-        a = self.state()
-        b = self.state()
-        b[-1] = 0.75
-        np.testing.assert_array_equal(
-            RouteFeatures(route).observe(a)[0], RouteFeatures(route).observe(b)[0]
-        )
+        reference = RouteFeatures(route).observe(self.state())[0]
+        assert reference.shape == (47,)
+        steering = self.state()
+        steering[-1] = 0.75
+        for field, state in (("clock", self.state(clock=20)), ("steering", steering)):
+            with self.subTest(field=field):
+                np.testing.assert_array_equal(reference, RouteFeatures(route).observe(state)[0])
 
     def test_complete_lap_return_rewards_time_not_reference_length(self):
         for positions in ([0, 1, 2, 3], [0, 2, 1, 3]):

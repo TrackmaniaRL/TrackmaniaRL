@@ -89,11 +89,6 @@ def _assert_gaussian_actor_scores_actions_in_asymmetric_environment_bounds() -> 
     assert torch.allclose(evaluated_log_probabilities, sampled_log_probabilities, atol=1e-5)
 
 
-def test_gaussian_actor_evaluation_and_asymmetric_bounds() -> None:
-    _assert_gaussian_actor_evaluation_uses_distribution_mean()
-    _assert_gaussian_actor_scores_actions_in_asymmetric_environment_bounds()
-
-
 def _assert_gaussian_actor_rescores_exact_latent_when_action_saturates() -> None:
     actor = GaussianActor(nn.Identity(), GaussianActorConfig(1, 1))
     actor.mean.weight.data.zero_()
@@ -128,9 +123,15 @@ def _assert_gaussian_actor_entropy_accounts_for_squashing() -> None:
     assert saturated_entropy.mean() < centered_entropy.mean() - 5.0
 
 
-def test_gaussian_actor_saturation_corrections() -> None:
-    _assert_gaussian_actor_rescores_exact_latent_when_action_saturates()
-    _assert_gaussian_actor_entropy_accounts_for_squashing()
+def test_gaussian_actor_samples_and_scores_bounded_actions(subtests: pytest.Subtests) -> None:
+    with subtests.test(mode="evaluation", expected="distribution mean"):
+        _assert_gaussian_actor_evaluation_uses_distribution_mean()
+    with subtests.test(bounds="asymmetric"):
+        _assert_gaussian_actor_scores_actions_in_asymmetric_environment_bounds()
+    with subtests.test(saturation="latent probability"):
+        _assert_gaussian_actor_rescores_exact_latent_when_action_saturates()
+    with subtests.test(saturation="entropy correction"):
+        _assert_gaussian_actor_entropy_accounts_for_squashing()
 
 
 def test_polyak_update_copies_batch_norm_buffers() -> None:

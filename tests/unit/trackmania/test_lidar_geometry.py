@@ -136,13 +136,17 @@ def test_reward_points_follow_current_geometry_across_map_switches(tmp_path: Pat
     assert pipeline.geometry.path == geometry_b
 
 
-@pytest.mark.parametrize("interval_ms", [10, 20, 50])
 def test_bounded_lidar_retains_subsample_motion_without_banking_idle_time(
-    tmp_path: Path, interval_ms: int
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
-    pipeline = LidarFeaturePipeline(
-        LidarFeatureConfig(_asset(tmp_path), limit_progress_by_kinematics=True)
-    )
+    asset = _asset(tmp_path)
+    for interval_ms in (10, 20, 50):
+        with subtests.test(interval_ms=interval_ms):
+            _assert_bounded_progress(asset, interval_ms)
+
+
+def _assert_bounded_progress(asset: Path, interval_ms: int) -> None:
+    pipeline = LidarFeaturePipeline(LidarFeatureConfig(asset, limit_progress_by_kinematics=True))
     raw = _raw_observation()
     for time_ms in range(0, 401, interval_ms):
         raw[3], raw[4] = time_ms, time_ms * 0.02

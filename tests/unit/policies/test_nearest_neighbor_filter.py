@@ -23,7 +23,16 @@ def _support() -> NearestNeighborActionFilter:
     )
 
 
-def test_on_off_preserves_proposal_and_logs_intervention_scale() -> None:
+def test_filter_logs_proposal_and_intervention_gap(subtests: pytest.Subtests) -> None:
+    with subtests.test(case="enabled and disabled"):
+        _check_logged_decision()
+    with subtests.test(case="half precision limits"):
+        values = torch.tensor([-65504, -65504, 65504], dtype=torch.float16)
+        record = _support().apply(values, torch.zeros(1)).log_record()
+        assert json.loads(json.dumps(record, allow_nan=False))["q_gap"] == 131008
+
+
+def _check_logged_decision() -> None:
     support = _support()
     values = torch.tensor([2.0, 1.0, 4.0])
     original = support.apply(values, torch.zeros(1), request=ActionFilterRequest(enabled=False))
@@ -46,31 +55,40 @@ def test_on_off_preserves_proposal_and_logs_intervention_scale() -> None:
     torch.testing.assert_close(values, torch.tensor([2.0, 1.0, 4.0]))
 
 
-def test_existing_exclusions_are_preserved_and_empty_intersection_falls_back() -> None:
-    support = _support()
-    partial = support.apply(torch.tensor([-torch.inf, 1.0, 4.0]), torch.zeros(1))
-    assert partial.selected_action == 1
-    assert torch.isneginf(partial.values[0])
-    values = torch.tensor([-torch.inf, -torch.inf, 4.0])
-    decision = support.apply(values, torch.zeros(1))
-    assert decision.reason == "empty_intersection"
-    assert decision.selected_action == 2
-    torch.testing.assert_close(decision.values, values)
+def test_unsupported_queries_preserve_the_proposal_and_mask(subtests: pytest.Subtests) -> None:
+    with subtests.test(reason="empty_intersection"):
+        support = _support()
+        partial = support.apply(torch.tensor([-torch.inf, 1.0, 4.0]), torch.zeros(1))
+        assert partial.selected_action == 1
+        assert torch.isneginf(partial.values[0])
+        values = torch.tensor([-torch.inf, -torch.inf, 4.0])
+        decision = support.apply(values, torch.zeros(1))
+        assert decision.reason == "empty_intersection"
+        assert decision.selected_action == 2
+        torch.testing.assert_close(decision.values, values)
+
+    with subtests.test(reason="distant"):
+        support = _support()
+        values = torch.tensor([[2.0, 1.0, 4.0]])
+        before = support.apply(values, torch.zeros(1))
+        far = support.apply(values, torch.tensor([10.0]))
+        after = support.apply(values, torch.zeros(1))
+        assert far.reason == "distant"
+        assert far.selected_action == 2
+        assert before.log_record() == after.log_record()
+        assert after.values.shape == (1, 3)
 
 
-def test_far_queries_fall_back_and_have_no_effect_on_later_decisions() -> None:
-    support = _support()
-    values = torch.tensor([[2.0, 1.0, 4.0]])
-    before = support.apply(values, torch.zeros(1))
-    far = support.apply(values, torch.tensor([10.0]))
-    after = support.apply(values, torch.zeros(1))
-    assert far.reason == "distant"
-    assert far.selected_action == 2
-    assert before.log_record() == after.log_record()
-    assert after.values.shape == (1, 3)
+def test_reference_hash_identifies_the_immutable_feature_and_action_snapshot(
+    subtests: pytest.Subtests,
+) -> None:
+    with subtests.test(case="caller mutates bank"):
+        _check_reference_ownership()
+    with subtests.test(case="ordered features and effective actions"):
+        _check_reference_hash()
 
 
-def test_reference_snapshot_does_not_change_when_caller_mutates_bank() -> None:
+def _check_reference_ownership() -> None:
     features, actions = torch.zeros(2, 1), torch.tensor([0, 0])
     support = NearestNeighborActionFilter(
         features,
@@ -84,7 +102,7 @@ def test_reference_snapshot_does_not_change_when_caller_mutates_bank() -> None:
     assert support.reference_sha256 == identity
 
 
-def test_reference_hash_tracks_ordered_features_and_effective_action_ids() -> None:
+def _check_reference_hash() -> None:
     features = torch.arange(6, dtype=torch.bfloat16).reshape(2, 3).T
     actions = torch.tensor([1, 0, 1], dtype=torch.uint8)
     config = NeighborFilterConfig(action_count=2, neighbors=3, max_squared_distance=1.0)
@@ -117,9 +135,3 @@ def test_training_mode_is_rejected_even_when_disabled() -> None:
             torch.zeros(1),
             request=ActionFilterRequest(mode=PolicyMode.ONLINE, enabled=False),
         )
-
-
-def test_intervention_gap_is_serializable_even_at_half_precision_limits() -> None:
-    values = torch.tensor([-65504, -65504, 65504], dtype=torch.float16)
-    record = _support().apply(values, torch.zeros(1)).log_record()
-    assert json.loads(json.dumps(record, allow_nan=False))["q_gap"] == 131008

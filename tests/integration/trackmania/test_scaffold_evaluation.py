@@ -143,44 +143,47 @@ def _assert_success_metrics(metrics: dict[str, float]) -> None:
     assert metrics["eval/telemetry_steps_with_skipped_frames_fraction"] == 1.0
 
 
-def test_trackmania_evaluator_runs_every_declared_trial(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_evaluator_reports_all_trials_and_collision_coverage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
 ) -> None:
     _patch_geometry(monkeypatch)
-    suite = _evaluation_suite(tmp_path, trials_per_map=4)
-    request = EvaluatorRuntimeRequest(
-        suite, _SuccessfulFactory(), _IdentityPipeline(), run_dir=tmp_path
-    )
-    metrics = TrackmaniaEvaluator(request).evaluate(_EvaluationPolicy())
-    _assert_success_metrics(metrics)
-    artifact = json.loads((tmp_path / "evaluation.json").read_text(encoding="utf-8"))
-    assert [trial["steps"] for trial in artifact["trials"]] == [1, 1, 1, 1]
-    counts = [trial["telemetry_skipped_frames_measurement_count"] for trial in artifact["trials"]]
-    assert counts == [1] * 4
-    assert all(trial["telemetry_skipped_frames_measurements_valid"] for trial in artifact["trials"])
-    events = [
-        json.loads(line)
-        for line in (tmp_path / "evaluation-timeline.jsonl").read_text().splitlines()
-    ]
-    assert [event["event"] for event in events] == ["start", "end"] * 4
-    assert sum(event["result"] is not None for event in events) == 4
-    assert [trial["step_race_time_ms_max"] for trial in artifact["trials"]] == [55.0] * 4
-    assert [trial["step_race_time_measurement_count"] for trial in artifact["trials"]] == [1] * 4
-    assert [trial["step_race_time_measurements_valid"] for trial in artifact["trials"]] == [
-        True
-    ] * 4
+    with subtests.test(outcome="four finishes with timing telemetry"):
+        suite = _evaluation_suite(tmp_path, trials_per_map=4)
+        request = EvaluatorRuntimeRequest(
+            suite, _SuccessfulFactory(), _IdentityPipeline(), run_dir=tmp_path
+        )
+        metrics = TrackmaniaEvaluator(request).evaluate(_EvaluationPolicy())
+        _assert_success_metrics(metrics)
+        artifact = json.loads((tmp_path / "evaluation.json").read_text(encoding="utf-8"))
+        assert [trial["steps"] for trial in artifact["trials"]] == [1, 1, 1, 1]
+        counts = [
+            trial["telemetry_skipped_frames_measurement_count"] for trial in artifact["trials"]
+        ]
+        assert counts == [1] * 4
+        assert all(
+            trial["telemetry_skipped_frames_measurements_valid"] for trial in artifact["trials"]
+        )
+        events = [
+            json.loads(line)
+            for line in (tmp_path / "evaluation-timeline.jsonl").read_text().splitlines()
+        ]
+        assert [event["event"] for event in events] == ["start", "end"] * 4
+        assert sum(event["result"] is not None for event in events) == 4
+        assert [trial["step_race_time_ms_max"] for trial in artifact["trials"]] == [55.0] * 4
+        assert [trial["step_race_time_measurement_count"] for trial in artifact["trials"]] == [
+            1
+        ] * 4
+        assert [trial["step_race_time_measurements_valid"] for trial in artifact["trials"]] == [
+            True
+        ] * 4
 
-
-def test_trackmania_evaluator_counts_detected_collision_as_a_crash(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _patch_geometry(monkeypatch)
-    request = EvaluatorRuntimeRequest(
-        _evaluation_suite(tmp_path), _CollisionFactory(), _IdentityPipeline()
-    )
-    metrics = TrackmaniaEvaluator(request).evaluate(_EvaluationPolicy())
-    assert metrics["eval/crash_rate"] == 1.0
-    assert metrics["eval/collision_signal_episode_fraction"] == 1.0
-    # Only the first of two steps has a signal.
-    assert metrics["eval/collision_signal_observed_fraction"] == 1.0
-    assert metrics["eval/collision_signal_coverage_complete"] == 0.0
+    with subtests.test(outcome="collision followed by no progress"):
+        request = EvaluatorRuntimeRequest(
+            _evaluation_suite(tmp_path), _CollisionFactory(), _IdentityPipeline()
+        )
+        metrics = TrackmaniaEvaluator(request).evaluate(_EvaluationPolicy())
+        assert metrics["eval/crash_rate"] == 1.0
+        assert metrics["eval/collision_signal_episode_fraction"] == 1.0
+        # Only the first of two steps has a signal.
+        assert metrics["eval/collision_signal_observed_fraction"] == 1.0
+        assert metrics["eval/collision_signal_coverage_complete"] == 0.0

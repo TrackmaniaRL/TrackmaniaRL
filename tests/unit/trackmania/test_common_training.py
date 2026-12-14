@@ -189,11 +189,15 @@ def test_terminal_is_ragged_and_truncation_requires_actual_next() -> None:
             make_transition(invalid, selected)
 
 
-@pytest.mark.parametrize("profile", [None, COMMON6_PROFILE])
 def test_cpu_update_checkpoint_replay_sampler_and_optimizer_resume(
-    tmp_path: Path,
-    profile: str | None,
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
+    for name, profile in (("default", None), ("common6", COMMON6_PROFILE)):
+        with subtests.test(profile=name):
+            _assert_resume(tmp_path / f"{name}.pt", profile)
+
+
+def _assert_resume(checkpoint: Path, profile: str | None) -> None:
     selected = contract(**({"observation_profile": profile} if profile else {}))
     replay, sampler = CommonReplayStore(selected, 8), CommonSampler(selected, seed=1729)
     budget = DurationUpdateBudget(selected)
@@ -225,7 +229,6 @@ def test_cpu_update_checkpoint_replay_sampler_and_optimizer_resume(
     assert all(np.isfinite(value) for value in metrics.values())
     assert len(priorities.priorities) == 8
     assert any(not torch.equal(a, b) for a, b in zip(before, first.model.parameters(), strict=True))
-    checkpoint = tmp_path / "common.pt"
     torch.save(
         {
             "learner": first.state_dict(),

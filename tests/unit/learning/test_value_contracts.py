@@ -62,7 +62,14 @@ def _configured_scalar(mode: str) -> CompositeValueModel:
     return CompositeValueModelFactory(**config).build()
 
 
-def test_scalar_yaml_mode_controls_dueling_stream_and_identity() -> None:
+def test_architecture_fingerprint_covers_non_tensor_settings(subtests: pytest.Subtests) -> None:
+    with subtests.test(component="scalar head mode"):
+        _check_scalar_head_identity()
+    with subtests.test(component="temporal scale and encoder shapes"):
+        _check_inference_settings_identity()
+
+
+def _check_scalar_head_identity() -> None:
     standard = _configured_scalar("standard")
     dueling = _configured_scalar("dueling")
     assert standard.head.value is None
@@ -104,7 +111,14 @@ def test_masked_double_q_selects_online_then_bootstraps_from_frozen_target() -> 
     torch.testing.assert_close(inverse_rescale_value(transformed), values, rtol=1e-6, atol=0)
 
 
-def test_discrete_actions_checked_before_indexing_or_learning(subtests: pytest.Subtests) -> None:
+def test_invalid_replay_batches_do_not_advance_the_value_learner(subtests: pytest.Subtests) -> None:
+    with subtests.test(batch="invalid action or tensor layout"):
+        _check_action_guards(subtests)
+    with subtests.test(batch="invalid replay metrics"):
+        _check_replay_metrics(subtests)
+
+
+def _check_action_guards(subtests: pytest.Subtests) -> None:
     batch = _batch(1)
     invalid = (
         (-1, ValueError, "discrete actions"),
@@ -233,7 +247,7 @@ def test_single_frame_recurrent_learning_rejected_before_update(
                 resolve_run(RunSpec.model_validate(config), base_dir=tmp_path)
 
 
-def test_non_tensor_inference_settings_participate_in_fingerprint() -> None:
+def _check_inference_settings_identity() -> None:
     source, target = _scalar_model(), _scalar_model()
     source.temporal = ZeroGatedResidualGruTemporalCore(6, residual_scale=0.02)
     target.temporal = ZeroGatedResidualGruTemporalCore(6, residual_scale=1.0)
@@ -327,7 +341,7 @@ def test_value_optimizer_settings_reject_invalid_numbers(subtests: pytest.Subtes
         assert any(not torch.equal(old[k], p) for k, p in learner.model.named_parameters())
 
 
-def test_bad_replay_metrics_leave_learner_unchanged(subtests: pytest.Subtests) -> None:
+def _check_replay_metrics(subtests: pytest.Subtests) -> None:
     for kind in (*_HEADS, "weighted-target"):
         model = _value_model("fqf" if kind == "weighted-target" else kind)
         if kind == "weighted-target":
@@ -348,8 +362,10 @@ def test_bad_replay_metrics_leave_learner_unchanged(subtests: pytest.Subtests) -
                     with pytest.raises(ValueError, match=key):
                         learner.update(replace(batch, metadata={key: value}))
                     _assert_nested_state_equal(learner.state_dict(), before)
-        metrics, _ = learner.update(replace(batch, metadata={key: 0.125}))
-        assert metrics[key] == 0.125
+        with subtests.test(kind=kind, case="valid replay fraction"):
+            key = "replay/expert_demo_target_fraction"
+            metrics, _ = learner.update(replace(batch, metadata={key: 0.125}))
+            assert metrics[key] == 0.125
 
 
 def _quantile_learner(*, rescale: bool, alpha: float) -> DiscreteValueLearner:
@@ -397,7 +413,16 @@ def test_decoded_neutral_and_tail_quantile_action_values(subtests: pytest.Subtes
                 torch.testing.assert_close(target.flatten(), expected, rtol=2e-6, atol=1e-6)
 
 
-def test_checkpoint_identifies_rescaled_quantile_values() -> None:
+def test_value_checkpoint_metadata_is_checked_before_loading_weights(
+    subtests: pytest.Subtests,
+) -> None:
+    with subtests.test(field="value_rescaling"):
+        _check_rescaled_quantile_checkpoint()
+    with subtests.test(field="update_count"):
+        _check_invalid_update_count()
+
+
+def _check_rescaled_quantile_checkpoint() -> None:
     learner = _quantile_learner(rescale=True, alpha=1.0)
     state = deepcopy(learner.state_dict())
     assert state["runtime"]["value_rescaling"] is True
@@ -415,7 +440,7 @@ def test_checkpoint_identifies_rescaled_quantile_values() -> None:
     assert learner.policy().act(torch.zeros(4)) == 1
 
 
-def test_invalid_update_count_is_rejected_before_loading_weights() -> None:
+def _check_invalid_update_count() -> None:
     learner = DiscreteValueLearner(_scalar_model(), execution=_CPU)
     learner.setup({"seed": 17})
     before = deepcopy(learner.state_dict())

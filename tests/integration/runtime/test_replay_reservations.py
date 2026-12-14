@@ -161,8 +161,16 @@ def test_restored_admission_rejects_steps_after_an_evicted_endpoint() -> None:
         ReplayAdmission().reserve(restored, [transition_to_wire(_row(2))])
 
 
-@pytest.mark.parametrize("drain", [True, False])
-def test_pending_and_resident_episode_guards_survive_prune(tmp_path: Path, *, drain: bool) -> None:
+def test_pending_and_resident_episode_guards_survive_prune(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    for drain in (True, False):
+        stage = "resident" if drain else "pending"
+        with subtests.test(stage=stage):
+            _assert_episode_guards(tmp_path / stage, drain=drain)
+
+
+def _assert_episode_guards(tmp_path: Path, *, drain: bool) -> None:
     with _coordinator(tmp_path, 8) as c:
         missing = replace(_row(1), step=None)
         with pytest.raises(RuntimeError, match=r"INVALID_ARGUMENT.*numbered"):

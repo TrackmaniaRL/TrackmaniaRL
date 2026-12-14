@@ -122,38 +122,45 @@ def _goal_transitions() -> TrainingBatch:
 
 
 def test_sd_sac_learns_to_advance_to_a_delayed_goal(subtests: pytest.Subtests) -> None:
-    batch = _goal_transitions()
-    oracle = _soft_values()
-    states = torch.eye(2)
-    for objective in ("sac", "soft_q_forward_kl"):
+    cases = {
+        "sac": SDSACOptions(actor_objective="sac", entropy_coefficient=0.05),
+        "forward KL": SDSACOptions(actor_objective="soft_q_forward_kl", entropy_coefficient=0.05),
+        "entropy matched": SDSACOptions(
+            actor_objective="soft_q_forward_kl",
+            actor_temperature="entropy_matched",
+            target_entropy=0.1,
+            backup_entropy_coefficient=0.0,
+        ),
+    }
+    for objective, options in cases.items():
         with subtests.test(objective=objective):
-            learner = _goal_learner({"actor_objective": objective, "entropy_coefficient": 0.05})
+            learner = _goal_learner(options)
+            batch = _goal_transitions()
             for _ in range(256):
                 learner.update(batch)
-            for critic in (learner.model.q1, learner.model.q2):
-                actual = critic(states).detach()
-                torch.testing.assert_close(actual, oracle, atol=0.015, rtol=0)
-                assert actual[0, 0].item() > 0.6
-                assert actual[1, 1].item() == pytest.approx(1.0, abs=0.01)
             policy = learner.policy()
+            states = torch.eye(2)
             assert [policy.act(state, PolicyMode.EVALUATION) for state in states] == [1, 1]
+            if options.get("actor_temperature") == "entropy_matched":
+                _check_matched_backup_and_resume(learner, options, batch)
+            else:
+                _check_soft_values(learner, states)
 
 
-def test_entropy_matched_variant_jointly_learns_critics_and_actor() -> None:
-    """Exercise full updates, not actor fitting against an assumed-correct critic."""
-    options = SDSACOptions(
-        actor_objective="soft_q_forward_kl",
-        actor_temperature="entropy_matched",
-        target_entropy=0.1,
-        backup_entropy_coefficient=0.0,
-    )
-    learner = _goal_learner(options)
+def _check_soft_values(learner: StableDiscreteSoftActorCritic, states: torch.Tensor) -> None:
+    oracle = _soft_values()
+    for critic in (learner.model.q1, learner.model.q2):
+        actual = critic(states).detach()
+        torch.testing.assert_close(actual, oracle, atol=0.015, rtol=0)
+        assert actual[0, 0].item() > 0.6
+        assert actual[1, 1].item() == pytest.approx(1.0, abs=0.01)
+
+
+def _check_matched_backup_and_resume(
+    learner: StableDiscreteSoftActorCritic, options: SDSACOptions, batch: TrainingBatch
+) -> None:
     model = learner.model
-    states = torch.eye(2)
-    batch = _goal_transitions()
     next_states = batch.next_observations
-    for _ in range(256):
-        learner.update(batch)
     with torch.no_grad():
         logs = model.actor.log_probabilities(next_states)
         next_values = (
@@ -163,8 +170,6 @@ def test_entropy_matched_variant_jointly_learns_critics_and_actor() -> None:
         for critic in (model.q1, model.q2):
             actual = critic(batch.observations).gather(1, batch.actions[:, None]).flatten()
             torch.testing.assert_close(actual, bellman, atol=0.025, rtol=0)
-    policy = learner.policy()
-    assert [policy.act(state, PolicyMode.EVALUATION) for state in states] == [1, 1]
     restored = _goal_learner(options)
     restored.load_state_dict(deepcopy(learner.state_dict()))
     expected_metrics, expected_priorities = learner.update(batch)

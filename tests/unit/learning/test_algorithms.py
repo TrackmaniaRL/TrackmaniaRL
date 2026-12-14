@@ -189,15 +189,29 @@ def _assert_tqc_update(case: _TqcCase) -> None:
     assert (learner.alpha_optimizer is not None) is case.learn_alpha
 
 
-def test_tqc_updates_across_target_quantile_shapes() -> None:
+def test_tqc_truncates_and_trains_the_target_quantiles(subtests: pytest.Subtests) -> None:
+    with subtests.test(target="global mixture"):
+        _check_global_quantile_drop()
+    with subtests.test(target="pairwise Huber loss"):
+        _check_quantile_huber_gradient()
+    _check_target_settings(subtests)
+    for case in _TQC_CASES:
+        with subtests.test(critic_count=case.critic_count, quantiles=case.quantile_count):
+            _assert_tqc_update(case)
+
+
+def _check_quantile_huber_gradient() -> None:
     predictions = torch.tensor([[0.0, 2.0]], requires_grad=True)
     loss = quantile_huber_loss(predictions, torch.ones(1, 1))
     torch.testing.assert_close(loss, torch.tensor([0.125]))
     (gradient,) = torch.autograd.grad(loss, predictions)
     torch.testing.assert_close(gradient, torch.tensor([[-0.125, 0.125]]))
+
+
+def _check_target_settings(subtests: pytest.Subtests) -> None:
     for invalid in (True, 1.1, torch.inf, torch.nan):
         options: dict[str, Any] = {"top_quantiles_to_drop_per_critic": invalid}
-        with pytest.raises(ValueError, match="integer"):
+        with subtests.test(drop_count=invalid), pytest.raises(ValueError, match="integer"):
             TruncatedQuantileCritic(**options)
     for cls in (SoftActorCritic, TruncatedQuantileCritic):
         for key in ("target_entropy", "entropy_coefficient", "learning_rate", "target_tau"):
@@ -207,8 +221,6 @@ def test_tqc_updates_across_target_quantile_shapes() -> None:
                     cls(**options)
         with pytest.raises(ValueError, match="float32"):
             cls(entropy_coefficient=1e-50)
-    for case in _TQC_CASES:
-        _assert_tqc_update(case)
 
 
 _CPU = {"device": "cpu"}
@@ -253,7 +265,7 @@ def _assert_quantile_drop(critic_count: int, quantile_count: int, drop_count: in
     torch.testing.assert_close(truncated, quantiles[:, :expected_count])
 
 
-def test_tqc_drops_the_configured_number_of_quantiles_per_critic() -> None:
+def _check_global_quantile_drop() -> None:
     # Both highest quantiles belong to the same critic. Per-critic sorting
     # or global descending order would retain at least one of them.
     batch = continuous_batch(_batch(BatchKind.CONTINUOUS, 1))

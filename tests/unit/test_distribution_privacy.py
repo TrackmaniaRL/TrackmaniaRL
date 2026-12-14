@@ -10,13 +10,10 @@ import pytest
 from scripts.distribution_privacy import validate_archive_privacy, validate_member
 
 
-def test_distribution_excludes_private_or_unsafe_paths(subtests: pytest.Subtests) -> None:
+def test_distribution_member_privacy(subtests: pytest.Subtests) -> None:
     for name in (".env.production", "a/.aws/config", "x/model.pt", "../outside.txt"):
         with subtests.test(path=name), pytest.raises(RuntimeError):
             validate_member(name, b"")
-
-
-def test_distribution_redacts_sensitive_members(subtests: pytest.Subtests) -> None:
     token = "ghp_" + "a" * 36
     private = b"C:" + b"/Users/" + b"example-account/private"
     content = b"WANDB_API_KEY=" + b"example-value" * 4 + b"\n"
@@ -30,14 +27,16 @@ def test_distribution_redacts_sensitive_members(subtests: pytest.Subtests) -> No
                 validate_member(name, value)
             assert redacted not in str(failure.value)
 
+    for name, template in (
+        (".env-example", b"WANDB_API_KEY=\n"),
+        ("settings.yaml", b"WANDB_API_KEY=${WANDB_API_KEY}\n"),
+        ("workflow.yml", b"GH_TOKEN: ${{ github.token }}\n"),
+    ):
+        with subtests.test(template=name):
+            validate_member(name, template)
 
-def test_distribution_allows_unpopulated_templates() -> None:
-    validate_member(".env-example", b"WANDB_API_KEY=\n")
-    validate_member("settings.yaml", b"WANDB_API_KEY=${WANDB_API_KEY}\n")
-    validate_member("workflow.yml", b"GH_TOKEN: ${{ github.token }}\n")
 
-
-def test_distribution_rejects_archive_links(tmp_path: Path) -> None:
+def _check_archive_links(tmp_path: Path) -> None:
     archive = tmp_path / "linked.tar.gz"
     with tarfile.open(archive, "w:gz") as sdist:
         member = tarfile.TarInfo("package/link")
@@ -48,9 +47,11 @@ def test_distribution_rejects_archive_links(tmp_path: Path) -> None:
         validate_archive_privacy(archive)
 
 
-def test_archive_privacy_checks_metadata_and_collisions(
+def test_archive_privacy_rejects_links_sensitive_metadata_and_collisions(
     tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
+    with subtests.test(kind="sdist", case="link"):
+        _check_archive_links(tmp_path)
     for kind in ("wheel", "sdist"):
         archive = tmp_path / kind
         with subtests.test(kind=kind, case="metadata"):

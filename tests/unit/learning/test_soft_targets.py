@@ -106,10 +106,14 @@ def _check_sd_sac_comparison(tmp_path: Path) -> None:
         run.logger.close()
 
 
-def test_soft_target_includes_entropy_and_rejects_long_returns(subtests: pytest.Subtests) -> None:
+def test_soft_targets_use_one_step_entropy_and_mask_inactive_bootstraps(
+    subtests: pytest.Subtests,
+) -> None:
     for name in _CONTINUOUS:
-        with subtests.test(learner=name):
+        with subtests.test(learner=name, target="one-step entropy"):
             _check_soft_target(name)
+        with subtests.test(learner=name, target="invalid continuation"):
+            _check_bootstrap_mask(name)
 
 
 def _check_soft_target(name: str) -> None:
@@ -143,7 +147,7 @@ def _check_soft_target(name: str) -> None:
     torch.testing.assert_close(targets.sort().values, torch.tensor([0.0, 0.18]))
 
 
-def test_invalid_continuation_is_ignored_only_without_bootstrap(subtests: pytest.Subtests) -> None:
+def _check_bootstrap_mask(name: str) -> None:
     def poison_first_row(_module: nn.Module, _inputs: Any, values: torch.Tensor) -> torch.Tensor:
         values[0] = torch.nan
         return values
@@ -154,27 +158,25 @@ def test_invalid_continuation_is_ignored_only_without_bootstrap(subtests: pytest
         truncated=torch.tensor([False, True]),
         bootstrap_discounts=torch.tensor([0.0, 0.9]),
     )
-    for name in _CONTINUOUS:
-        with subtests.test(learner=name):
-            learner = _learner(name)
-            learner.setup({"seed": 17})
-            target = learner.target_model
-            critics = target.critics if hasattr(target, "critics") else (target.q1, target.q2)
-            for critic in critics:
-                critic.register_forward_hook(poison_first_row)
-            invalid = replace(
-                batch,
-                terminated=batch.truncated,
-                truncated=batch.terminated,
-                bootstrap_discounts=batch.bootstrap_discounts.flip(0),
-            )
-            before = deepcopy(learner.model.state_dict())
-            with pytest.raises(FloatingPointError, match="bootstrap target"):
-                learner.update(invalid)
-            torch.testing.assert_close(learner.model.state_dict(), before, rtol=0, atol=0)
-            assert not learner.critic_optimizer.state
-            metrics, _ = learner.update(batch)
-            assert torch.isfinite(torch.tensor(metrics["loss/critic"]))
+    learner = _learner(name)
+    learner.setup({"seed": 17})
+    target = learner.target_model
+    critics = target.critics if hasattr(target, "critics") else (target.q1, target.q2)
+    for critic in critics:
+        critic.register_forward_hook(poison_first_row)
+    invalid = replace(
+        batch,
+        terminated=batch.truncated,
+        truncated=batch.terminated,
+        bootstrap_discounts=batch.bootstrap_discounts.flip(0),
+    )
+    before = deepcopy(learner.model.state_dict())
+    with pytest.raises(FloatingPointError, match="bootstrap target"):
+        learner.update(invalid)
+    torch.testing.assert_close(learner.model.state_dict(), before, rtol=0, atol=0)
+    assert not learner.critic_optimizer.state
+    metrics, _ = learner.update(batch)
+    assert torch.isfinite(torch.tensor(metrics["loss/critic"]))
 
 
 def test_opposing_critic_residuals_keep_replay_mass(subtests: pytest.Subtests) -> None:
@@ -214,7 +216,7 @@ def _check_critic_priorities(name: str) -> None:
     )
 
 
-def test_actor_failure_restores_critic_trainability() -> None:
+def _check_critic_trainability_after_failure() -> None:
     model = ContinuousModel()
     next(model.q1.parameters()).requires_grad_(False)
     before = [parameter.requires_grad for parameter in model.parameters()]
@@ -225,11 +227,12 @@ def test_actor_failure_restores_critic_trainability() -> None:
     assert [parameter.requires_grad for parameter in model.parameters()] == before
 
 
-def test_actor_update_leaves_frozen_critics_unchanged(subtests: pytest.Subtests) -> None:
-    batch = continuous_batch(_batch(BatchKind.CONTINUOUS))
+def test_actor_update_preserves_critic_trainability(subtests: pytest.Subtests) -> None:
+    with subtests.test(outcome="actor failure"):
+        _check_critic_trainability_after_failure()
     for name in _CONTINUOUS:
-        with subtests.test(learner=name):
-            _check_actor_gradients(name, batch)
+        with subtests.test(learner=name, outcome="completed update"):
+            _check_actor_gradients(name, continuous_batch(_batch(BatchKind.CONTINUOUS)))
 
 
 def _check_actor_gradients(name: str, prepared: SACBatch) -> None:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from trackmaniarl.evaluation import EvaluationResult, aggregate_results
 from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator, _EpisodeState
 from trackmaniarl.trackmania.evaluation_observability import EvaluationObservability
@@ -47,36 +49,36 @@ def test_camera_missing_measurements_are_not_counted_as_zero_and_tails_are_per_e
     assert metrics["eval/issued_pedal_coverage"] == 3002 / 3003
 
 
-def test_collision_signal_and_finish_are_independent() -> None:
-    state = _EpisodeState(steps=1)
-    TrackmaniaEvaluator._record_outcome(
-        state, {"collision": True, "race_time_ms": 500, "progress_pct": 12}
-    )
-    state.steps = 2
-    TrackmaniaEvaluator._record_outcome(
-        state, {"collision": False, "termination_reason": "finished", "race_time_ms": 1000}
-    )
-    assert state.finished
-    assert state.crashed
-    assert state.collision_signal_observed_steps == 2
-    assert state.collision_signal_positive_steps == 1
-    assert state.collision_signal_first_step == 1
-    assert state.collision_signal_first_race_time_s == 0.5
-    assert state.collision_signal_first_progress_pct == 12
-    assert state.crash_terminal_reason is None
+def test_collision_signal_coverage_is_independent_of_termination(subtests: pytest.Subtests) -> None:
+    with subtests.test(outcome="finish after collision"):
+        state = _EpisodeState(steps=1)
+        TrackmaniaEvaluator._record_outcome(
+            state, {"collision": True, "race_time_ms": 500, "progress_pct": 12}
+        )
+        state.steps = 2
+        TrackmaniaEvaluator._record_outcome(
+            state, {"collision": False, "termination_reason": "finished", "race_time_ms": 1000}
+        )
+        assert state.finished
+        assert state.crashed
+        assert state.collision_signal_observed_steps == 2
+        assert state.collision_signal_positive_steps == 1
+        assert state.collision_signal_first_step == 1
+        assert state.collision_signal_first_race_time_s == 0.5
+        assert state.collision_signal_first_progress_pct == 12
+        assert state.crash_terminal_reason is None
 
-
-def test_missing_signal_is_not_reported_as_observed_and_terminal_is_separate() -> None:
-    state = _EpisodeState(steps=1)
-    TrackmaniaEvaluator._record_outcome(state, {"termination_reason": "off_track"})
-    assert state.crashed
-    assert state.crash_terminal_reason == "off_track"
-    assert state.collision_signal_observed_steps == 0
-    result = EvaluationResult(
-        False, None, True, 0.0, 0.0, 0.0, steps=1, crash_terminal_reason="off_track"
-    )
-    metrics = aggregate_results([result])
-    assert metrics["eval/crash_rate"] == 1
-    assert metrics["eval/collision_signal_observed_fraction"] == 0
-    assert metrics["eval/collision_signal_coverage_complete"] == 0
-    assert metrics["eval/crash_terminal_rate"] == 1
+    with subtests.test(outcome="off track without a signal"):
+        state = _EpisodeState(steps=1)
+        TrackmaniaEvaluator._record_outcome(state, {"termination_reason": "off_track"})
+        assert state.crashed
+        assert state.crash_terminal_reason == "off_track"
+        assert state.collision_signal_observed_steps == 0
+        result = EvaluationResult(
+            False, None, True, 0.0, 0.0, 0.0, steps=1, crash_terminal_reason="off_track"
+        )
+        metrics = aggregate_results([result])
+        assert metrics["eval/crash_rate"] == 1
+        assert metrics["eval/collision_signal_observed_fraction"] == 0
+        assert metrics["eval/collision_signal_coverage_complete"] == 0
+        assert metrics["eval/crash_terminal_rate"] == 1

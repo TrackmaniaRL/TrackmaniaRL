@@ -247,10 +247,15 @@ def test_zero_credit_refresh_admits_next_chunk(tmp_path: Path) -> None:
         coordinator.run.logger.close()
 
 
-@pytest.mark.parametrize("failure", ["ingest", "actor_step"])
 def test_interrupt_keeps_coherent_baseline_and_replays_wal_once(
-    tmp_path: Path, failure: str, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
+    for failure in ("ingest", "actor_step"):
+        with subtests.test(interruption=failure), pytest.MonkeyPatch.context() as patch:
+            _assert_wal_recovery(tmp_path / failure, failure, patch)
+
+
+def _assert_wal_recovery(tmp_path: Path, failure: str, monkeypatch: pytest.MonkeyPatch) -> None:
     spec = _settings(tmp_path, total_transitions=4)
     coordinator = _coordinator(spec)
 

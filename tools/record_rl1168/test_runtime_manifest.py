@@ -9,7 +9,7 @@ import pytest
 from tools.record_rl1168 import runtime
 
 
-def test_manifest_replacement_between_qualification_and_training_fails(tmp_path, monkeypatch):
+def test_training_requires_the_qualified_manifest_sha(tmp_path, monkeypatch, subtests):
     disk_usage = namedtuple("DiskUsage", "total used free")
     monkeypatch.setattr(runtime.shutil, "disk_usage", lambda _: disk_usage(10**12, 0, 10**12))
     source = tmp_path / "source"
@@ -37,20 +37,17 @@ def test_manifest_replacement_between_qualification_and_training_fails(tmp_path,
         qualified["manifest_sha256"]
         == hashlib.sha256((qualification / "assets.json").read_bytes()).hexdigest()
     )
-    # Even a manifest with otherwise correct asset hashes must not be re-pinned.
-    manifest.write_text(json.dumps({**original, "new_metadata": True}), encoding="utf-8")
-    training = tmp_path / "training"
-    training.mkdir()
-    with pytest.raises(ValueError, match="source asset manifest SHA mismatch"):
-        runtime.isolate_runtime(config, training)
-    assert not (training / "runtime").exists()
-    assert not (training / "assets.json").exists()
-
-
-def test_missing_original_manifest_sha_fails_closed(tmp_path):
-    manifest = tmp_path / "assets.json"
-    manifest.write_text("{}", encoding="utf-8")
-    with pytest.raises(ValueError, match="source asset manifest SHA mismatch"):
-        runtime.isolate_runtime(
-            {"runtime_root": str(tmp_path), "manifest": str(manifest)}, tmp_path
-        )
+    unpinned = config.copy()
+    del unpinned["manifest_sha256"]
+    for case, settings, data in (
+        ("missing hash", unpinned, original),
+        ("modified manifest", config, {**original, "new_metadata": True}),
+    ):
+        with subtests.test(case=case):
+            manifest.write_text(json.dumps(data), encoding="utf-8")
+            training = tmp_path / case
+            training.mkdir()
+            with pytest.raises(ValueError, match="source asset manifest SHA mismatch"):
+                runtime.isolate_runtime(settings, training)
+            assert not (training / "runtime").exists()
+            assert not (training / "assets.json").exists()

@@ -20,35 +20,31 @@ class LearnerTests(unittest.TestCase):
             self.addCleanup(torch.set_num_threads, threads)
             torch.set_num_threads(1)
 
-    def test_zero_retention_is_pure_td_even_with_demonstrations(self):
-        learner = Learner(
-            {"state": build_model().state_dict(), "BC_updates": 0},
-            device="cpu",
-            retention_weight=0.0,
-        )
-        x = torch.randn(160, 47)
-        y = torch.arange(160) % 68
-        learner.demo = (x, y)
-        for i in range(160):
-            learner.add(x[i].numpy(), int(y[i]), 0.1, x[i].numpy(), i == 159)
-        metrics = learner.update()
-        assert learner.imitation_updates == 0
-        assert metrics["auxiliary_weight"] == 0.0
-        assert metrics["auxiliary_margin"] == 0.0
-        assert learner.learner.update_count == 1
-
-    def test_joint_retention_has_only_one_adam_step(self):
-        learner = Learner({"state": build_model().state_dict(), "BC_updates": 0}, device="cpu")
-        x = torch.randn(160, 47)
-        y = torch.arange(160) % 68
-        learner.demo = (x, y)
-        for i in range(160):
-            learner.add(x[i].numpy(), int(y[i]), 0.1, x[i].numpy(), i == 159)
-        optimizer = learner.learner.optimizer
-        with patch.object(optimizer, "step", wraps=optimizer.step) as step:
-            learner.update()
-            assert step.call_count == 1
-        assert learner.imitation_updates == 1
+    def test_retention_changes_imitation_without_adding_an_optimizer_step(self):
+        for mode, options, expected_updates in (
+            ("pure_td", {"retention_weight": 0.0}, 0),
+            ("joint", {}, 1),
+        ):
+            with self.subTest(mode=mode):
+                learner = Learner(
+                    {"state": build_model().state_dict(), "BC_updates": 0},
+                    device="cpu",
+                    **options,
+                )
+                x = torch.randn(160, 47)
+                y = torch.arange(160) % 68
+                learner.demo = (x, y)
+                for i in range(160):
+                    learner.add(x[i].numpy(), int(y[i]), 0.1, x[i].numpy(), i == 159)
+                optimizer = learner.learner.optimizer
+                with patch.object(optimizer, "step", wraps=optimizer.step) as step:
+                    metrics = learner.update()
+                assert step.call_count == 1
+                assert learner.learner.update_count == 1
+                assert learner.imitation_updates == expected_updates
+                if mode == "pure_td":
+                    assert metrics["auxiliary_weight"] == 0.0
+                    assert metrics["auxiliary_margin"] == 0.0
 
     def test_failed_candidate_cannot_replace_proven_actor(self):
         learner = Learner({"state": build_model().state_dict(), "BC_updates": 0}, device="cpu")

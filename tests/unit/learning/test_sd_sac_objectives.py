@@ -25,7 +25,18 @@ class FixedValues(nn.Module):
         return self.values.expand(len(observations), -1)
 
 
-def test_actor_gradient_matches_scalar_objective_without_a_critic_graph() -> None:
+def test_actor_gradients_follow_the_objective_without_training_critics(
+    subtests: pytest.Subtests,
+) -> None:
+    with subtests.test(objective="SAC with behavior entropy penalty"):
+        _check_scalar_actor_gradient()
+    with subtests.test(objective="forward KL", limit="saturated logits"):
+        _check_saturated_actor_gradient()
+    with subtests.test(objective="forward KL", limit="float32 temperature"):
+        _check_temperature_limits(subtests)
+
+
+def _check_scalar_actor_gradient() -> None:
     model = nn.Module()
     model.actor = CategoricalActor(nn.Identity(), 4, 3)
     model.q1 = FixedValues([0.0, 0.1, 0.04])
@@ -85,7 +96,7 @@ def test_auxiliary_loss_restores_terminal_gradient_when_clipping_blocks_td() -> 
     assert float(model.q2.values.grad[0]) == 40
 
 
-def test_float32_temperature_limits_and_forward_kl_gradient(subtests: pytest.Subtests) -> None:
+def _check_temperature_limits(subtests: pytest.Subtests) -> None:
     for value in (1e-50, 1e50, torch.finfo(torch.float32).max):
         with subtests.test(invalid_temperature=value), pytest.raises(ValueError, match="float32"):
             SDSACConfig(entropy_coefficient=value).validate()
@@ -137,7 +148,7 @@ def test_only_true_terminal_rows_ignore_invalid_continuation_in_mixed_batch() ->
     assert (targets[~terminal] > batch.rewards[~terminal]).all()
 
 
-def test_saturated_forward_kl_has_a_gradient_toward_the_missed_best_action() -> None:
+def _check_saturated_actor_gradient() -> None:
     model = nn.Module()
     model.actor = CategoricalActor(nn.Identity(), 4, 3)
     model.q1, model.q2 = FixedValues([0, 0, 1.0]), FixedValues([0, 0, 1.0])

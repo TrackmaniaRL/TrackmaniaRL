@@ -19,8 +19,20 @@ def _check_driver_free(project: Path) -> None:
     assert sources["torch"] == {"index": "pytorch-cpu"}
 
 
-def test_keyboard_project_uses_digital_controls_for_every_profile(tmp_path: Path) -> None:
-    project = tmp_path / "my-agent"
+def test_project_control_dependencies_match_the_template_and_backend(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], subtests: pytest.Subtests
+) -> None:
+    with subtests.test(template="trackmania", control="gamepad"):
+        _check_default_gamepad(tmp_path / "gamepad", capsys)
+    with subtests.test(template="trackmania", control="keyboard"):
+        _check_keyboard_profiles(tmp_path / "keyboard")
+    with subtests.test(template="starter"):
+        project = create_project(tmp_path / "demo", "demo")
+        _check_driver_free(project)
+        assert "ViGEmBus" not in (project / "README.md").read_text(encoding="utf-8")
+
+
+def _check_keyboard_profiles(project: Path) -> None:
     entrypoint(
         [
             "init",
@@ -61,10 +73,7 @@ def test_keyboard_project_uses_digital_controls_for_every_profile(tmp_path: Path
         assert components.learner.kwargs["execution"]["device"] == "cpu"
 
 
-def test_trackmania_default_preserves_pinned_gamepad_and_warns_before_sync(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    project = tmp_path / "my-agent"
+def _check_default_gamepad(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
     entrypoint(["init", str(project), "--template", "trackmania", "--device", "cpu"])
     output = capsys.readouterr().out
     assert output.index("ViGEmBus") < output.index("uv sync")
@@ -79,12 +88,6 @@ def test_trackmania_default_preserves_pinned_gamepad_and_warns_before_sync(
     config = TrackmaniaEnvironmentConfig.model_validate(environment.kwargs["config"])
     assert config.control_backend == config.restart_input == "gamepad"
     assert config.demonstration_control_aggregation
-
-
-def test_default_starter_has_no_virtual_controller(tmp_path: Path) -> None:
-    project = create_project(tmp_path / "demo", "demo")
-    _check_driver_free(project)
-    assert "ViGEmBus" not in (project / "README.md").read_text(encoding="utf-8")
 
 
 def test_invalid_control_fails_before_writing(tmp_path: Path) -> None:

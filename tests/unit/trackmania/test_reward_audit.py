@@ -90,8 +90,8 @@ def test_invalid_measurements_and_factors_cannot_bias_the_comparison(
     for factor in (math.nan, math.inf, -1):
         with subtests.test(factor=factor), pytest.raises(ValueError, match="factors"):
             audit([episode], factors=[factor])
-
-
-def test_unknown_clock_or_only_failed_attempts_cannot_produce_a_ranking() -> None:
-    with pytest.raises(ValueError, match="No completed laps"):
+    with (
+        subtests.test(measurements="unknown clock and failed attempts"),
+        pytest.raises(ValueError, match="No completed laps"),
+    ):
         audit([{"finished": 1, "finish_time_s": 33}, {"finished": 0}])

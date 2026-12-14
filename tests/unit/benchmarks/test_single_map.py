@@ -517,8 +517,22 @@ def test_evaluated_checkpoint_digest_must_match_even_after_rehashing(tmp_path: P
         aggregate_registry(path)
 
 
-@pytest.mark.parametrize("change", ["mask", "interval", "repeat", "seed"])
-def test_plan_binds_evaluation_protocol_independently_of_seed(tmp_path: Path, change: str) -> None:
+def test_plan_binds_evaluation_protocol_independently_of_seed(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    for change in ("mask", "interval", "repeat", "seed"):
+        with subtests.test(change=change):
+            case = tmp_path / change
+            case.mkdir()
+            path = _change_evaluation_protocol(case, change)
+            if change == "seed":
+                assert aggregate_registry(path)["plan_matched"]
+            else:
+                with pytest.raises(ValueError, match="evaluation protocol"):
+                    aggregate_registry(path)
+
+
+def _change_evaluation_protocol(tmp_path: Path, change: str) -> Path:
     path = _planned_registry(tmp_path)
     registry = json.loads(path.read_text())
     manifest_path = tmp_path / "manifest.json"
@@ -540,8 +554,4 @@ def test_plan_binds_evaluation_protocol_independently_of_seed(tmp_path: Path, ch
     evaluation = json.loads((tmp_path / "evaluation.json").read_text())
     evaluation["benchmark_manifest_sha256"] = digest
     _update_evaluation(path, evaluation)
-    if change == "seed":
-        assert aggregate_registry(path)["plan_matched"]
-    else:
-        with pytest.raises(ValueError, match="evaluation protocol"):
-            aggregate_registry(path)
+    return path

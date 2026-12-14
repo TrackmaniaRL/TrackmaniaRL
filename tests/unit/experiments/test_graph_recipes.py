@@ -72,10 +72,15 @@ def _check_outputs(model: CompositeValueModel, frames: dict[str, torch.Tensor]) 
     torch.testing.assert_close(scores, quantiles.mean(dim=1))
 
 
-@pytest.mark.parametrize(
-    ("name", "head"), [("graph-qr-v1", FixedQuantileHead), ("graph-iqn-v1", ImplicitQuantileHead)]
-)
-def test_graph_recipe_learns_from_uniform_replay(tmp_path: Path, name: str, head: type) -> None:
+def test_graph_recipe_learns_from_uniform_replay(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    for name, head in (("graph-qr-v1", FixedQuantileHead), ("graph-iqn-v1", ImplicitQuantileHead)):
+        with subtests.test(recipe=name):
+            case = tmp_path / name
+            case.mkdir()
+            _check_graph_recipe(case, name, head)
+
+
+def _check_graph_recipe(tmp_path: Path, name: str, head: type) -> None:
     spec = _recipe(tmp_path, name)
     run = resolve_run(spec, base_dir=tmp_path)
     try:

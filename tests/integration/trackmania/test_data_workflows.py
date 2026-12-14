@@ -25,8 +25,17 @@ from trackmaniarl.trackmania.imitation_learning import RecoveryProvenance
 from trackmaniarl.trackmania.trajectory_optimization import TrajectorySchedule
 
 
-@pytest.mark.parametrize("teacher_probability", [0, 1])
 def test_dagger_routes_actions_resets_episodes_and_trains_bc(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    for driver, probability in (("student", 0), ("teacher", 1)):
+        with subtests.test(driver=driver), pytest.MonkeyPatch.context() as patch:
+            root = tmp_path / driver
+            root.mkdir()
+            _assert_dagger_training(root, patch, probability)
+
+
+def _assert_dagger_training(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, teacher_probability: int
 ) -> None:
     config = bc_config(base_config(tmp_path))
@@ -190,10 +199,21 @@ def test_trajectory_command_persists_resumes_and_reports_unmet_target(
     assert len(environments[1].actions) > len(demo.actions)
 
 
-@pytest.mark.parametrize("changed", ["actions", "interval"])
 def test_dagger_rejects_mismatched_policy_before_environment_creation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
 ) -> None:
+    def forbidden(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("invalid BC policy reached the environment factory")
+
+    monkeypatch.setattr(OpenPlanetEnvironmentFactory, "create", forbidden)
+    for changed, expected in (("actions", "ordered action IDs"), ("interval", "sensor contract")):
+        with subtests.test(changed=changed):
+            root = tmp_path / changed
+            root.mkdir()
+            _assert_policy_rejected(root, changed, expected)
+
+
+def _assert_policy_rejected(tmp_path: Path, changed: str, expected: str) -> None:
     config = bc_config(base_config(tmp_path))
     config["components"]["learner"]["kwargs"]["execution"] = {"device": "cpu"}
     path = save_config(tmp_path, config)
@@ -220,10 +240,5 @@ def test_dagger_rejects_mismatched_policy_before_environment_creation(
     finally:
         run.logger.close()
 
-    def forbidden(*args: Any, **kwargs: Any) -> None:
-        pytest.fail("invalid BC policy reached the environment factory")
-
-    monkeypatch.setattr(OpenPlanetEnvironmentFactory, "create", forbidden)
-    expected = "ordered action IDs" if changed == "actions" else "sensor contract"
     with pytest.raises(ValueError, match=expected):
         entrypoint(["dagger-collect", str(path), str(policy), str(demo), str(tmp_path / "out.npz")])

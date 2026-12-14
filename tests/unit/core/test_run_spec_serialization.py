@@ -46,18 +46,20 @@ def _run_payload() -> dict[str, object]:
     }
 
 
-def test_run_spec_is_frozen_and_round_trips_through_yaml(tmp_path: Path) -> None:
+def test_run_spec_round_trip_requires_a_supported_api_version(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    for version in ({}, {"api_version": "1.0"}):
+        with (
+            subtests.test(version=version.get("api_version")),
+            pytest.raises(ValidationError, match="api_version"),
+        ):
+            RunSpec.model_validate({**version, **_run_payload()})
+
     spec = RunSpec.model_validate({"api_version": "2.0", **_run_payload()})
     path = tmp_path / "run.yaml"
     path.write_text(spec.to_yaml(), encoding="utf-8")
     assert RunSpec.from_yaml(path) == spec
-
-
-def test_run_spec_requires_explicit_supported_api_version() -> None:
-    with pytest.raises(ValidationError, match="api_version"):
-        RunSpec.model_validate(_run_payload())
-    with pytest.raises(ValidationError, match="api_version"):
-        RunSpec.model_validate({"api_version": "1.0", **_run_payload()})
 
 
 def test_public_numeric_specs_reject_non_finite_values() -> None:

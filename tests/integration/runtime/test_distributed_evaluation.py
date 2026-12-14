@@ -182,7 +182,16 @@ def _interrupted_trials(failure_at: int) -> list[dict[str, Any]]:
     return rows
 
 
-def test_no_finish_profiles_report_peak_progress_separately_from_final(tmp_path: Path) -> None:
+def test_failure_progress_reports_only_measured_attempts(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(measurements="peak and final"):
+        _assert_peak_and_final_progress(tmp_path)
+    with subtests.test(measurements="missing or technical"):
+        _assert_failure_progress_exclusions()
+
+
+def _assert_peak_and_final_progress(tmp_path: Path) -> None:
     events: list[tuple[str, dict[str, Any]]] = []
     ingestor = _EvaluationIngestor(_evaluation_coordinator(tmp_path, events, []))
     first = {
@@ -229,7 +238,7 @@ def _evaluation_stop_coordinator() -> Coordinator:
     return coordinator
 
 
-def test_failure_progress_excludes_technical_slots_and_missing_measurements() -> None:
+def _assert_failure_progress_exclusions() -> None:
     from trackmaniarl.distributed.coordinator_evaluation import _evaluation_batch_stats
     from trackmaniarl.observability.wandb_metrics import _evaluation_metrics
 

@@ -170,8 +170,17 @@ def test_close_all_cancels_pending_step_with_zero_admission_and_scoped_cleanup(
         unrelated.wait(timeout=5)
 
 
-@pytest.mark.parametrize("seed", [102, 104])
-def test_timeout_or_worker_death_recovers_only_its_supervisor(tmp_path: Path, seed: int) -> None:
+def test_timeout_or_worker_death_recovers_only_its_supervisor(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    for failure, seed in (("timeout", 102), ("worker_death", 104)):
+        with subtests.test(failure=failure):
+            root = tmp_path / failure
+            root.mkdir()
+            _check_supervisor_recovery(root, seed)
+
+
+def _check_supervisor_recovery(tmp_path: Path, seed: int) -> None:
     pool = _pool(tmp_path, 1).open()
     pool.prepare_many({0: {"seed": seed}})
     pool.request_timeout_s = 0.6

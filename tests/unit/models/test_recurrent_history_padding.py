@@ -10,8 +10,15 @@ from trackmaniarl.models.composite import BatchLayout
 from trackmaniarl.models.temporal import ZeroGatedResidualGruTemporalCore
 
 
-@pytest.mark.parametrize("burn_in", [0, 5])
-def test_missing_history_matches_live_steps_and_preserves_gradients(burn_in: int) -> None:
+def test_missing_history_matches_live_steps_and_preserves_gradients(
+    subtests: pytest.Subtests,
+) -> None:
+    for burn_in in (0, 5):
+        with subtests.test(burn_in=burn_in):
+            _assert_masked_history(burn_in)
+
+
+def _assert_masked_history(burn_in: int) -> None:
     torch.manual_seed(7)
     model = _recurrent_value_model("gru")
     padding = [0, 1, 4, 7]

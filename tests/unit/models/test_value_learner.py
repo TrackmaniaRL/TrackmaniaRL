@@ -150,9 +150,11 @@ def _assert_mixed_bootstrap_priorities(kind: str, *, rescale: bool) -> None:
     ).all()
 
 
-def test_selected_action_priorities_use_quantile_axis_and_bootstrap_mask(
+def test_priorities_require_matching_ids_and_valid_bootstrap_values(
     subtests: pytest.Subtests,
 ) -> None:
+    with subtests.test(case="bad priority IDs abort before backward"):
+        _check_priority_id_guard()
     for kind in ("scalar", "qr", "iqn", "fqf"):
         with subtests.test(head=kind, case="quantile axis"):
             _assert_selected_action_priorities_use_quantile_axis(kind)
@@ -161,7 +163,7 @@ def test_selected_action_priorities_use_quantile_axis_and_bootstrap_mask(
                 _assert_mixed_bootstrap_priorities(kind, rescale=rescale)
 
 
-def test_invalid_priority_ids_abort_before_backward_or_optimizer_step() -> None:
+def _check_priority_id_guard() -> None:
     learner = DiscreteValueLearner(_scalar_model())
     learner.setup({"seed": 7})
     batch = _sequence_batch()

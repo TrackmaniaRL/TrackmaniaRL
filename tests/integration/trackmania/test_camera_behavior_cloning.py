@@ -93,18 +93,38 @@ def _prepare(tmp_path: Path) -> tuple[Path, Path]:
     return config_path, demos
 
 
-def test_camera_accepts_explicit_canonical_actions_only_in_table_order(tmp_path: Path) -> None:
+def test_recording_contract_requires_canonical_actions_and_measured_fixed_capture(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     path = _prepare_config(tmp_path)
     canonical = recording_contract(path)
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
-    settings = config["components"]["environment"]["kwargs"]["config"]
-    settings["compact_action_ids"] = list(range(78))
-    path.write_text(yaml.safe_dump(config), encoding="utf-8")
-    assert recording_contract(path) == canonical
-    settings["compact_action_ids"].reverse()
-    path.write_text(yaml.safe_dump(config), encoding="utf-8")
-    with pytest.raises(ValueError, match="canonical"):
-        recording_contract(path)
+    environment = config["components"]["environment"]
+    settings = environment["kwargs"]["config"]
+    with subtests.test(actions="explicit canonical order"):
+        settings["compact_action_ids"] = list(range(78))
+        explicit = tmp_path / "canonical.yaml"
+        explicit.write_text(yaml.safe_dump(config), encoding="utf-8")
+        assert recording_contract(explicit) == canonical
+    for option, message in (
+        ("reversed_actions", "canonical"),
+        ("issued_commands", "issued commands"),
+        ("window_capture", "fixed capture"),
+    ):
+        with subtests.test(option=option):
+            config = yaml.safe_load(path.read_text(encoding="utf-8"))
+            kwargs = config["components"]["environment"]["kwargs"]
+            if option == "reversed_actions":
+                kwargs["config"]["compact_action_ids"] = list(reversed(range(78)))
+            elif option == "issued_commands":
+                kwargs["include_command_history"] = True
+            else:
+                kwargs.pop("capture")
+                kwargs["window_capture"] = {}
+            invalid = tmp_path / f"{option}.yaml"
+            invalid.write_text(yaml.safe_dump(config), encoding="utf-8")
+            with pytest.raises(ValueError, match=message):
+                recording_contract(invalid)
 
 
 def _export_config(tmp_path: Path) -> Path:
@@ -116,16 +136,6 @@ def _export_config(tmp_path: Path) -> Path:
     path = tmp_path / "rl.yaml"
     path.write_text(yaml.safe_dump(config), encoding="utf-8")
     return path
-
-
-def test_camera_export_rejects_unsupported_learner_before_reading_tensors(tmp_path: Path) -> None:
-    checkpoint = tmp_path / "bc.pt"
-    TorchCheckpointCodec().save(
-        {"schema_version": "trackmaniarl-bc-policy-v2", "learner": {"schema_version": "v1"}},
-        checkpoint,
-    )
-    with pytest.raises(ValueError, match="learner checkpoint schema"):
-        export_iqn_checkpoint(_export_config(tmp_path), checkpoint)
 
 
 def _export_checkpoint(path: Path, model: DrivingBehaviorCloningModel) -> Path:
@@ -145,34 +155,49 @@ def _export_checkpoint(path: Path, model: DrivingBehaviorCloningModel) -> Path:
     return checkpoint
 
 
-def test_camera_export_rejects_reordered_actions_from_resolved_factory(tmp_path: Path) -> None:
-    path = _export_config(tmp_path)
-    model = DrivingBehaviorCloningModel()
-    checkpoint = _export_checkpoint(path, model)
-    run = resolve_run(RunSpec.from_yaml(path), base_dir=tmp_path)
-    factory = run.environment_factory
-    assert isinstance(factory, VisionEnvironmentFactory)
-    factory.config = factory.config.model_copy(
-        update={"compact_action_ids": tuple(reversed(model.action_ids))}
-    )
-    with (
-        patch(
+def test_camera_export_rejects_incompatible_inputs_before_publishing(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(invalid="unsupported learner without tensors"):
+        path = _export_config(tmp_path)
+        checkpoint = tmp_path / "bc.pt"
+        TorchCheckpointCodec().save(
+            {"schema_version": "trackmaniarl-bc-policy-v2", "learner": {"schema_version": "v1"}},
+            checkpoint,
+        )
+        _assert_export_rejected(path, checkpoint, "learner checkpoint schema")
+
+    with subtests.test(invalid="reordered factory actions"):
+        root = tmp_path / "reordered"
+        root.mkdir()
+        path = _export_config(root)
+        model = DrivingBehaviorCloningModel()
+        checkpoint = _export_checkpoint(path, model)
+        run = resolve_run(RunSpec.from_yaml(path), base_dir=root)
+        factory = run.environment_factory
+        assert isinstance(factory, VisionEnvironmentFactory)
+        factory.config = factory.config.model_copy(
+            update={"compact_action_ids": tuple(reversed(model.action_ids))}
+        )
+        with patch(
             "trackmaniarl.trackmania.imitation_learning.camera.export.resolve_run", return_value=run
-        ),
-        pytest.raises(ValueError, match="canonical"),
-    ):
-        export_iqn_checkpoint(path, checkpoint)
+        ):
+            _assert_export_rejected(path, checkpoint, "canonical")
+
+    with subtests.test(invalid="encoder dtype"):
+        root = tmp_path / "dtype"
+        root.mkdir()
+        path = _export_config(root)
+        model = DrivingBehaviorCloningModel()
+        model.encoder.double()
+        _assert_export_rejected(path, _export_checkpoint(path, model), "encoder")
 
 
-def test_camera_export_rejects_mistyped_encoder_before_publishing(tmp_path: Path) -> None:
-    path = _export_config(tmp_path)
-    model = DrivingBehaviorCloningModel()
-    model.encoder.double()
-    checkpoint = _export_checkpoint(path, model)
-    with pytest.raises(ValueError, match="encoder"):
+def _assert_export_rejected(path: Path, checkpoint: Path, reason: str) -> None:
+    with pytest.raises(ValueError, match=reason):
         export_iqn_checkpoint(path, checkpoint)
-    assert not (tmp_path / "rl-warm.yaml").exists()
-    assert not (tmp_path / "iqn-bc-initialized.pt").exists()
+    assert not path.with_name("rl-warm.yaml").exists()
+    assert not checkpoint.with_name("iqn-bc-initialized.pt").exists()
 
 
 def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> None:
@@ -356,22 +381,6 @@ def _assert_raw_controls_rejected(path: Path, contract: dict[str, Any]) -> None:
         np.savez(broken, **{**data, field: value})
         with pytest.raises(ValueError, match=message):
             load_recording(broken, contract)
-
-
-def test_recording_configuration_rejects_issued_or_window_capture(tmp_path: Path) -> None:
-    path = _prepare_config(tmp_path)
-    config = yaml.safe_load(path.read_text(encoding="utf-8"))
-    kwargs = config["components"]["environment"]["kwargs"]
-    kwargs["include_command_history"] = True
-    path.write_text(yaml.safe_dump(config), encoding="utf-8")
-    with pytest.raises(ValueError, match="issued commands"):
-        recording_contract(path)
-    kwargs.pop("include_command_history")
-    kwargs.pop("capture")
-    kwargs["window_capture"] = {}
-    path.write_text(yaml.safe_dump(config), encoding="utf-8")
-    with pytest.raises(ValueError, match="fixed capture"):
-        recording_contract(path)
 
 
 def test_gru_bc_ignores_synthetic_prefix_and_matches_live_steps(tmp_path: Path) -> None:

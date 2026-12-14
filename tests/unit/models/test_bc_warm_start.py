@@ -37,12 +37,15 @@ from trackmaniarl.trackmania.transfer import sensor_metadata
 from trackmaniarl.trackmania.vision import VisionConfig
 
 
-@pytest.mark.parametrize("vision", [False, True])
 def test_bc_encoder_warm_start_is_supported_and_failure_is_atomic(
-    tmp_path: Path,
-    *,
-    vision: bool,
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
+    for sensor in ("lidar", "vision"):
+        with subtests.test(sensor=sensor):
+            _check_encoder_warm_start(tmp_path / f"{sensor}.pt", vision=sensor == "vision")
+
+
+def _check_encoder_warm_start(checkpoint: Path, *, vision: bool) -> None:
     factory = (
         VisionBehaviorCloningModelFactory((0, 36, 72))
         if vision
@@ -52,7 +55,6 @@ def test_bc_encoder_warm_start_is_supported_and_failure_is_atomic(
     )
     learner = BehaviorCloningLearner()
     learner.setup({"seed": 17, "model_factory": factory})
-    checkpoint = tmp_path / "bc-policy.pt"
     TorchCheckpointCodec().save(
         {
             "schema_version": "trackmaniarl-bc-policy-v2",
@@ -167,10 +169,15 @@ def test_bc_action_priors_preserve_preferences_or_reject_incompatible_heads(
                 torch.testing.assert_close(q.argmax(-1), logits.argmax(-1))
 
 
-@pytest.mark.parametrize("fusion", [False, True])
 def test_bc_transfer_copies_each_sensor_branch_independently(
-    tmp_path: Path, subtests: pytest.Subtests, *, fusion: bool
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
+    for fusion in (False, True):
+        with subtests.test(fusion=fusion):
+            _check_sensor_branches(tmp_path, subtests, fusion=fusion)
+
+
+def _check_sensor_branches(tmp_path: Path, subtests: pytest.Subtests, *, fusion: bool) -> None:
     checkpoint = tmp_path / f"lidar-{fusion}.pt"
     source = _trackmania_bc_vision_config(fusion=True) if fusion else _trackmania_bc_lidar_config()
     spec = RunSpec.model_validate(yaml.safe_load(source))
@@ -179,7 +186,7 @@ def test_bc_transfer_copies_each_sensor_branch_independently(
     metadata = sensor_metadata(spec, images=images, lidar=lidar)
     state = _save_policy(spec, checkpoint, metadata)
     for algorithm in ("q", "qr", "iqn", "fqf", "sac", "tqc", "redq", "sd-sac", "ppo"):
-        with subtests.test(algorithm=algorithm):
+        with subtests.test(fusion=fusion, algorithm=algorithm):
             target = RunSpec.model_validate(
                 yaml.safe_load(_trackmania_sensor_config(algorithm, fusion=fusion))
             )
@@ -248,14 +255,19 @@ def test_bc_transfer_requires_computed_metadata_and_matching_temporal_core(tmp_p
         )
 
 
-@pytest.mark.parametrize("algorithm", ["q", "sac"])
 def test_bc_transfer_preserves_configured_index_sets_atomically(
-    tmp_path: Path, algorithm: str
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
     checkpoint = tmp_path / "lidar.pt"
     config = yaml.safe_load(_trackmania_bc_lidar_config())
     config["components"]["model_factory"]["kwargs"]["masked_telemetry_indices"] = [5, 4]
     _save_policy(RunSpec.model_validate(config), checkpoint, {})
+    for algorithm in ("q", "sac"):
+        with subtests.test(algorithm=algorithm):
+            _check_telemetry_mask(checkpoint, algorithm)
+
+
+def _check_telemetry_mask(checkpoint: Path, algorithm: str) -> None:
     config = yaml.safe_load(_trackmania_sensor_config(algorithm, fusion=False))
     encoder = config["components"]["model_factory"]["kwargs"]["encoder"]["kwargs"]["config"]
     encoder["masked_telemetry_indices"] = [4, 5]
@@ -267,7 +279,7 @@ def test_bc_transfer_preserves_configured_index_sets_atomically(
     for bad in ([4, 6], [4, 20], [4, -1], [4, 4]):
         payload = TorchCheckpointCodec().load(checkpoint)
         payload["learner"]["model"]["encoder.masked_telemetry_indices"] = torch.tensor(bad)
-        invalid = tmp_path / "invalid.pt"
+        invalid = checkpoint.with_name(f"invalid-{algorithm}.pt")
         TorchCheckpointCodec().save(payload, invalid)
         with pytest.raises(ValueError, match="masked_telemetry_indices"):
             load(model, invalid, options)

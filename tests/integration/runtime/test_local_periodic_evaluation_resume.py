@@ -125,29 +125,27 @@ def _completed_checkpoint(spec: RunSpec, stop: Path) -> Path:
     return _pending_checkpoint(run)
 
 
-def test_resume_runs_interrupted_evaluation_before_collecting(tmp_path: Path) -> None:
-    spec = _spec(tmp_path)
-    checkpoint = _interrupted_checkpoint(spec)
-    stop = tmp_path / "stop"
-    events: list[str] = []
-    run = _run(spec, _Evaluator(events, stop=stop), _Factory(events))
+def test_resume_replays_only_unfinished_periodic_evaluations(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(previous_evaluation="interrupted"):
+        spec = _spec(tmp_path / "interrupted")
+        checkpoint = _interrupted_checkpoint(spec)
+        stop = tmp_path / "interrupted" / "stop"
+        events: list[str] = []
+        run = _run(spec, _Evaluator(events, stop=stop), _Factory(events))
+        result = _train(run, checkpoint=checkpoint, stop=stop)
+        assert events == ["evaluation"]
+        assert result.transitions == 4
+        assert result.updates == 2
 
-    result = _train(run, checkpoint=checkpoint, stop=stop)
-
-    assert events == ["evaluation"]
-    assert result.transitions == 4
-    assert result.updates == 2
-
-
-def test_completed_evaluation_is_not_repeated_before_next_collection(tmp_path: Path) -> None:
-    spec = _spec(tmp_path)
-    stop = tmp_path / "stop"
-    checkpoint = _completed_checkpoint(spec, stop)
-    stop.unlink()
-    events: list[str] = []
-    run = _run(spec, _Evaluator(events), _Factory(events, fail_on_create=True))
-
-    with pytest.raises(_CollectionReachedError):
-        _train(run, checkpoint=checkpoint, stop=stop)
-
-    assert events == ["collect"]
+    with subtests.test(previous_evaluation="completed"):
+        spec = _spec(tmp_path / "completed")
+        stop = tmp_path / "completed" / "stop"
+        checkpoint = _completed_checkpoint(spec, stop)
+        stop.unlink()
+        events = []
+        run = _run(spec, _Evaluator(events), _Factory(events, fail_on_create=True))
+        with pytest.raises(_CollectionReachedError):
+            _train(run, checkpoint=checkpoint, stop=stop)
+        assert events == ["collect"]
