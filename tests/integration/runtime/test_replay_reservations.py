@@ -150,15 +150,49 @@ def test_actor_demos_reserve_their_share_and_cancel_on_failed_writes() -> None:
         admission.reserve(store, [transition_to_wire(_row(2, demo=True))])
 
 
-def test_restored_admission_rejects_steps_after_an_evicted_endpoint() -> None:
-    store = InMemoryReplayStore(2)
-    store.append(_row(1, terminal=True))
+def test_admission_preserves_evicted_endpoints_until_the_episode_leaves_replay(
+    subtests: pytest.Subtests,
+) -> None:
+    with subtests.test(episode="complete", stage="restored"):
+        store = InMemoryReplayStore(2)
+        store.append(_row(1, terminal=True))
+        store.append(_row(0))
+        store.append(replace(_row(0), episode_id="A/s/1"))
+        restored = InMemoryReplayStore(2)
+        restored.load_state_dict(store.state_dict())
+        with pytest.raises(ValueError, match="endpoint"):
+            ReplayAdmission().reserve(restored, [transition_to_wire(_row(2))])
+
+    store = InMemoryReplayStore(3)
+    store.append(_row(2, terminal=True))
     store.append(_row(0))
-    store.append(replace(_row(0), episode_id="A/s/1"))
-    restored = InMemoryReplayStore(2)
-    restored.load_state_dict(store.state_dict())
+    for step in (0, 1):
+        store.append(replace(_row(step), episode_id="B/s/0"))
+    checkpoint = store.state_dict()
+    with subtests.test(episode="incomplete", stage="live"):
+        _assert_incomplete_episode_boundary(store)
+    with subtests.test(episode="incomplete", stage="restored"):
+        restored = InMemoryReplayStore(3)
+        restored.load_state_dict(checkpoint)
+        _assert_incomplete_episode_boundary(restored)
+
+
+def _assert_incomplete_episode_boundary(store: InMemoryReplayStore) -> None:
+    admission = ReplayAdmission()
+    for rejected in (_row(3), _row(2, terminal=True), _row(1, terminal=True)):
+        with pytest.raises(ValueError, match=r"endpoint|duplicate"):
+            admission.reserve(store, [transition_to_wire(rejected)])
+
+    # The missing step arrives as the last resident row of this episode is replaced.
+    earlier = admission.reserve(store, [transition_to_wire(_row(1))])
+    assert earlier is not None
+    admission.append(store, earlier)
     with pytest.raises(ValueError, match="endpoint"):
-        ReplayAdmission().reserve(restored, [transition_to_wire(_row(2))])
+        admission.reserve(store, [transition_to_wire(_row(3))])
+
+    for step in range(store.capacity):
+        store.append(replace(_row(step), episode_id="B/s/1"))
+    assert admission.reserve(store, [transition_to_wire(_row(3))]) is not None
 
 
 def test_pending_and_resident_episode_guards_survive_prune(

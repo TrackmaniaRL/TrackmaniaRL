@@ -150,7 +150,9 @@ class InMemoryReplayStore:
         step = int(self._steps[slot])
         if steps is not None and steps.get(step) == evicted:
             del steps[step]
-            if self._episode_terminal_steps.get(episode) == step:
+            # Ordinary endpoints outlive their slot. A protected demo is
+            # immediately reinserted and must be able to reclaim its own step.
+            if resurrected is not None and self._episode_terminal_steps.get(episode) == step:
                 del self._episode_terminal_steps[episode]
         self._release_episode_reference(episode, retained_episode_code)
         return _EvictedSlot(evicted, previous_id, next_id, resurrected)
@@ -216,12 +218,13 @@ class InMemoryReplayStore:
         if episode_code < 0:
             return
         remaining = self._episode_refcounts.get(episode_code, 0) - 1
-        if remaining > 0:
+        # A same-episode replacement can temporarily have no resident rows.
+        if remaining > 0 or episode_code == retained_episode_code:
             self._episode_refcounts[episode_code] = remaining
             return
         self._episode_refcounts.pop(episode_code, None)
         name = self._episode_names.get(episode_code)
-        if name is not None and episode_code != retained_episode_code:
+        if name is not None:
             self._episode_names.pop(episode_code)
             self._episode_codes_by_name.pop(name, None)
             self._episode_sampling_paces.pop(name, None)
@@ -279,6 +282,8 @@ class InMemoryReplayStore:
             if code is None:
                 return False
             if 0 <= step <= self._completed_prefixes.get(code, -1):
+                return True
+            if step == self._episode_terminal_steps.get(code):
                 return True
             return step in self._episode_steps.get(code, {})
 

@@ -68,6 +68,11 @@ def _empty_state(store: InMemoryReplayStore) -> dict[str, Any]:
         "next_index": store._next_index,
         "episode_names": dict(store._episode_names),
         "completed_prefixes": dict(store._completed_prefixes),
+        "evicted_endpoints": {
+            code: step
+            for code, step in store._episode_terminal_steps.items()
+            if step not in store._episode_steps[code]
+        },
         "episode_sampling_paces": {**store._episode_sampling_paces, **store._pending_paces},
         "next_overrides": tree_snapshot(store._next_overrides),
         "info": tree_snapshot(store._info),
@@ -132,7 +137,7 @@ def load_state_dict(store: InMemoryReplayStore, state: Mapping[str, Any]) -> Non
     _restore_metadata(candidate, state)
     validate_links(candidate)
     _rebuild_row_indexes(candidate)
-    _restore_completed_prefixes(candidate, state)
+    _restore_episode_boundaries(candidate, state)
     with store._lock:
         for name, value in vars(candidate).items():
             if name not in {"_lock", "_revision", "_changes"}:
@@ -247,8 +252,8 @@ def _rebuild_row_indexes(store: InMemoryReplayStore) -> None:
             raise ValueError("Mixed numbered and unnumbered steps in replay checkpoint")
 
 
-def _restore_completed_prefixes(store: InMemoryReplayStore, state: Mapping[str, Any]) -> None:
-    """Keep deduplication valid even if the ring evicted the endpoint first."""
+def _restore_episode_boundaries(store: InMemoryReplayStore, state: Mapping[str, Any]) -> None:
+    """Rebuild completed ranges and sparse episodes whose endpoint left the ring."""
     prefixes = state.get("completed_prefixes", {})
     if not isinstance(prefixes, Mapping):
         raise ValueError("Replay completed_prefixes must be a mapping")
@@ -261,9 +266,28 @@ def _restore_completed_prefixes(store: InMemoryReplayStore, state: Mapping[str, 
         available_evictions -= _restore_completed_episode(store, code, endpoint)
         if available_evictions < 0:
             raise ValueError("Completed replay episodes exceed the available history")
+    _restore_evicted_endpoints(store, state.get("evicted_endpoints", {}), available_evictions)
     # Older snapshots can only reconstruct fully resident episodes.
     for code in tuple(store._episode_terminal_steps):
         store._release_completed_episode(code)
+
+
+def _restore_evicted_endpoints(
+    store: InMemoryReplayStore, endpoints: object, available_evictions: int
+) -> None:
+    if not isinstance(endpoints, Mapping) or len(endpoints) > available_evictions:
+        raise ValueError("Invalid evicted replay endpoints")
+    for key, value in endpoints.items():
+        code = replay_index(key, "episode code")
+        endpoint = replay_index(value, "evicted endpoint")
+        if (
+            code not in store._episode_steps
+            or code in store._episode_terminal_steps
+            or endpoint in store._episode_steps[code]
+            or endpoint <= store._completed_prefixes.get(code, -1)
+        ):
+            raise ValueError("Evicted replay endpoint conflicts with episode history")
+        store._episode_terminal_steps[code] = endpoint
 
 
 def _restore_completed_episode(store: InMemoryReplayStore, code: int, endpoint: int) -> int:

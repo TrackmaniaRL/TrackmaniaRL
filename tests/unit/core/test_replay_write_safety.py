@@ -83,6 +83,27 @@ def test_restore_remembers_evicted_steps_until_the_episode_leaves_replay(
     for order in ((0, 1), (1, 0)):
         with subtests.test(order=order):
             _check_evicted_step_lifetime(order)
+    with subtests.test(endpoint="protected demonstration"):
+        store = InMemoryReplayStore(3)
+        store.append(replace(_row(2), terminated=True, info={"is_demo": True}))
+        store.append(_row(0))
+        store.append(_row(1))
+        store.append(_row(0, "other"))
+        restored = _assert_roundtrip(store)
+        assert restored.get([4])[0].step == 2
+        assert restored.contains_episode_step("run", 2)
+    with subtests.test(endpoint="truncated before all steps arrived"):
+        store = InMemoryReplayStore(2)
+        store.append(replace(_row(10), truncated=True))
+        store.append(_row(0))
+        store.append(_row(1))
+        restored = _assert_roundtrip(store)
+        assert restored.contains_episode_step("run", 10)
+        assert not restored.contains_episode_step("run", 9)
+        for invalid in ({0: 1}, {0: -1}, {1: 10}, {0: True}):
+            with pytest.raises(ValueError, match=r"(?i)replay"):
+                restored.load_state_dict({**store.state_dict(), "evicted_endpoints": invalid})
+            assert restored.contains_episode_step("run", 10)
 
 
 def _check_evicted_step_lifetime(order: tuple[int, int]) -> None:
@@ -102,6 +123,7 @@ def test_old_checkpoint_still_rebuilds_complete_episode_from_resident_steps() ->
     store.append(replace(_row(0), terminated=True))
     snapshot = store.state_dict()
     snapshot.pop("completed_prefixes", None)
+    snapshot.pop("evicted_endpoints", None)
     restored = InMemoryReplayStore(2)
     restored.load_state_dict(snapshot)
     with pytest.raises(ValueError, match="duplicate"):
@@ -122,6 +144,7 @@ def test_rejected_override_and_mixed_numbering_restore_are_atomic() -> None:
         ("completed_prefixes", {0: 0}),
         ("completed_prefixes", {1: 1}),
         ("completed_prefixes", {0: 4}),
+        ("evicted_endpoints", {0: 2}),
     ):
         with pytest.raises(ValueError, match=r"(?i)replay"):
             target.load_state_dict({**source.state_dict(), key: changed})

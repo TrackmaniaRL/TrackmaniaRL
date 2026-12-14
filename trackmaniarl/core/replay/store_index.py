@@ -76,8 +76,11 @@ def validate_episode_endpoint(
         return
     if endpoint is not None and row.step > endpoint:
         raise ValueError("Replay step follows the episode endpoint")
-    if (row.terminated or row.truncated) and steps and max(steps) > row.step:
-        raise ValueError("Replay endpoint precedes an existing step")
+    if row.terminated or row.truncated:
+        if endpoint is not None and row.step != endpoint:
+            raise ValueError("Replay episode already has a different endpoint")
+        if steps and max(steps) > row.step:
+            raise ValueError("Replay endpoint precedes an existing step")
 
 
 def _previous_transition(
