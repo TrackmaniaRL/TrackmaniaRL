@@ -1,10 +1,10 @@
 # Observability and W&B
 
-After resume, global transition/update counters retain their original meaning.
-`segment_transitions` and `segment_elapsed_s` describe only the current process
-segment; `cumulative_transitions_per_s` is their ratio, not global transitions
-divided by the new process uptime. The first metric window uses the actual number
-of updates since resume rather than assuming a full reporting interval.
+After a restart, global counters continue from the saved transition and
+update counts. Throughput starts over. The logger computes
+`cumulative_transitions_per_s` by dividing `segment_transitions` by
+`segment_elapsed_s` for the current process. The first reporting window
+counts only the updates completed since resume.
 
 Discrete value learners report `gradients/norm` before clipping. Without adaptive
 clipping, `debug/gradient_clipped_fraction` is a per-update indicator and

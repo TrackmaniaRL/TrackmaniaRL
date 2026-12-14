@@ -1,7 +1,7 @@
 # Python examples
 
-Install TrackmaniaRL into a Python 3.12 environment, then download the desired
-script and run it from your own project. From a development checkout, use
+Install TrackmaniaRL with Python 3.12 and run the example from your own
+project. If you have a source checkout, use
 `uv run python examples/SCRIPT.py` instead.
 
 | Example | Run | Purpose |

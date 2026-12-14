@@ -1,13 +1,14 @@
 # REDQ pedal and finish diagnostics
 
-The seed 17 study examined a copy of a checkpoint after **245,000 REDQ updates**.
-The actor often commanded gas and brake together. Lowering the entropy weight
-on the pedals reduced that overlap on saved observations. **REDQ remains
-experimental.** The study reported no finish for the training run, and the
-modified actor has no live evaluation here.
+The campaign operator reports that REDQ now finishes maps. REDQ remains
+experimental. Exclude runs with forced zero brake from the policy's personal
+bests because the intervention changes the controls.
 
-The campaign operator subsequently reported map finishes. A replay with
-forced zero brake is a diagnostic intervention and cannot establish a policy PB.
+An earlier study used a copy of the seed 17 checkpoint after 245,000 updates.
+That run had no recorded finish at the time. The actor often commanded gas
+and brake together. Lowering the entropy weight on the pedals reduced the
+overlap on saved observations. The study did not test the modified actor
+in the game.
 
 ## Check the entire episode
 

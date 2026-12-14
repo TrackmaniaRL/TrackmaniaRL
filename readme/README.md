@@ -2,15 +2,15 @@
 
 ![TrackmaniaRL logo](../docs/assets/trackmaniarl-logo.png)
 
-Configuration and checkpoint schemas are 2.0. See the [changelog](../CHANGELOG.md)
-for package versions.
-These numbers describe different contracts. Historical benchmark and review pages
-retain the versions and dates of the runs they describe.
+The [changelog](../CHANGELOG.md) tracks package versions. The configuration
+and checkpoint schemas both remain at 2.0. Historical reviews and benchmarks
+refer to the versions used for those runs.
 
 ## Start here
 
-Choose a section by what you want to do. Some linked guides combine instructions,
-reference material and explanations; they may appear in more than one section.
+If you trained with 1.4.1, [check which files you can reuse](upgrading-1.5.md)
+before you upgrade. The [verification report](../docs/reviews/1.5.0-verification.md)
+lists the CPU tests and the checks that still need a game or GPU.
 
 ## Tutorials: learn by doing
 

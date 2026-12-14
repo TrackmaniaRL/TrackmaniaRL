@@ -1,7 +1,7 @@
 # Graph QR-DQN and IQN
 
-Use **graph-qr-v1** for a one-step, uniform-replay QR-DQN reference.
-**graph-iqn-v1** changes the quantile head and strategy while keeping the
+Start with graph-qr-v1 for one-step QR-DQN with uniform replay.
+Switching to graph-iqn-v1 changes the quantile head and strategy while keeping the
 graph, action table, reward profile and training budget fixed. Both recipes
 start from random weights without demonstrations or a reference trajectory.
 For a first CPU run without the game, use `trackmaniarl recipe cpu-dqn-v1 run.yaml`.

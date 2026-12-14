@@ -1,12 +1,11 @@
 # Algorithms
 
-TrackmaniaRL 1.5.0 supports eight RL families with RunSpec 2.0. DQN, QR-DQN,
-IQN, FQF, PPO, SAC, TQC and base SD-SAC have reported map finishes. REDQ
-remains available for research while track verification continues. The
-[support guide](../docs/support-status.md) describes the evidence and its
-limits. A finish with a particular checkpoint establishes neither performance
-across training seeds nor compatibility with every sensor or backend.
-The paper links identify the closest primary reference for each implementation.
+TrackmaniaRL 1.5.0 supports DQN, QR-DQN, IQN, FQF, PPO, SAC, TQC and base
+SD-SAC with RunSpec 2.0. The campaign operator reports map finishes for
+all eight and for REDQ, which remains experimental. See the
+[support guide](../docs/support-status.md) for the conditions of those runs.
+Performance can change with the training seed, sensor or backend.
+Each algorithm links to its closest published reference.
 
 For new discrete-value work, use
 `trackmaniarl.algorithms.value_based:DiscreteValueLearner`. Scalar Q, QR-DQN,

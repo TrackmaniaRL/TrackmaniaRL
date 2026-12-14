@@ -2,8 +2,8 @@
 
 Distributed `train/episode` and `eval/episode` records include `phase`,
 `metric_segment_id`, `actor_session_id`, `actor_chunk_sequence`, and
-`accepted_transitions_at_ingest`. The existing `policy_version` belongs to the
-episode summary; it is not inferred from the coordinator's current version.
+`accepted_transitions_at_ingest`. The coordinator reads `policy_version`
+from the episode summary even if it has since published newer weights.
 
 `metric_segment_id` is new for each coordinator instance, including resumes.
 The actor session and chunk sequence identify the producing stream. The

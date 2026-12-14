@@ -1,9 +1,9 @@
 # Configuration reference
 
-Torch learners accept `components.learner.kwargs.execution.torch_threads`
-(optional positive integer). It limits process-wide CPU intra-op parallelism,
-including CPU work in a CUDA learner, before model setup. Omission preserves
-the Torch default. Actor threads remain controlled separately by
+Set `components.learner.kwargs.execution.torch_threads` to a positive integer
+to limit CPU threads per Torch operation. The limit applies process-wide
+before model setup, including CPU work in a CUDA learner. Omit it to keep
+the Torch default. Set actor threads separately with
 `distributed.actor_execution.torch_threads`.
 
 Local `train` and `resume` accept `--stop-file PATH`. Creating that file requests

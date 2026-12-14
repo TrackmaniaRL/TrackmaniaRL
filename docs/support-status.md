@@ -1,8 +1,9 @@
 # Support status for 1.5.0
 
-Tests verify contracts and failure handling. They do not prove fast driving on
-unseen maps. The [algorithm matrix](../readme/algorithms.md) is authoritative for
-supported learner/replay/model combinations.
+Use the [algorithm matrix](../readme/algorithms.md) to choose a compatible
+learner, replay store and model. The [verification report](reviews/1.5.0-verification.md)
+covers failure handling and recovery. Driving performance on unseen maps
+requires a separate evaluation.
 
 | Surface | Status and purpose |
 | --- | --- |

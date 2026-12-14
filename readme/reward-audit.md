@@ -8,9 +8,9 @@ unless you supply an event log.
 python examples/reward_audit.py
 ```
 
-The synthetic example includes three finishes and one failed attempt. Each
-variant scores the same three finishes. The middle lap originally scores
-highest despite taking one second longer than the fastest lap.
+The synthetic example includes three finishes and one failed attempt.
+Each variant scores the same three finishes. At the original scale, the
+36-second lap earns two points more than the 35-second lap.
 
 | Lap time | Logged return | Projected velocity contribution | Half contribution | No contribution |
 | --- | --- | --- | --- | --- |

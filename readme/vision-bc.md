@@ -1,7 +1,7 @@
 # Behavior cloning from camera images
 
-TrackmaniaRL 1.5.0 supports camera BC through the same `bc-train` and
-`bc-benchmark` lifecycle as lidar BC. The project template generates
+In TrackmaniaRL 1.5.0, use `bc-train` and `bc-benchmark` for both camera
+and LiDAR demonstrations. The project template generates
 `run-bc-vision.yaml`, including a CNN model, image preprocessing, desktop capture
 and the standard 78-action table. Set your map UID, geometry and capture rectangle
 as described in [camera setup](vision.md).

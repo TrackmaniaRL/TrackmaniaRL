@@ -3,11 +3,11 @@
 `trackmaniarl.trackmania.imitation_learning` is the public package for offline
 imitation workflows. Behavior cloning (BC) is its supervised training method.
 For camera BC, use the generated `run-bc-vision.yaml` and the
-[RGB demonstration and training guide](vision-bc.md). The remaining lidar-specific
-examples below use telemetry demonstrations. Lidar BC shares the lidar
-encoder and temporal components with value-based models, but it does not write
-rollouts to WAL or replay. Use BC to initialize a policy, verify it in closed
-loop, then transfer compatible encoder and temporal weights into an RL run.
+[RGB demonstration and training guide](vision-bc.md). The LiDAR examples use telemetry demonstrations.
+LiDAR BC shares its encoder and temporal components with value-based models.
+It trains directly on demonstrations without writing rollouts to WAL or
+replay. Test the cloned policy in closed loop before transferring compatible
+encoder and temporal weights to an RL run.
 
 <p align="center">
   <img src="../docs/diagrams/imitation-learning-preview.svg" alt="Behavior cloning, closed-loop gate and RL warm-start" width="900">

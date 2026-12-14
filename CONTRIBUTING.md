@@ -1,12 +1,12 @@
 # Contributing to TrackmaniaRL
 
-TrackmaniaRL is an SDK, not a collection of hard-coded training modes. Read the
+Keep new training options configurable through the SDK. Read the
 [architecture](readme/architecture.md) and
 [development guide](readme/development.md) before changing a public contract.
 
 ## Local quality gate
 
-Install and run the same commands used by CI:
+Use the same checks as CI.
 
 ```bash
 uv sync --group dev

@@ -186,10 +186,10 @@ before any files are written. Then run:
 uv run trackmaniarl track from-ghost record.json --map-path maps/my-map.Map.Gbx
 ```
 
-During an episode the race clock must never move backwards, even across a
-missing sample. A gap breaks time-penalty integration. The first valid
-sample after the gap establishes a new time baseline. Only an episode
-reset clears the monotonicity check.
+The race clock must keep moving forward or stay unchanged until the next
+episode reset. A missing sample pauses the time penalty. The first valid
+sample after the gap starts a new timing interval and must still be at
+least as late as the last valid sample.
 
 The lap's line becomes the reward centre line inside a corridor of virtual walls
 (`--half-width`, default 8 m either side; the inner wall narrows on turns tighter

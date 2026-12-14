@@ -19,9 +19,9 @@ cd my-agent
 uv sync
 ```
 
-Keyboard controls are digital. Steering and pedals lose analog precision
-and there is no rumble signal for collision detection. Use the gamepad
-backend for analog demonstrations. On a provisioned gamepad host create
+Keyboard controls give you digital steering and pedals. Without rumble,
+the controller cannot detect collisions. Use a gamepad for analog
+demonstrations. If the driver is already installed, create
 the project with `trackmaniarl init my-agent --template trackmania --control gamepad --device cuda`
 instead. Choose `--device cpu` to use CPU PyTorch with either backend.
 For a first offline run, use the [CPU starter](python-quickstart.md).

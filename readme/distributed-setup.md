@@ -1,9 +1,9 @@
 # Train with actors on multiple computers
 
-One learner can train an off-policy model while multiple Trackmania actors collect
-rollouts asynchronously on separate computers. This workflow supports the
-distributed algorithms in the [algorithm matrix](algorithms.md), including IQN
-and SAC. PPO uses [local on-policy training](vision.md).
+Run one learner and let actors on separate computers send it rollouts
+asynchronously. The [algorithm matrix](algorithms.md) lists the off-policy
+learners that support this setup, including IQN and SAC. PPO uses
+[local on-policy training](vision.md).
 
 ## Choose how to start a run
 

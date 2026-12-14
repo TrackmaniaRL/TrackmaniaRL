@@ -1,9 +1,10 @@
 # Camera observations and imitation learning / BC to RL
 
-The Trackmania template builds all 36 combinations below. Columns identify the
-policy input. OpenPlanet still supplies telemetry for rewards and episode status.
-LiDAR uses map boundaries and telemetry. Fusion pairs that input with an image
-stack. A headless road schematic has a different observation contract.
+Choose a learner in the first column and follow its row to the input you
+want. The Trackmania template includes all 36 combinations. LiDAR uses map
+boundaries and telemetry. Fusion adds an image stack. Even a camera-only
+policy uses OpenPlanet telemetry for rewards and episode status. The headless
+road schematic uses a different observation format.
 
 | Algorithm | Telemetry | LiDAR | Camera | Fusion | Default transfer | Optional action prior |
 |---|---|---|---|---|---|---|

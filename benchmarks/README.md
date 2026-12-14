@@ -1,9 +1,11 @@
 # Reproducing benchmarks
 
-Install TrackmaniaRL and run the commands below from the repository root.
-You can also use the source archive. The wheel includes the
-[general evaluation API](../readme/driving-workflows.md#evaluate-your-own-policy).
-Run the scripts directly from source. You don't need an extra for benchmarks.
+Run the benchmark scripts from the root of a checkout or unpacked source
+archive after installing TrackmaniaRL. The scripts need no benchmark extra.
+The wheel includes the [general evaluation API](../readme/driving-workflows.md#evaluate-your-own-policy).
+
+For an example with five seeds per learner, see the proposed
+[single-map study](../docs/benchmarks/1.5.0-study.md).
 
 | Directory | Use |
 | --- | --- |

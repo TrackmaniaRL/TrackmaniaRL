@@ -82,10 +82,11 @@ print(load_policy(result.policy_path).predict([1.0, 0.0, 0.0]))
 For Python specs set `directory=` explicitly when assets live elsewhere.
 The [command-line wrapper](../examples/train.py) accepts `--resume path/to/checkpoint.pt`.
 Resume the latest full save with `fit("run.yaml", resume=result.last_checkpoint)`.
-The total budget stays unchanged. Keep the same training configuration and
-assets. An older save cannot overwrite a newer update or a later collection
-step at the same update. To continue from an earlier local checkpoint, use
-a fresh run ID. For example, from the directory containing `run.yaml` run
+Resume keeps the original budget. Use the same code, configuration and assets.
+If you changed package versions, check the [upgrade guide](upgrading-1.5.md).
+An older save cannot overwrite a newer update or a later collection step at
+the same update. To branch from the first checkpoint, continue the Python
+session above in the directory containing `run.yaml`.
 
 ```python
 from trackmaniarl import RunSpec, fit

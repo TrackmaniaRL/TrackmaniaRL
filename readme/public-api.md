@@ -2,8 +2,8 @@
 
 [Documentation index](README.md) · [Python quickstart](python-quickstart.md)
 
-Use the documented entry points when integrating TrackmaniaRL into another project.
-An importable implementation module is not automatically a supported extension point.
+Use these entry points in projects that depend on TrackmaniaRL. Internal
+modules can change between releases even if you can import them directly.
 
 | Surface | Intended use |
 | --- | --- |

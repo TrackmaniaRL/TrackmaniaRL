@@ -1,11 +1,9 @@
 # Camera vision with every RL algorithm
 
-This guide applies to TrackmaniaRL 1.5.0 with RunSpec 2.0.
-
-Camera observations are independent of the RL algorithm. All public RL learners
-support image models: Q/DQN, QR-DQN, IQN, FQF, SAC, REDQ, TQC, stable discrete SAC
-and PPO. The same `VisionFeaturePipeline` and `VisionSensorEncoder` supply images
-and CNN features across these families.
+In TrackmaniaRL 1.5.0 with RunSpec 2.0, you can keep the same camera
+pipeline when switching learners. Q/DQN, QR-DQN, IQN, FQF, SAC, REDQ, TQC,
+stable discrete SAC and PPO all use `VisionFeaturePipeline` for images
+and `VisionSensorEncoder` for CNN features.
 
 The native headless `NativeSchematicVisionPipeline` offers a separate input: it
 renders a road-ribbon diagram from supplied route geometry and measured vehicle

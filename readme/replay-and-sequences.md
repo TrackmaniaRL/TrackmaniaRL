@@ -1,10 +1,10 @@
 # Replay, n-step returns and recurrent sequences
 
-Replay is an explicit RunSpec component. `InMemoryReplayStore` owns transition
-storage and episode links. A sampler decides which eligible IDs become a
-`TrainingBatch`. The learner returns optional priority feedback. This separation
-keeps uniform, prioritized, recurrent and demonstration-aware experiments
-comparable without changing the environment.
+Configure replay in RunSpec. `InMemoryReplayStore` stores transitions and
+links steps within an episode. The sampler selects eligible IDs for a
+`TrainingBatch`, and the learner can return priority updates. You can switch
+between uniform, prioritized, recurrent and demonstration-aware sampling
+without changing the environment.
 
 See [algorithms](algorithms.md) for learner compatibility and
 [configuration](configuration.md) for the complete field reference.

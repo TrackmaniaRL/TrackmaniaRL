@@ -1,8 +1,8 @@
 # Camera policies and policy evaluation
 
 Use recorded laps to train a camera policy, then export its weights to start
-a new IQN run. The examples below use synthetic data for testing. We haven't
-measured lap times or capture performance in the game.
+a new IQN run. The examples use synthetic data. Measuring lap times and
+capture latency requires a separate run in the game.
 
 ## Compare a policy with and without a nearest-neighbor filter
 

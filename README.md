@@ -3,19 +3,22 @@
 
 ![TrackmaniaRL logo](https://raw.githubusercontent.com/TrackmaniaRL/TrackmaniaRL/v1.5.0/docs/assets/trackmaniarl-logo.png)
 
-TrackmaniaRL is a Python library for building and training reinforcement-learning
-agents in Trackmania 2020. Compose your own models, feature pipelines, replay
-samplers and learners, then use the same configuration from Python or the CLI.
+TrackmaniaRL is a Python library for training reinforcement learning agents in
+Trackmania 2020. You can start with recorded demonstrations or train online
+using telemetry, map geometry and camera frames. Python and the CLI share
+the same configuration.
 
-- **Composable models:** encoders, temporal cores, value heads and actor-critic models.
-- **Training workflows:** online RL, demonstrations, behavior cloning and checkpoint resume.
-- **Game integration:** telemetry, camera observations, map geometry and control.
-- **Repeatable evaluation:** complete trial records, finish rates and timing metrics.
+Choose an encoder, temporal core and value head or actor-critic model. You
+can replace the feature pipeline, replay sampler or learner independently.
+Save a checkpoint to resume training, or evaluate a policy and inspect
+individual attempts, finish rates and race times.
 
 The Python package and game integration support Windows and desktop Linux. On Linux,
 Trackmania runs through Proton and is not officially supported by Ubisoft Nadeo, so
 the game setup is experimental. WSL is not a supported game host.
 TrackmaniaRL 1.5.0 requires Python 3.12 and uses RunSpec 2.0 and checkpoint schema 2.0.
+If you have a run in progress, read the [upgrade guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/upgrading-1.5.md)
+before changing environments.
 
 ## Learn a task on CPU
 
@@ -56,7 +59,7 @@ See [PyTorch installation](https://pytorch.org/get-started/locally/) and
 
 Install [uv](https://docs.astral.sh/uv/), then create a separate project for
 your maps, models, configurations and training data. On Windows, `uv sync` may
-install or repair the system-wide ViGEmBus driver; read the
+install or repair the system-wide ViGEmBus driver. Read the
 [game setup guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/quickstart.md)
 before running it. On Windows add `--control keyboard` to `init` to omit the
 gamepad dependency. Use `--device cpu` for a CPU-only project.
@@ -71,7 +74,8 @@ Follow the [game quickstart](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v
 to install Openplanet, connect the game, build map geometry and run training and
 evaluation. For the [graph QR-DQN and IQN profiles](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/graph-recipes.md),
 start with `run-graph-qr-v1.yaml`. The [support matrix](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/docs/support-status.md)
-covers eight supported learners, including base SD-SAC. REDQ remains under investigation.
+covers eight supported learners, including base SD-SAC. The campaign operator
+reports REDQ finishes. REDQ remains experimental pending independent evaluation.
 
 For the separately qualified Linux native backend, see the
 [native headless environment and QR reference profile](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/headless-full-qr.md).
@@ -95,7 +99,7 @@ for provenance and the five-attempt film series, or the [GIF reproduction guide]
 
 ## Documentation
 
-Browse the [documentation index](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/README.md) by reader goal:
+The [documentation index](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/README.md) includes the full list of guides.
 
 | Goal | Starting points |
 | --- | --- |

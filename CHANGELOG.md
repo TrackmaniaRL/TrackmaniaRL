@@ -2,6 +2,12 @@
 
 ## 1.5.0 (unreleased)
 
+Read the [upgrade guide](readme/upgrading-1.5.md) before resuming an existing run.
+The [verification report](docs/reviews/1.5.0-verification.md) covers the migration
+tests and the remaining hardware checks.
+
+### Training and recovery
+
 - Initialize all nine RL families from compatible [BC encoders](readme/bc-transfer.md).
   Select critic branches or discrete action preferences explicitly. Generate
   telemetry, LiDAR, image and paired profiles for every family, plus LiDAR BC.
@@ -11,12 +17,19 @@
   lateral movement toward a later section of a folded track.
 - Keep an initial recovery checkpoint when final saving is disabled and
   validate journal payloads against their receipts during recovery.
+  Check the compressed frame checksum on new saves. Refuse to overwrite
+  a newer full checkpoint when resuming an older one in place.
+- Reserve space for pending demonstrations before acknowledging a batch.
+  Preserve strict update order when an actor times out. Block export after
+  an interrupted optimizer cycle until the learner has been restored.
 - Validate complete BC transfers and reject duplicate held-out inputs. Publish
   recording archives without overwrites. Preserve pending updates, finish
   history and recovery evidence across interruptions.
 - Bind planned benchmark conditions to training fingerprints and completed
   learning. Leave unavailable time statistics empty. Report full-episode
   pedal overlap separately from the launch window.
+
+### Python API and driving workflows
 
 - Train, evaluate, resume and export a composed DQN on CPU with the public
   [Python API](readme/python-quickstart.md). The starter learns a three-cue
@@ -34,7 +47,8 @@
   Check hard-link support before starting native trace collection.
 - Validate one-step soft actor-critic targets and action bounds. Use safe live
   PPO rollout resets in generated configurations. REDQ reports actor loss per
-  actual actor step and separate update counts. Its map verification is pending.
+  actual actor step and separate update counts. The operator reports map
+  finishes with REDQ. Independent verification is pending.
   A separate [REDQ pedal experiment](readme/redq-diagnostics.md) can weight
   action entropies per axis in both objectives. The scalar default stays 0.2.
   Base SD-SAC is supported. See [algorithm details](readme/algorithms.md).

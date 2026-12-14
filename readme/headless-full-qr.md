@@ -1,11 +1,11 @@
 # Native headless environment and the full QR profile
 
-The native environment is independent of QR-DQN. Its current qualified action
-contract is 78 discrete actions; models and learners are selected separately.
-The historical QR preset below is one measured configuration, not a requirement
-of the environment. The V8 factory must run inside the separately prepared V8
-source deployment described below. The original installed V6/V7 package retains
-its own protocol and rejects a V8 runtime configuration.
+The native environment supports 78 discrete actions. You can choose the
+model and learner separately. The historical QR-DQN preset gives one
+measured example.
+
+Run the V8 factory in the V8 source deployment described below. The
+installed V6/V7 package uses a different protocol and rejects V8 settings.
 
 Use the neutral factory path in a new configuration inside that deployment:
 

@@ -2,8 +2,8 @@
 
 ## Repository setup
 
-Requirements are Git, Python 3.12 and
-[uv](https://docs.astral.sh/uv/). From a clone:
+Install Git, Python 3.12 and [uv](https://docs.astral.sh/uv/).
+Then clone the repository and install the development dependencies.
 
 ```bash
 git clone https://github.com/TrackmaniaRL/TrackmaniaRL.git

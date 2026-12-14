@@ -1,0 +1,33 @@
+{
+  "schema_version": "1",
+  "scenario": "per-map",
+  "training_seeds": [
+    17,
+    31,
+    47,
+    83,
+    101
+  ],
+  "evaluation_trials_per_checkpoint": 30,
+  "steps_per_training_run": 2048000,
+  "timeout_s": 120.0,
+  "checkpoint_rule": "final",
+  "variants": [
+    {
+      "id": "iqn",
+      "config": "iqn.yaml"
+    },
+    {
+      "id": "redq",
+      "config": "redq.yaml"
+    },
+    {
+      "id": "ppo",
+      "config": "ppo.yaml"
+    }
+  ],
+  "required_splits": {
+    "train": 1
+  },
+  "runtime_gate": "per-map"
+}
