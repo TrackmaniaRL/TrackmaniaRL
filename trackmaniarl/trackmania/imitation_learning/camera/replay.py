@@ -55,10 +55,6 @@ def load_demonstration_transitions(
     path: str | Path, context: DrivingReplayContext
 ) -> list[Transition]:
     config = context.config
-    if config.compact_action_ids is not None and tuple(config.compact_action_ids) != tuple(
-        range(78)
-    ):
-        raise ValueError("camera replay requires the canonical environment action space")
     pipeline_config = getattr(context.pipeline, "config", None)
     if getattr(pipeline_config, "control_history", "measured") == "issued":
         raise ValueError(

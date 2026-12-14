@@ -93,11 +93,6 @@ def test_bc_encoder_warm_start_is_supported_and_failure_is_atomic(
     for name, value in model.state_dict().items():
         torch.testing.assert_close(value, valid[name], rtol=0, atol=0)
 
-    if vision:
-        _check_action_priors(tmp_path)
-    else:
-        _check_sensor_branches(tmp_path)
-
 
 def _factory(spec: RunSpec) -> Any:
     factory = spec.components.model_factory
@@ -115,12 +110,13 @@ def _save_policy(spec: RunSpec, path: Path, contract: dict[str, Any]) -> dict[st
     return dict(state["model"])
 
 
-def _check_action_priors(tmp_path: Path) -> None:
+def test_bc_action_priors_preserve_preferences_or_reject_incompatible_heads(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     checkpoint = tmp_path / "vision.pt"
     spec = RunSpec.model_validate(yaml.safe_load(_trackmania_bc_vision_config()))
     metadata = sensor_metadata(spec, images=VisionConfig().model_dump(mode="json"))
     state = _save_policy(spec, checkpoint, metadata)
-    _check_metadata_boundaries(tmp_path, checkpoint, metadata)
     malformed = []
     for key, dtype in (("head.weight", torch.int64), ("head.bias", torch.bool)):
         payload = TorchCheckpointCodec().load(checkpoint)
@@ -131,55 +127,59 @@ def _check_action_priors(tmp_path: Path) -> None:
     features = torch.randn(4, 256)
     logits = torch.nn.functional.linear(features, state["head.weight"], state["head.bias"])
     for algorithm in ("q", "qr", "iqn", "fqf", "sd-sac", "sac"):
-        target = RunSpec.model_validate(yaml.safe_load(_trackmania_vision_config(algorithm)))
-        model = _factory(target).build()
-        actor = hasattr(model, "actor")
-        options = WarmStartOptions(
-            submodules=("actor",) if actor else ("encoder", "temporal"),
-            metadata=metadata,
-            action_prior=True,
-        )
-        load = warm_start_actor_critic if actor else warm_start_composite_model
-        before = deepcopy(model.state_dict())
-        with pytest.raises(ValueError, match="action IDs"):
-            load(
-                model,
-                checkpoint,
-                replace(options, metadata={**metadata, "action_ids": list(reversed(range(78)))}),
+        with subtests.test(algorithm=algorithm):
+            target = RunSpec.model_validate(yaml.safe_load(_trackmania_vision_config(algorithm)))
+            model = _factory(target).build()
+            actor = hasattr(model, "actor")
+            options = WarmStartOptions(
+                submodules=("actor",) if actor else ("encoder", "temporal"),
+                metadata=metadata,
+                action_prior=True,
             )
-        with pytest.raises(ValueError, match="sensor_contract"):
-            load(model, checkpoint, replace(options, metadata={"sensor_contract": {}}))
-        if not actor:
-            for path in malformed:
-                with pytest.raises(ValueError, match="classifier dtype"):
-                    load(model, path, options)
-        if algorithm == "sac":
-            with pytest.raises(ValueError, match="continuous"):
-                load(model, checkpoint, options)
-        torch.testing.assert_close(model.state_dict(), before, rtol=0, atol=0)
-        if algorithm == "sac":
-            continue
-        load(model, checkpoint, options)
-        if actor:
-            torch.testing.assert_close(model.actor.logits(features), logits)
-        else:
-            support = model.support(features, ValuePhase.EVALUATE)
-            q = model.expected_all_actions(features, support, RiskSpec())
-            torch.testing.assert_close(q.argmax(-1), logits.argmax(-1))
+            load = warm_start_actor_critic if actor else warm_start_composite_model
+            before = deepcopy(model.state_dict())
+            with pytest.raises(ValueError, match="action IDs"):
+                load(
+                    model,
+                    checkpoint,
+                    replace(
+                        options, metadata={**metadata, "action_ids": list(reversed(range(78)))}
+                    ),
+                )
+            with pytest.raises(ValueError, match="sensor_contract"):
+                load(model, checkpoint, replace(options, metadata={"sensor_contract": {}}))
+            if not actor:
+                for path in malformed:
+                    with pytest.raises(ValueError, match="classifier dtype"):
+                        load(model, path, options)
+            if algorithm == "sac":
+                with pytest.raises(ValueError, match="continuous"):
+                    load(model, checkpoint, options)
+            torch.testing.assert_close(model.state_dict(), before, rtol=0, atol=0)
+            if algorithm == "sac":
+                continue
+            load(model, checkpoint, options)
+            if actor:
+                torch.testing.assert_close(model.actor.logits(features), logits)
+            else:
+                support = model.support(features, ValuePhase.EVALUATE)
+                q = model.expected_all_actions(features, support, RiskSpec())
+                torch.testing.assert_close(q.argmax(-1), logits.argmax(-1))
 
 
-def _check_sensor_branches(tmp_path: Path) -> None:
-    for fusion in (False, True):
-        checkpoint = tmp_path / f"lidar-{fusion}.pt"
-        source = (
-            _trackmania_bc_vision_config(fusion=True) if fusion else _trackmania_bc_lidar_config()
-        )
-        spec = RunSpec.model_validate(yaml.safe_load(source))
-        images = VisionConfig().model_dump(mode="json") if fusion else None
-        lidar = LidarFeatureConfig("geometry.npz", mask_current_control_inputs=True)
-        metadata = sensor_metadata(spec, images=images, lidar=lidar)
-        state = _save_policy(spec, checkpoint, metadata)
-        for algorithm in ("q", "qr", "iqn", "fqf", "sac", "tqc", "redq", "sd-sac", "ppo"):
+@pytest.mark.parametrize("fusion", [False, True])
+def test_bc_transfer_copies_each_sensor_branch_independently(
+    tmp_path: Path, subtests: pytest.Subtests, *, fusion: bool
+) -> None:
+    checkpoint = tmp_path / f"lidar-{fusion}.pt"
+    source = _trackmania_bc_vision_config(fusion=True) if fusion else _trackmania_bc_lidar_config()
+    spec = RunSpec.model_validate(yaml.safe_load(source))
+    images = VisionConfig().model_dump(mode="json") if fusion else None
+    lidar = LidarFeatureConfig("geometry.npz", mask_current_control_inputs=True)
+    metadata = sensor_metadata(spec, images=images, lidar=lidar)
+    state = _save_policy(spec, checkpoint, metadata)
+    for algorithm in ("q", "qr", "iqn", "fqf", "sac", "tqc", "redq", "sd-sac", "ppo"):
+        with subtests.test(algorithm=algorithm):
             target = RunSpec.model_validate(
                 yaml.safe_load(_trackmania_sensor_config(algorithm, fusion=fusion))
             )
@@ -211,7 +211,7 @@ def _check_sensor_branches(tmp_path: Path) -> None:
                     torch.testing.assert_close(tensors[key], value, atol=0, rtol=0)
 
 
-def _check_metadata_boundaries(tmp_path: Path, checkpoint: Path, metadata: dict[str, Any]) -> None:
+def test_sensor_contract_distinguishes_capture_and_decision_cadence() -> None:
     config = yaml.safe_load(_trackmania_vision_config("q"))
     kwargs = config["components"]["environment"]["kwargs"]
     kwargs["config"]["decision_interval_ms"] = None
@@ -225,6 +225,12 @@ def _check_metadata_boundaries(tmp_path: Path, checkpoint: Path, metadata: dict[
     kwargs["window_capture"] = {}
     assert sensor_metadata(RunSpec.model_validate(config), images=images) != second
 
+
+def test_bc_transfer_requires_computed_metadata_and_matching_temporal_core(tmp_path: Path) -> None:
+    checkpoint = tmp_path / "vision.pt"
+    spec = RunSpec.model_validate(yaml.safe_load(_trackmania_bc_vision_config()))
+    metadata = sensor_metadata(spec, images=VisionConfig().model_dump(mode="json"))
+    _save_policy(spec, checkpoint, metadata)
     config = yaml.safe_load(_trackmania_vision_config("q"))
     config["components"]["learner"]["kwargs"].update(
         model_initialization_checkpoint=str(checkpoint), warm_start_metadata=metadata

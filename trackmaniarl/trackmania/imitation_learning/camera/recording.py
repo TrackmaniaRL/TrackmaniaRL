@@ -11,10 +11,11 @@ from uuid import uuid4
 
 import numpy as np
 import torch
-from torch.nn import functional as F
 
 from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.trackmania.driving_vision import FRAME_HEIGHT, FRAME_WIDTH, resized_rgb_frame
 from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.imitation_learning.camera.config import require_canonical_actions
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import validate_lap
 from trackmaniarl.trackmania.imitation_learning.camera.labels import LABEL_VERSION, window_label
 from trackmaniarl.trackmania.reward_points import RewardPoints
@@ -49,8 +50,9 @@ def _recording_setup(config_path: Path) -> tuple[dict[str, Any], TrackmaniaEnvir
 def build_recording_contract(
     config: TrackmaniaEnvironmentConfig, capture: dict[str, Any]
 ) -> tuple[dict[str, Any], RewardPoints]:
-    if config.reward_points_path is None or config.compact_action_ids is not None:
-        raise ValueError("camera demonstrations require reward points and the full action space")
+    require_canonical_actions(config.compact_action_ids)
+    if config.reward_points_path is None:
+        raise ValueError("camera demonstrations require reward points")
     if config.decision_interval_ms is None:
         raise ValueError("driving demonstrations require decision_interval_ms")
     points = RewardPoints(config.reward_points_path, expected_map_uid=config.expected_map_uid)
@@ -60,7 +62,7 @@ def build_recording_contract(
         "reward_sha256": points.sha256,
         "interval_ms": config.decision_interval_ms,
         "capture": capture,
-        "image_size": [160, 90],
+        "image_size": [FRAME_WIDTH, FRAME_HEIGHT],
         "alignment": "image_before_control_window",
     }, points
 
@@ -170,8 +172,4 @@ def _record_episode(client: OpenPlanetClient, source: Any, interval_ms: float) -
 
 
 def _resize_rgb(image: np.ndarray) -> np.ndarray:
-    tensor = torch.from_numpy(image).permute(2, 0, 1).float().unsqueeze(0)
-    resized = F.interpolate(
-        tensor, size=(90, 160), mode="bilinear", align_corners=False, antialias=True
-    )
-    return resized[0].round().clamp(0, 255).to(torch.uint8).permute(1, 2, 0).numpy()
+    return resized_rgb_frame(image).to(torch.uint8).permute(1, 2, 0).numpy()

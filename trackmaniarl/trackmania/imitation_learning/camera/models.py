@@ -14,6 +14,7 @@ from trackmaniarl.models.driving_stack import policy_stack
 from trackmaniarl.models.encoders.driving_stack import DrivingStackEncoder
 from trackmaniarl.models.encoders.driving_vision import DrivingVisionEncoder
 from trackmaniarl.models.temporal import GruTemporalCore
+from trackmaniarl.trackmania.actions import BRAKE_TAP_ACTION_IDS
 from trackmaniarl.trackmania.imitation_learning.model_contract import BehaviorCloningModel
 
 
@@ -22,10 +23,10 @@ class _DrivingClassifier(BehaviorCloningModel):
         super().__init__()
         if minimum_action_hold_steps < 1:
             raise ValueError("minimum_action_hold_steps must be positive")
-        self.action_ids = tuple(range(78))
-        self.action_count = 78
+        self.action_ids = BRAKE_TAP_ACTION_IDS
+        self.action_count = len(self.action_ids)
         self.previous_action_conditioning = False
-        self.previous_action_start = 78
+        self.previous_action_start = self.action_count
         self.minimum_action_hold_steps = minimum_action_hold_steps
         self.switch_logit_margin = 0.0
 
@@ -40,7 +41,7 @@ class DrivingBehaviorCloningModel(_DrivingClassifier):
         self.burn_in = burn_in
         self.encoder = DrivingVisionEncoder(channels)
         self.temporal = GruTemporalCore(256, 256)
-        self.head = nn.Linear(256, 78)
+        self.head = nn.Linear(256, self.action_count)
 
     def initial_policy_state(self, device: torch.device) -> Any:
         return self.temporal.initial_state(1, device)
@@ -96,7 +97,7 @@ class DrivingStackBehaviorCloningModel(_DrivingClassifier):
         super().__init__(minimum_action_hold_steps)
         self.burn_in = 0
         self.encoder = DrivingStackEncoder(channels, shift_padding=shift_padding)
-        self.head = nn.Linear(256, 78)
+        self.head = nn.Linear(256, self.action_count)
 
     def initial_policy_state(self, device: torch.device) -> Any:
         del device

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 import numpy as np
 import torch
@@ -14,15 +14,19 @@ from torch.nn import functional as F
 from trackmaniarl.builtins.features import GymnasiumObservationCollator
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.trackmania.actions import BRAKE_TAP_ACTION_IDS
+from trackmaniarl.trackmania.telemetry import DEFAULT_TELEMETRY_FIELD_COUNT
 
+FRAME_WIDTH: Final = 160
+FRAME_HEIGHT: Final = 90
 VEHICLE_FEATURE_DIM = 23
 
 
 class DrivingVisionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
-    width: Literal[160] = 160
-    height: Literal[90] = 90
+    width: Literal[160] = FRAME_WIDTH
+    height: Literal[90] = FRAME_HEIGHT
     grayscale: bool = True
     mask_bottom_fraction: float = Field(default=0.1, ge=0.0, le=0.25)
     velocity_to_mps_scale: float = Field(default=1.0, gt=0)
@@ -63,7 +67,7 @@ class DrivingVisionFeaturePipeline:
     def warm_start_metadata(self, spec: RunSpec) -> dict[str, Any]:
         from trackmaniarl.trackmania.imitation_learning.camera.config import camera_identity
 
-        return {"camera_identity": camera_identity(spec), "action_ids": list(range(78))}
+        return {"camera_identity": camera_identity(spec), "action_ids": list(BRAKE_TAP_ACTION_IDS)}
 
     def transform_observation(self, observation: Any) -> dict[str, torch.Tensor]:
         required = {"telemetry", "images"}
@@ -74,7 +78,7 @@ class DrivingVisionFeaturePipeline:
                 f"driving vision {self.config.control_history} mode requires {required}"
             )
         values = np.asarray(observation["telemetry"], dtype=np.float32)
-        if values.shape != (33,) or not np.isfinite(values).all():
+        if values.shape != (DEFAULT_TELEMETRY_FIELD_COUNT,) or not np.isfinite(values).all():
             raise ValueError("driving vision requires 33 finite telemetry fields")
         if self.config.control_history == "issued":
             command = np.asarray(observation["previous_command"], dtype=np.float32)
@@ -93,33 +97,15 @@ class DrivingVisionFeaturePipeline:
         return {"images": self._image(observation["images"]), "vehicle": self._vehicle(values)}
 
     def _image(self, image: Any) -> torch.Tensor:
-        frame = torch.as_tensor(np.ascontiguousarray(image))
-        if frame.dtype != torch.uint8 or frame.ndim != 3 or frame.shape[-1] != 3:
-            raise ValueError("camera image must be HWC RGB uint8")
-        frame = frame.permute(2, 0, 1).float()
-        # Match the recorder's RGB resize/rounding before grayscale conversion.
-        # Resize first to avoid converting every pixel in the desktop capture.
-        if frame.shape[-2:] != (self.config.height, self.config.width):
-            frame = (
-                F.interpolate(
-                    frame.unsqueeze(0),
-                    size=(self.config.height, self.config.width),
-                    mode="bilinear",
-                    align_corners=False,
-                    antialias=True,
-                )[0]
-                .round()
-                .clamp_(0, 255)
-            )
+        frame = resized_rgb_frame(image)
         if self.config.grayscale:
             frame = (frame * frame.new_tensor([0.299, 0.587, 0.114])[:, None, None]).sum(
                 dim=0, keepdim=True
             )
-        resized = frame
         masked_rows = int(self.config.height * self.config.mask_bottom_fraction)
         if masked_rows:
-            resized[:, -masked_rows:] = 0  # Mask the configured strip; other HUD may remain.
-        return resized.round().clamp_(0, 255).to(torch.uint8)
+            frame[:, -masked_rows:] = 0  # Mask the configured strip; other HUD may remain.
+        return frame.round().clamp_(0, 255).to(torch.uint8)
 
     def _vehicle(self, values: np.ndarray) -> torch.Tensor:
         forward = _unit(values[10:13], np.array([0.0, 0.0, 1.0]))
@@ -154,11 +140,11 @@ class DrivingVisionFeaturePipeline:
         return torch.from_numpy(np.clip(features, -1.0, 1.0).astype(np.float32))
 
     def synthetic_observation(self) -> dict[str, np.ndarray]:
-        values = np.zeros(33, dtype=np.float32)
+        values = np.zeros(DEFAULT_TELEMETRY_FIELD_COUNT, dtype=np.float32)
         values[12], values[14] = 1.0, 1.0
         observation: dict[str, np.ndarray] = {
             "telemetry": values,
-            "images": np.zeros((90, 160, 3), dtype=np.uint8),
+            "images": np.zeros((FRAME_HEIGHT, FRAME_WIDTH, 3), dtype=np.uint8),
         }
         if self.config.control_history == "issued":
             observation["previous_command"] = np.zeros(3, dtype=np.float32)
@@ -170,6 +156,28 @@ class DrivingVisionFeaturePipeline:
     def collate_observations(self, observations: Sequence[Any]) -> Any:
         """Batch bootstrap histories without materializing unused actions or rewards."""
         return self._collator.collate_observations(observations)
+
+
+def resized_rgb_frame(image: Any) -> torch.Tensor:
+    """Return a channel-first RGB frame in the camera recording format."""
+    frame = torch.as_tensor(np.ascontiguousarray(image))
+    if frame.dtype != torch.uint8 or frame.ndim != 3 or frame.shape[-1] != 3:
+        raise ValueError("camera image must be HWC RGB uint8")
+    frame = frame.permute(2, 0, 1).float()
+    # Round before grayscale conversion so live and archived input are identical.
+    if frame.shape[-2:] != (FRAME_HEIGHT, FRAME_WIDTH):
+        frame = (
+            F.interpolate(
+                frame.unsqueeze(0),
+                size=(FRAME_HEIGHT, FRAME_WIDTH),
+                mode="bilinear",
+                align_corners=False,
+                antialias=True,
+            )[0]
+            .round()
+            .clamp_(0, 255)
+        )
+    return frame
 
 
 def _unit(value: np.ndarray, fallback: np.ndarray) -> np.ndarray:

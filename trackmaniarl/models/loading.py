@@ -73,7 +73,8 @@ def warm_start_composite_model(
     payload = TorchCheckpointCodec().load(checkpoint)
     _validate_metadata(payload, options, model)
     if payload.get("schema_version") == "trackmaniarl-bc-policy-v2":
-        return _load_bc(model, _BCSource(checkpoint, payload), options)
+        matched = apply_bc_weights(model, payload["learner"], options)
+        return WarmStartReport(str(checkpoint), matched, (), (), ())
     if options.action_prior:
         raise ValueError("an action prior requires a BC policy")
     source = _source_state(payload)
@@ -149,28 +150,11 @@ def _source_state(checkpoint: Mapping[str, Any]) -> Mapping[str, torch.Tensor]:
     learner = checkpoint["learner"]
     if not isinstance(learner, Mapping):
         raise ValueError("warm-start checkpoint has no learner mapping")
-    if checkpoint.get("schema_version") == "trackmaniarl-bc-policy-v2":
-        return _bc_encoder_state(learner)
     validate_policy_checkpoint_v2(learner)
     online = learner["online"]
     if not isinstance(online, Mapping):
         raise ValueError("warm-start checkpoint has no online composite model state")
     return _flatten_modules(online)
-
-
-def _bc_encoder_state(learner: Mapping[str, Any]) -> Mapping[str, torch.Tensor]:
-    if learner.get("schema_version") != "trackmaniarl-bc-checkpoint-v2":
-        raise ValueError("unsupported behavior-cloning learner checkpoint schema")
-    model = learner.get("model")
-    if not isinstance(model, Mapping):
-        raise ValueError("BC warm-start checkpoint has no model tensor mapping")
-    source: dict[str, torch.Tensor] = {}
-    for name, value in model.items():
-        if not isinstance(name, str) or not isinstance(value, torch.Tensor):
-            raise ValueError("BC warm-start model must contain named tensors")
-        if name.partition(".")[0] in {"encoder", "temporal"}:
-            source[name] = value
-    return source
 
 
 def _flatten_modules(online: Mapping[str, Any]) -> dict[str, torch.Tensor]:
@@ -183,12 +167,6 @@ def _flatten_modules(online: Mapping[str, Any]) -> dict[str, torch.Tensor]:
                 raise ValueError(f"warm-start tensor {module}.{name} is not a tensor")
             flattened[f"{module}.{name}"] = value
     return flattened
-
-
-@dataclass(frozen=True, slots=True)
-class _BCSource:
-    path: Path
-    payload: Mapping[str, Any]
 
 
 def _validate_metadata(
@@ -226,13 +204,15 @@ def warm_start_actor_critic(
     if payload.get("schema_version") != "trackmaniarl-bc-policy-v2":
         raise ValueError("actor-critic initialization requires a selected BC policy")
     _validate_metadata(payload, options, model)
-    return _load_bc(model, _BCSource(checkpoint, payload), options)
+    matched = apply_bc_weights(model, payload["learner"], options)
+    return WarmStartReport(str(checkpoint), matched, (), (), ())
 
 
-def _load_bc(
-    model: torch.nn.Module, source: _BCSource, options: WarmStartOptions
-) -> WarmStartReport:
-    state = _source_state(source.payload)
+def apply_bc_weights(
+    model: torch.nn.Module, learner: Mapping[str, Any], options: WarmStartOptions
+) -> tuple[str, ...]:
+    """Transfer an already selected BC learner after checking its observation contract."""
+    state = bc_model_state(learner)
     mapped = bc_transfer.representation(model, state, options.submodules)
     if type(options.action_prior) is not bool:
         raise ValueError("warm_start_action_prior must be a boolean")
@@ -245,7 +225,7 @@ def _load_bc(
         )
         if temporal and "temporal" not in options.submodules:
             raise ValueError("BC action prior requires the matching temporal core")
-        mapped.update(bc_transfer.action_prior(model, source.payload["learner"], options.metadata))
+        mapped.update(bc_transfer.action_prior(model, learner, options.metadata))
     missing = sorted(set(options.required_tensors) - mapped.keys())
     if missing:
         raise ValueError(f"warm-start is missing required tensors: {missing}")
@@ -253,9 +233,26 @@ def _load_bc(
     for name, tensor in mapped.items():
         dest = target.get(name)
         if dest is None or dest.dtype != tensor.dtype or dest.shape != tensor.shape:
-            raise ValueError(f"BC warm-start requires shape-compatible tensors: {name}")
+            raise ValueError(
+                f"BC warm-start requires shape-compatible tensors of the same dtype: {name}"
+            )
         if not bool(torch.isfinite(tensor).all()):
             raise ValueError(f"warm-start tensor {name} contains non-finite values")
     # Validate all branches before a single mutation. Copy into independent parameters.
     model.load_state_dict(bc_transfer.preserve_index_buffers(model, mapped), strict=False)
-    return WarmStartReport(str(source.path), tuple(sorted(mapped)), (), (), ())
+    return tuple(sorted(mapped))
+
+
+def bc_model_state(learner: Mapping[str, Any]) -> Mapping[str, torch.Tensor]:
+    if (
+        not isinstance(learner, Mapping)
+        or learner.get("schema_version") != "trackmaniarl-bc-checkpoint-v2"
+    ):
+        raise ValueError("unsupported behavior-cloning learner checkpoint schema")
+    state = learner.get("model")
+    if not isinstance(state, Mapping):
+        raise ValueError("BC warm-start checkpoint has no model tensor mapping")
+    for name, value in state.items():
+        if not isinstance(name, str) or not isinstance(value, torch.Tensor):
+            raise ValueError("BC warm-start model must contain named tensors")
+    return state

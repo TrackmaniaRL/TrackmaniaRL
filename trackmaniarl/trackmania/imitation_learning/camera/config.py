@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from copy import deepcopy
 from typing import Any
 
 import numpy as np
 
 from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.trackmania.actions import select_brake_tap_actions
+from trackmaniarl.trackmania.actions import BRAKE_TAP_ACTION_IDS, select_brake_tap_actions
 from trackmaniarl.trackmania.driving_vision import DrivingVisionConfig
 
 _MODELS = "trackmaniarl.trackmania.imitation_learning.camera.models"
@@ -63,25 +64,29 @@ def behavior_cloning_config(rl_config: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
+def require_canonical_actions(action_ids: Sequence[int] | None) -> None:
+    """Recorded labels index the full action table, regardless of the deployment mask."""
+    if action_ids is not None and tuple(action_ids) != BRAKE_TAP_ACTION_IDS:
+        raise ValueError("driving BC requires the canonical environment action space")
+
+
 def camera_identity(spec: RunSpec) -> dict[str, Any]:
     environment = spec.components.environment
     if environment is None:
         raise ValueError("camera policy requires a vision environment")
     settings = environment.kwargs["config"]
-    compact = settings.get("compact_action_ids")
-    if compact is not None and list(compact) != list(range(78)):
-        raise ValueError("driving BC requires the canonical environment action space")
+    require_canonical_actions(settings.get("compact_action_ids"))
     pipeline = spec.components.feature_pipeline
     features = DrivingVisionConfig.model_validate(pipeline.kwargs.get("config", {}))
     ids = spec.components.learner.kwargs.get("policy_action_ids")
     if spec.components.learner.class_path.endswith(":BehaviorCloningLearner"):
         ids = spec.metadata["deployment_action_ids"]
     if ids is None:
-        ids = list(range(78))
+        ids = BRAKE_TAP_ACTION_IDS
     if (
         not ids
         or len(set(ids)) != len(ids)
-        or any(type(i) is not int or not 0 <= i < 78 for i in ids)
+        or any(type(i) is not int or i not in BRAKE_TAP_ACTION_IDS for i in ids)
     ):
         raise ValueError("invalid deployment action IDs")
     return {

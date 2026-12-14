@@ -12,8 +12,14 @@ from typing import Any
 import numpy as np
 import torch
 
-from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
+from trackmaniarl.trackmania.actions import BRAKE_TAP_ACTION_COUNT
+from trackmaniarl.trackmania.driving_vision import (
+    FRAME_HEIGHT,
+    FRAME_WIDTH,
+    DrivingVisionFeaturePipeline,
+)
 from trackmaniarl.trackmania.imitation_learning.camera.labels import LABEL_VERSION, check_windows
+from trackmaniarl.trackmania.telemetry import DEFAULT_TELEMETRY_FIELD_COUNT
 
 
 @dataclass(frozen=True)
@@ -114,42 +120,52 @@ def load_recording(path: Path, contract: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"{path}: recording contract differs from configured map/capture")
         data = {key: archive[key] for key in required}
 
+    interval = float(contract["interval_ms"])
+    _validate_recorded_frames(data)
+    _validate_recording_clock(data, interval)
+    if "label_estimator" in data:
+        if data["label_estimator"].item() != LABEL_VERSION or not str(data["source_lap_id"].item()):
+            raise ValueError("unknown label estimator or missing source lap")
+        check_windows(data, interval)
+    return data
+
+
+def _validate_recorded_frames(data: dict[str, Any]) -> None:
     frames, telemetry = data["frames"], data["telemetry"]
-    actions, times = data["actions"], data["timestamps_ms"]
+    actions = data["actions"]
     if actions.ndim != 1 or actions.dtype.kind not in "iu":
         raise ValueError("demo action IDs must be a one-dimensional integer array")
     count = len(actions)
-    if frames.dtype != np.uint8 or frames.shape != (count, 90, 160, 3):
+    if frames.dtype != np.uint8 or frames.shape != (count, FRAME_HEIGHT, FRAME_WIDTH, 3):
         raise ValueError("demo frames must be uint8 RGB (steps, 90, 160, 3)")
     if (
-        telemetry.shape != (count, 33)
+        telemetry.shape != (count, DEFAULT_TELEMETRY_FIELD_COUNT)
         or telemetry.dtype.kind not in "fiu"
         or not np.isfinite(telemetry).all()
     ):
         raise ValueError("demo telemetry must contain 33 finite fields per frame")
     if np.any(telemetry[:, 2]):
         raise ValueError("demo observations must precede the finish screen")
-    if count < 2 or (actions < 0).any() or (actions >= 78).any():
+    if count < 2 or (actions < 0).any() or (actions >= BRAKE_TAP_ACTION_COUNT).any():
         raise ValueError("demo has too few frames or invalid action IDs")
+
+
+def _validate_recording_clock(data: dict[str, Any], interval: float) -> None:
+    times = data["timestamps_ms"]
+    count = len(data["actions"])
     if times.shape != (count,) or times.dtype.kind not in "fiu" or not np.isfinite(times).all():
         raise ValueError("demo timestamps must be finite and strictly increasing")
     gaps = np.diff(times.astype(np.float64))
     if (gaps <= 0).any():
         raise ValueError("demo timestamps must be finite and strictly increasing")
-    interval = float(contract["interval_ms"])
     if (gaps < interval).any() or (gaps > interval * 2).any():
         raise ValueError("demo timestamps do not match the decision cadence")
-    if (times < 0).any() or not np.array_equal(times, telemetry[:, 3]):
+    if (times < 0).any() or not np.array_equal(times, data["telemetry"][:, 3]):
         raise ValueError("demo telemetry and image timestamps must agree")
     if data["finish_time_s"].ndim or data["finish_time_s"].dtype.kind not in "fiu":
         raise ValueError("invalid camera finish time")
     finish = float(data["finish_time_s"].item())
     validate_lap(times, finish, interval)
-    if "label_estimator" in data:
-        if data["label_estimator"].item() != LABEL_VERSION or not str(data["source_lap_id"].item()):
-            raise ValueError("unknown label estimator or missing source lap")
-        check_windows(data, interval)
-    return data
 
 
 def validate_lap(times: np.ndarray, finish_s: float, interval_ms: float) -> None:
@@ -174,7 +190,7 @@ def sequence_batch(
         images.append(episode.images[indices])
         vehicles.append(episode.vehicle[indices])
         labels.append(episode.actions[end])
-        previous.append(episode.actions[end - 1] if end else torch.tensor(78))
+        previous.append(episode.actions[end - 1] if end else torch.tensor(BRAKE_TAP_ACTION_COUNT))
     return {
         "images": torch.stack(images),
         "vehicle": torch.stack(vehicles),

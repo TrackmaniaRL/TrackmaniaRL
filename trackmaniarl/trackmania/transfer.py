@@ -6,6 +6,7 @@ from dataclasses import asdict
 from typing import Any
 
 from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.trackmania.actions import BRAKE_TAP_ACTION_IDS
 from trackmaniarl.trackmania.lidar_feature_setup import LidarFeatureConfig
 from trackmaniarl.trackmania.vision_environment import CaptureRegion
 from trackmaniarl.trackmania.window_capture import WindowCaptureConfig
@@ -45,7 +46,7 @@ def sensor_metadata(
         contract["lidar"] = features
     metadata = {
         "sensor_contract": contract,
-        "action_ids": list(config.get("compact_action_ids") or range(78)),
+        "action_ids": list(config.get("compact_action_ids") or BRAKE_TAP_ACTION_IDS),
     }
     # With current controls masked, older BC frames still expose past controls.
     # A sequence of individually masked RL frames cannot reproduce those inputs.

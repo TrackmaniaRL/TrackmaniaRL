@@ -21,7 +21,10 @@ from trackmaniarl.models.contracts import ValuePhase
 from trackmaniarl.models.loading import WarmStartOptions, warm_start_composite_model
 from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
 from trackmaniarl.trackmania.imitation_learning import class_weights
-from trackmaniarl.trackmania.imitation_learning.camera.config import behavior_cloning_config
+from trackmaniarl.trackmania.imitation_learning.camera.config import (
+    behavior_cloning_config,
+    camera_identity,
+)
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import (
     load_episodes,
     load_recording,
@@ -90,6 +93,88 @@ def _prepare(tmp_path: Path) -> tuple[Path, Path]:
     return config_path, demos
 
 
+def test_camera_accepts_explicit_canonical_actions_only_in_table_order(tmp_path: Path) -> None:
+    path = _prepare_config(tmp_path)
+    canonical = recording_contract(path)
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    settings = config["components"]["environment"]["kwargs"]["config"]
+    settings["compact_action_ids"] = list(range(78))
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    assert recording_contract(path) == canonical
+    settings["compact_action_ids"].reverse()
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    with pytest.raises(ValueError, match="canonical"):
+        recording_contract(path)
+
+
+def _export_config(tmp_path: Path) -> Path:
+    config = yaml.safe_load(CONFIG_FIXTURE.read_text(encoding="utf-8"))
+    config.pop("evaluation")
+    config["components"].pop("evaluator")
+    config["artifacts_dir"] = str(tmp_path / "artifacts")
+    config["components"]["learner"]["kwargs"]["execution"]["device"] = "cpu"
+    path = tmp_path / "rl.yaml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    return path
+
+
+def test_camera_export_rejects_unsupported_learner_before_reading_tensors(tmp_path: Path) -> None:
+    checkpoint = tmp_path / "bc.pt"
+    TorchCheckpointCodec().save(
+        {"schema_version": "trackmaniarl-bc-policy-v2", "learner": {"schema_version": "v1"}},
+        checkpoint,
+    )
+    with pytest.raises(ValueError, match="learner checkpoint schema"):
+        export_iqn_checkpoint(_export_config(tmp_path), checkpoint)
+
+
+def _export_checkpoint(path: Path, model: DrivingBehaviorCloningModel) -> Path:
+    checkpoint = path.with_name("bc.pt")
+    TorchCheckpointCodec().save(
+        {
+            "schema_version": "trackmaniarl-bc-policy-v2",
+            "camera_identity": camera_identity(RunSpec.from_yaml(path)),
+            "learner": {
+                "schema_version": "trackmaniarl-bc-checkpoint-v2",
+                "policy_action_ids": model.action_ids,
+                "model": model.state_dict(),
+            },
+        },
+        checkpoint,
+    )
+    return checkpoint
+
+
+def test_camera_export_rejects_reordered_actions_from_resolved_factory(tmp_path: Path) -> None:
+    path = _export_config(tmp_path)
+    model = DrivingBehaviorCloningModel()
+    checkpoint = _export_checkpoint(path, model)
+    run = resolve_run(RunSpec.from_yaml(path), base_dir=tmp_path)
+    factory = run.environment_factory
+    assert isinstance(factory, VisionEnvironmentFactory)
+    factory.config = factory.config.model_copy(
+        update={"compact_action_ids": tuple(reversed(model.action_ids))}
+    )
+    with (
+        patch(
+            "trackmaniarl.trackmania.imitation_learning.camera.export.resolve_run", return_value=run
+        ),
+        pytest.raises(ValueError, match="canonical"),
+    ):
+        export_iqn_checkpoint(path, checkpoint)
+
+
+def test_camera_export_rejects_mistyped_encoder_before_publishing(tmp_path: Path) -> None:
+    path = _export_config(tmp_path)
+    model = DrivingBehaviorCloningModel()
+    model.encoder.double()
+    checkpoint = _export_checkpoint(path, model)
+    with pytest.raises(ValueError, match="encoder"):
+        export_iqn_checkpoint(path, checkpoint)
+    assert not (tmp_path / "rl-warm.yaml").exists()
+    assert not (tmp_path / "iqn-bc-initialized.pt").exists()
+
+
 def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> None:
     config_path, demos = _prepare(tmp_path)
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
@@ -125,6 +210,7 @@ def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> No
         "device": "cpu",
         "precision": "float32",
     }
+    config["components"]["environment"]["kwargs"]["config"]["compact_action_ids"] = list(range(78))
     config["distributed"]["epsilon_decay_updates"] = 500
     config["artifacts_dir"] = str(tmp_path / "rl")
     target = resolve_run(RunSpec.model_validate(config))
