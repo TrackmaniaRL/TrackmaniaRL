@@ -10,14 +10,18 @@ import numpy as np
 import torch
 from torch import nn
 
-from trackmaniarl.algorithms._torch import TorchLearnerBase, validate_action_bounds
+from trackmaniarl.algorithms._torch import (
+    TorchLearnerBase,
+    checkpoint_count,
+    validate_action_bounds,
+)
 from trackmaniarl.algorithms.ppo_config import PPOConfig, PPOOptions
 from trackmaniarl.algorithms.ppo_support import (
     NormalizerConfig,
     _ObservationNormalizer,
     _RewardNormalizer,
 )
-from trackmaniarl.algorithms.ppo_update import PPOUpdateOwner, PPOUpdater
+from trackmaniarl.algorithms.ppo_update import PPOUpdater
 from trackmaniarl.core.contracts import ModelContract, PolicyMode
 from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.core.pytree import sanitize_finite, tree_map, tree_to_device
@@ -189,18 +193,17 @@ class ProximalPolicyOptimization(TorchLearnerBase):
                 "PPO actor must expose sample_with_latent() and evaluate_latent_actions()"
             )
         self.optimizer = torch.optim.Adam(self.model.parameters(), lr=self.learning_rate, eps=1e-5)
-        self._incomplete_cycle = False
 
     def update(self, batch: TrainingBatch) -> Mapping[str, float]:
-        self._require_complete_cycle()
-        batch = self._batch(batch)
-        updater = PPOUpdater(cast(PPOUpdateOwner, self))
+        with self._optimization_cycle():
+            return self._update(self._batch(batch))
+
+    def _update(self, batch: TrainingBatch) -> Mapping[str, float]:
         previous_lr = self._current_learning_rate()
         self._anneal_learning_rate()
         try:
-            metrics, transition_count = updater.update(batch)
+            metrics, transition_count = PPOUpdater(self).update(batch)
         except BaseException:
-            self._incomplete_cycle = updater.started_optimizer
             for group in self.optimizer.param_groups:
                 group["lr"] = previous_lr
             raise
@@ -237,9 +240,7 @@ class ProximalPolicyOptimization(TorchLearnerBase):
         # Check both normalizers before replacing any live training state.
         observation = deepcopy(self.observation_normalizer)
         reward = deepcopy(self.reward_normalizer)
-        processed = int(state["processed_transitions"])
-        if processed < 0:
-            raise ValueError("PPO processed_transitions must be non-negative")
+        processed = checkpoint_count(state["processed_transitions"], "PPO processed_transitions")
         observation.load_state_dict(state["observation_normalizer"], trained=processed > 0)
         if self._observation_example is not None:
             observation.normalize(self._observation_example, sample_dimensions=0)

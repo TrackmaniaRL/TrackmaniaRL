@@ -14,6 +14,7 @@ from torch import nn
 from trackmaniarl.algorithms._torch import (
     TorchLearnerBase,
     TorchPolicy,
+    checkpoint_count,
     evaluated_actor_state,
     finite_bootstrap_target,
     polyak_update,
@@ -241,9 +242,7 @@ class RandomizedEnsembleSAC(TorchLearnerBase):
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         assert self.model is not None
-        count = state["update_count"]
-        if type(count) is not int or count < 0:
-            raise ValueError("REDQ checkpoint update_count must be a non-negative integer")
+        count = checkpoint_count(state["update_count"], "REDQ checkpoint update_count")
         alpha = self.entropy_coefficient
         markers = {"redq_entropy_v1", "pedal_entropy_v1"}.intersection(state)
         legacy_scalar = not markers and isinstance(alpha, float)

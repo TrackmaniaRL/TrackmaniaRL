@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any, cast
 
+from trackmaniarl.algorithms._torch import checkpoint_count
 from trackmaniarl.core.checkpoints import (
     CHECKPOINT_SCHEMA_VERSION,
     validate_checkpoint_v2,
@@ -108,6 +109,8 @@ def _validate_rescaling(learner: DiscreteValueLearner, state: Mapping[str, Any])
 
 def load_state_dict(learner: DiscreteValueLearner, state: Mapping[str, Any]) -> None:
     validate_checkpoint_v2(state)
+    training = cast(Mapping[str, Any], state["training"])
+    count = checkpoint_count(training["update_count"], "value checkpoint update_count")
     _validate_rescaling(learner, state)
     assert isinstance(learner.model, CompositeValueModel)
     if state["architecture_fingerprint"] != learner.model.architecture_fingerprint():
@@ -115,7 +118,7 @@ def load_state_dict(learner: DiscreteValueLearner, state: Mapping[str, Any]) -> 
     load_modules(learner.model, cast(Mapping[str, Any], state["online"]))
     load_modules(learner.target_model, cast(Mapping[str, Any], state["target"]))
     _restore_optimizers(learner, cast(Mapping[str, Any], state["optimizers"]))
-    _restore_training(learner, cast(Mapping[str, Any], state["training"]))
+    _restore_training(learner, training, count)
     load_objective_state(learner, cast(Sequence[Any], state["objectives"]))
 
 
@@ -132,8 +135,10 @@ def _restore_optimizers(learner: DiscreteValueLearner, optimizers: Mapping[str, 
         learner.fraction_optimizer.load_state_dict(deepcopy(strategy_state))
 
 
-def _restore_training(learner: DiscreteValueLearner, training: Mapping[str, Any]) -> None:
-    learner.update_count = int(training["update_count"])
+def _restore_training(
+    learner: DiscreteValueLearner, training: Mapping[str, Any], update_count: int
+) -> None:
+    learner.update_count = update_count
     learner._restore_scaler(training["scaler"])
     learner._restore_rng(cast(Mapping[str, Any], training["rng"]))
     schedules = cast(Mapping[str, Any], training["schedules"])

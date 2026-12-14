@@ -415,6 +415,19 @@ def test_checkpoint_identifies_rescaled_quantile_values() -> None:
     assert learner.policy().act(torch.zeros(4)) == 1
 
 
+def test_invalid_update_count_is_rejected_before_loading_weights() -> None:
+    learner = DiscreteValueLearner(_scalar_model(), execution=_CPU)
+    learner.setup({"seed": 17})
+    before = deepcopy(learner.state_dict())
+    invalid = deepcopy(before)
+    invalid["training"]["update_count"] = -0.5
+    next(iter(invalid["online"]["head"].values())).add_(1)
+
+    with pytest.raises(ValueError, match="update_count"):
+        learner.load_state_dict(invalid)
+    _assert_nested_state_equal(learner.state_dict(), before)
+
+
 def test_interrupted_fqf_step_requires_restore_and_fresh_scaler() -> None:
     learner = DiscreteValueLearner(_value_model("fqf"), execution=_CPU)
     learner.setup({"seed": 17})

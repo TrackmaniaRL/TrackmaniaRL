@@ -21,7 +21,7 @@ from trackmaniarl.algorithms.ppo_support import (
     _RewardNormalizer,
     generalized_advantage_estimate,
 )
-from trackmaniarl.algorithms.ppo_update import PPOUpdater, _Minibatch
+from trackmaniarl.algorithms.ppo_update import PPOUpdater, _FlatBatch, _normalized_rewards
 from trackmaniarl.core.builtins import TensorFeaturePipeline
 from trackmaniarl.core.collector import FixedStepRolloutCollector, RolloutCollectionConfig
 from trackmaniarl.core.data import BatchRequest, TrainingBatch, Transition
@@ -78,31 +78,19 @@ def test_ppo_normalized_returns_are_independent_of_rollout_partition() -> None:
     batch = _rollout(learner, [1.0, 2.0])
     assert batch.metadata["gamma"] == 0.9
     assert batch.bootstrap_discounts[0, 1] == 0.0
-    whole = PPOUpdater(learner)._prepare_batch(batch).rewards
-    split = _learner()
+    ends = batch.terminated | batch.truncated
+    whole = _normalized_rewards(batch, ends, learner.reward_normalizer)
+    split = _learner().reward_normalizer
 
     def part(i: int) -> torch.Tensor:
-        def take(tensor: torch.Tensor) -> torch.Tensor:
-            return tensor[:, i : i + 1]
-
-        one = replace(
-            batch,
-            rewards=take(batch.rewards),
-            terminated=take(batch.terminated),
-            truncated=take(batch.truncated),
-            bootstrap_discounts=take(batch.bootstrap_discounts),
-            metadata={
-                k: take(v) if isinstance(v, torch.Tensor) else v for k, v in batch.metadata.items()
-            },
-        )
-        return PPOUpdater(split)._prepare_batch(one).rewards
+        one = replace(batch, rewards=batch.rewards[:, i : i + 1])
+        return _normalized_rewards(one, ends[:, i : i + 1], split)
 
     torch.testing.assert_close(torch.cat([part(0), part(1)], dim=1), whole)
     assert whole[0, 1].item() == pytest.approx(2 / 0.95, rel=0.001)
-    _check_rollout_guards()
 
 
-def _check_rollout_guards() -> None:
+def test_invalid_rollouts_leave_ppo_training_state_unchanged() -> None:
     learner = _learner()
     batch = _rollout(learner, [0.0, 1.0] * 4)
     state = deepcopy(learner.state_dict())
@@ -133,7 +121,34 @@ def _check_rollout_guards() -> None:
             "processed_transitions",
         ):
             torch.testing.assert_close(learner.state_dict()[key], state[key], rtol=0, atol=0)
-    # A failure after a successful minibatch must not create a resumable state.
+
+
+def test_clipping_failure_before_first_amp_step_allows_retry() -> None:
+    learner = _learner()
+    learner.scaler = torch.amp.GradScaler("cpu", enabled=True)
+    batch = _rollout(learner, [1.0, 2.0])
+    # Each gradient stays finite after unscaling, but its squared L2 norm overflows.
+    with (
+        learner.model.actor.mean.bias.register_hook(lambda grad: torch.full_like(grad, 1e30)),
+        pytest.raises(RuntimeError, match="non-finite"),
+    ):
+        learner.update(batch)
+
+    learner.update(batch)
+    assert learner.processed_transitions == 2
+
+
+@pytest.mark.parametrize("count", [-1, -0.5, 0.5, False, "0"])
+def test_ppo_rejects_invalid_checkpoint_transition_counts(count: object) -> None:
+    learner = _learner()
+    with pytest.raises(ValueError, match="processed_transitions"):
+        learner.load_state_dict({**learner.state_dict(), "processed_transitions": count})
+
+
+def test_failure_after_first_minibatch_requires_checkpoint_restore() -> None:
+    learner = _learner()
+    batch = _rollout(learner, [0.0, 1.0] * 4)
+    state = deepcopy(learner.state_dict())
     count = 0
 
     def overflow_second(grad: torch.Tensor) -> torch.Tensor:
@@ -141,10 +156,11 @@ def _check_rollout_guards() -> None:
         count += 1
         return grad if count == 1 else grad * torch.nan
 
-    hook = learner.model.actor.mean.bias.register_hook(overflow_second)
-    with pytest.raises(RuntimeError, match="non-finite"):
+    with (
+        learner.model.actor.mean.bias.register_hook(overflow_second),
+        pytest.raises(RuntimeError, match="non-finite"),
+    ):
         learner.update(batch)
-    hook.remove()
     with pytest.raises(RuntimeError, match="restore"):
         learner.state_dict()
     learner.load_state_dict(state)
@@ -263,14 +279,12 @@ def test_single_step_actor_gradient_tracks_reward_sign() -> None:
         learner.update(_rollout(learner, [reward]))
         changes.append(bias.detach() - initial)
     assert torch.all(changes[0] * changes[1] < 0)
-    _check_singleton_returns()
-    _check_clipped_losses()
 
 
-def _check_singleton_returns() -> None:
+def test_single_step_returns_bootstrap_only_at_truncation() -> None:
     learner = _learner(normalize_rewards=False)
     updater = PPOUpdater(learner)
-    prepared = updater._prepare_batch(_rollout(learner, [1.0]))
+    prepared = updater._prepare_batch(_rollout(learner, [1.0]), learner.reward_normalizer)
     r = torch.ones(1, 1)
     terminal = replace(prepared, old_values=0 * r)
     advantage, returns = updater._advantages(terminal)
@@ -286,15 +300,19 @@ def _check_singleton_returns() -> None:
     torch.testing.assert_close(returns, 3 * r)
 
 
-def _check_clipped_losses() -> None:
+def test_clipped_policy_loss_stops_gradients_outside_improvement_range() -> None:
     updater = PPOUpdater(_learner())
     ratios = torch.tensor([1.5, 0.5], requires_grad=True)
     policy = updater._policy_loss(ratios, torch.tensor([1.0, -1.0]))
     torch.testing.assert_close(policy, torch.tensor(-0.2))
     (gradient,) = torch.autograd.grad(policy, ratios)
     torch.testing.assert_close(gradient, torch.zeros(2))
+
+
+def test_value_loss_uses_worse_of_clipped_and_raw_errors() -> None:
+    updater = PPOUpdater(_learner())
     z = torch.zeros(1)
-    sample = _Minibatch(z, z, z, z, z, torch.ones(1))
+    sample = _FlatBatch(z, z, z, z, z, torch.ones(1))
     value = updater._value_loss(torch.ones(1), sample)
     torch.testing.assert_close(value, torch.tensor(0.32))
     # Moving away from the return must use the worse, unclipped error.

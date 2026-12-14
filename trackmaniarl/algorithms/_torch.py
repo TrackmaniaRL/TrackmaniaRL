@@ -27,6 +27,7 @@ from trackmaniarl.core.pytree import sanitize_finite, tree_collate, tree_map, tr
 from trackmaniarl.models.actors import GaussianActor
 
 type _TransferMode = Literal["blocking", "non_blocking"]
+_MAX_AMP_BACKWARD_ATTEMPTS = 8
 
 
 class TorchLearnerOptions(TypedDict, total=False):
@@ -64,7 +65,7 @@ def backward_checked(
 ) -> None:
     """Retry scaled gradients on the same forward pass before any optimizer advances."""
     scaled = scaler.is_enabled()
-    for _ in range(8):
+    for _ in range(_MAX_AMP_BACKWARD_ATTEMPTS):
         for _, optimizer in objectives:
             optimizer.zero_grad(set_to_none=True)
         for loss, _ in objectives:
@@ -88,6 +89,13 @@ def backward_checked(
     for _, optimizer in objectives:
         optimizer.zero_grad(set_to_none=True)
     raise FloatingPointError("persistent AMP gradient overflow before optimizer step")
+
+
+def checkpoint_count(value: object, name: str) -> int:
+    """Reject bool, fractional numbers and strings before loading any weights."""
+    if type(value) is not int or value < 0:
+        raise ValueError(f"{name} must be a non-negative integer")
+    return value
 
 
 def validate_action_bounds(
@@ -272,6 +280,10 @@ class TorchLearnerBase:
             yield
         except BaseException:
             self._incomplete_cycle = self._optimizer_started
+            # Clipping may fail after unscale_ but before the first step. In
+            # that case the next update can retry with the current AMP scale.
+            if not self._optimizer_started and self.scaler is not None and self.scaler.is_enabled():
+                self._restore_scaler(self.scaler.state_dict())
             raise
 
     def _optimize(self, loss: torch.Tensor, optimizer: torch.optim.Optimizer) -> None:
@@ -425,7 +437,7 @@ class TorchLearnerBase:
         if not isinstance(state, Mapping):
             raise ValueError("checkpoint is missing gradient scaler state")
         scaler: _GradScaler = self.scaler
-        if self._incomplete_cycle and scaler.is_enabled():
+        if scaler.is_enabled():
             # load_state_dict restores the scale but leaves per-optimizer
             # unscale/step flags from an interrupted update in a live scaler.
             scaler = cast(Any, torch.amp).GradScaler(self.device.type, enabled=True)
