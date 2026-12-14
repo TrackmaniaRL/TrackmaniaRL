@@ -115,11 +115,7 @@ class DiscreteValuePolicy:
             reset_selector()
 
     def _mask(self, values: torch.Tensor) -> torch.Tensor:
-        if self.policy_action_ids is None:
-            return values
-        mask = torch.zeros(values.shape[-1], dtype=torch.bool, device=self.device)
-        mask[list(self.policy_action_ids)] = True
-        return values.masked_fill(~mask, -torch.inf)
+        return masked_action_values(values, self.policy_action_ids)
 
     def _random_action(self) -> torch.Tensor:
         if self.policy_action_ids is None:
@@ -138,3 +134,16 @@ class DiscreteValuePolicy:
             self.last_q_margin = None
         else:
             self.last_q_margin = best - float(ranked[1])
+
+
+def action_mask(values: torch.Tensor, action_ids: tuple[int, ...] | None) -> torch.Tensor | None:
+    if action_ids is None:
+        return None
+    mask = torch.zeros(values.shape[-1], dtype=torch.bool, device=values.device)
+    mask[list(action_ids)] = True
+    return mask
+
+
+def masked_action_values(values: torch.Tensor, action_ids: tuple[int, ...] | None) -> torch.Tensor:
+    mask = action_mask(values, action_ids)
+    return values if mask is None else values.masked_fill(~mask, -torch.inf)

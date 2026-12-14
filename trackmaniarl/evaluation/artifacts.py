@@ -159,7 +159,7 @@ def evaluation_protocol_fingerprint(spec: RunSpec) -> str:
 
 def _verify_manifest(run: BenchmarkRun, paths: dict[str, Path], payload: dict[str, Any]) -> str:
     """Bind the registry to the benchmark's persisted configuration and reward asset."""
-    from trackmaniarl.trackmania.reward_points import load_reward_asset
+    from trackmaniarl.trackmania.reward.points import load_reward_asset
 
     manifest = json.loads(paths["config"].read_text("utf-8"))
     if not isinstance(manifest, dict) or not isinstance(manifest.get("config"), dict):

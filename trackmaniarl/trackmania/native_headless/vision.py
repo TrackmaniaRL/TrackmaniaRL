@@ -27,7 +27,7 @@ from trackmaniarl.trackmania.native_headless.ribbon_renderer import (
     RibbonRenderer,
 )
 from trackmaniarl.trackmania.vision import VisionConfig, VisionFeaturePipeline
-from trackmaniarl.trackmania.vision_models import VisionSensorEncoder
+from trackmaniarl.trackmania.vision.models import VisionSensorEncoder
 
 type RibbonStorage = Literal["uint8", "base3"]
 _TRIT_WEIGHTS = np.array([1, 3, 9, 27, 81], dtype=np.uint16)

@@ -1,7 +1,7 @@
 """Provision a fresh V7 deployment from private, explicitly supplied local assets.
 
 No engine runs and no files are downloaded. The source-only patch under
-native_input_v7 documents rebuilding the shim from its private source archive;
+immediate_source documents rebuilding the shim from its private source archive;
 this command verifies the tested artifact before provisioning.
 """
 
@@ -70,9 +70,16 @@ def provision(args: argparse.Namespace) -> dict[str, Any]:
     source_manifest = json.loads(original.asset_manifest.read_bytes())
     package = Path(portable.__file__).parent
     pins = json.loads((package / "immediate_profile.json").read_bytes())
+    patch_name = "immediate-input.patch"
+    # Private evidence archives predating the source layout change keep the original name.
+    if (
+        not (args.source_evidence_dir / patch_name).exists()
+        and (args.source_evidence_dir / "v6-to-v7.patch").is_file()
+    ):
+        patch_name = "v6-to-v7.patch"
     required = {
         "original-source-manifest.json": pins["sourceManifestSha256"],
-        "v6-to-v7.patch": pins["patchSha256"],
+        patch_name: pins["patchSha256"],
         "build-receipt.json": pins["buildReceiptSha256"],
     }
     for name, expected in required.items():
@@ -104,7 +111,7 @@ def provision(args: argparse.Namespace) -> dict[str, Any]:
     copy_selected(args.source_evidence_dir, evidence, set(required))
     for role, name in {
         "shim_source_manifest": "original-source-manifest.json",
-        "shim_patch": "v6-to-v7.patch",
+        "shim_patch": patch_name,
         "shim_build_receipt": "build-receipt.json",
     }.items():
         roles[role] = (evidence / name).relative_to(runtime).as_posix()
@@ -175,7 +182,7 @@ def main() -> None:
     parser.add_argument(
         "--source-evidence-dir",
         type=Path,
-        default=Path(portable.__file__).with_name("native_input_v7"),
+        default=Path(portable.__file__).with_name("immediate_source"),
         help=(
             "Directory containing the original V7 evidence files. "
             "The private build-receipt.json is not included in the distribution. "

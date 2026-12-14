@@ -38,7 +38,11 @@ uv run pytest tests/integration/runtime/test_core_runtime.py::test_resolved_run_
 trackmaniarl/              published library
   core/                    stable contracts, data, replay, spec and runtime
   algorithms/              learners and optimization utilities
+    common/                 execution, batch checks and optimizer utilities
     value_based/            unified scalar/quantile learner, targets and losses
+    ppo/                    on-policy rollouts and updates
+    sac/                    SAC, REDQ and truncated quantile critics
+    discrete_sac/           categorical policies and entropy objectives
   models/                  reusable neural-network building blocks
     encoders/               frame-only MLP/CNN encoders
     temporal/               Identity, GRU and portable Mamba cores
@@ -46,7 +50,24 @@ trackmaniarl/              published library
     strategies/             scalar/fixed/random/learned value support
   builtins/                supported component catalogue
   distributed/             actor/learner protocol and durability
-  trackmania/              game-only adapter
+  trackmania/              game adapter and driving models
+    openplanet_client/      session and telemetry clients
+    control/                keyboard, gamepad and steering
+    environment/            reset and step lifecycle
+    geometry/               boundary data, recording and pace
+    features/               telemetry, lidar and graph observations
+    models/                 lidar, telemetry and graph networks
+    vision/                 capture, image and paired sensor models
+    reward/                 trajectory scoring and terminal conditions
+    metrics/                control, progress and episode statistics
+    evaluation/             driving trials, map checks and reports
+    demonstrations/         recording, alignment and transition building
+    guidance/               trajectory tracking and replay policies
+    human_recovery/         recovery recordings and safety checks
+    imitation_learning/     offline training and synthetic recovery
+    trajectory/             optimization, scheduling and stitching
+    common_training/        contracts shared across game backends
+    native_headless/        native runtime, actor pool and wire formats
   observability/           manifests, events and artifacts
   evaluation/              episode metrics and benchmark artifact validation
   policies/                reusable action filters

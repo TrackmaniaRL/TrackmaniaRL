@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from tests.unit.experiments.test_graph_iqn_v5 import _frame
+from tests.unit.experiments.test_graph_recovery import _frame
 from tests.unit.trackmania._lidar_fixtures import _asset
 from trackmaniarl.algorithms.value_based.policy import DiscreteValuePolicy
 from trackmaniarl.core.contracts import PolicyMode
@@ -21,6 +21,7 @@ from trackmaniarl.models.composite import CompositeValueModel
 from trackmaniarl.models.contracts import RiskSpec, ValuePhase
 from trackmaniarl.models.heads import FixedQuantileHead, ImplicitQuantileHead
 from trackmaniarl.models.temporal import IdentityTemporalCore
+from trackmaniarl.recipes import GRAPH_RECIPES
 from trackmaniarl.recipes.graph import (
     BatchedIncidentEncoder,
     BoundaryGraphFeaturePipelineV5,
@@ -29,7 +30,7 @@ from trackmaniarl.recipes.graph import (
 
 
 def _recipe(tmp_path: Path, name: str) -> RunSpec:
-    source = files("trackmaniarl.recipes").joinpath(f"{name}.yaml").read_text(encoding="utf-8")
+    source = files("trackmaniarl.recipes").joinpath(GRAPH_RECIPES[name]).read_text(encoding="utf-8")
     config = tmp_path / "run.yaml"
     config.write_text(
         source.replace("REPLACE_WITH_YOUR_MAP_UID", "trackmaniarl-test"), encoding="utf-8"

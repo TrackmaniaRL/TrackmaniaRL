@@ -34,10 +34,10 @@ from trackmaniarl.trackmania.guidance import (
     PhaseLockedDemonstrationPolicy,
     TrajectoryTrackingDemonstrationPolicy,
 )
-from trackmaniarl.trackmania.guidance_phase import PhaseLockedPathRequest
-from trackmaniarl.trackmania.guidance_replay import ReplayPathRequest, ReplaySamplingConfig
-from trackmaniarl.trackmania.guidance_tracking import TrajectoryTrackingPathRequest
-from trackmaniarl.trackmania.trajectory_optimization import (
+from trackmaniarl.trackmania.guidance.phase import PhaseLockedPathRequest
+from trackmaniarl.trackmania.guidance.replay import ReplayPathRequest, ReplaySamplingConfig
+from trackmaniarl.trackmania.guidance.tracking import TrajectoryTrackingPathRequest
+from trackmaniarl.trackmania.trajectory.optimization import (
     TrajectorySchedule,
     TrajectoryTrackerConfig,
     build_scheduled_policy,

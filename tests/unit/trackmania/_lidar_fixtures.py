@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from trackmaniarl.trackmania.geometry import build_geometry_asset
-from trackmaniarl.trackmania.geometry_types import GeometryBuildRequest
+from trackmaniarl.trackmania.geometry.types import GeometryBuildRequest
 
 
 def _asset(tmp_path: Path, *, lookahead_points: int = 60) -> Path:

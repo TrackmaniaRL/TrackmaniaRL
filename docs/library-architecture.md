@@ -147,11 +147,17 @@ finish-only time statistics, all-attempt outcomes and telemetry quality together
 
 ## Optional models
 
-`trackmaniarl.experiments.graph_iqn*` remains installable because its graph,
-context and recovery components have independent tests, work with configurable
-geometry and are dependencies of existing checkpoints and recovery fine-tuning.
-They are opt-in and have no generalization guarantee. Removing older graph
-classes would break the V6 inheritance chain, not merely remove an alias.
+Graph observations live in `trackmaniarl.trackmania.features.graph`. Encoders
+and residual adapters live in `trackmaniarl.trackmania.models.graph`.
+Both the native environment and the [graph recipes](../readme/graph-recipes.md)
+use those implementations. Use `trackmaniarl.experiments.graph_iqn` for the
+learners that freeze parts of an existing policy during fine-tuning.
+
+Saved component paths from `graph_iqn_v2` through `graph_iqn_v6` still resolve
+in RunSpecs. For direct Python imports, use `trackmaniarl.experiments.graph_iqn`.
+Class suffixes identify observation and weight contracts. Existing architecture
+fingerprints remain stable across these file moves. Exact resume still checks
+the source digest of the training revision.
 
 The wheel includes the reusable nearest-neighbor filter in
 `trackmaniarl.policies` and the metrics in `trackmaniarl.evaluation`.

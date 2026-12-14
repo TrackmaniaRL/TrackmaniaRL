@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from math import isfinite
 from typing import Any, TypedDict, Unpack, cast
 
-from trackmaniarl.algorithms.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.common.execution import TorchExecutionConfig
 from trackmaniarl.core.contracts import ModelFactory
 
 

@@ -154,7 +154,7 @@ uv run trackmaniarl smoke run.yaml --transitions 100
 
 ## Reference graph profiles
 
-After preparing geometry, start with `run-graph-qr-v1.yaml` or `run-graph-iqn-v1.yaml`.
+After preparing geometry, start with `run-graph-qr.yaml` or `run-graph-iqn.yaml`.
 Each uses uniform one-step replay. The general LiDAR example in `run.yaml` is separate.
 
 ## Telemetry and BC initialization

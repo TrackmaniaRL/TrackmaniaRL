@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import torch
 
-from trackmaniarl.algorithms.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.common.execution import TorchExecutionConfig
 from trackmaniarl.algorithms.value_based import DiscreteValueLearner
 from trackmaniarl.core.data import BatchRequest, TrainingBatch
 from trackmaniarl.models.composite import CompositeModules, CompositeValueModel

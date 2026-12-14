@@ -12,6 +12,7 @@ from trackmaniarl.commands.camera import register_camera_commands
 from trackmaniarl.commands.parser_assets import register_asset_commands
 from trackmaniarl.commands.parser_trackmania import register_trackmania_commands
 from trackmaniarl.commands.parser_training import register_training_commands
+from trackmaniarl.recipes import GRAPH_RECIPES
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     register_asset_commands(commands)
     register_camera_commands(commands)
     recipe = commands.add_parser("recipe", help="copy a versioned reference configuration")
-    recipe.add_argument("name", choices=("cpu-dqn-v1", "graph-qr-v1", "graph-iqn-v1"))
+    recipe.add_argument("name", choices=("cpu-dqn-v1", *GRAPH_RECIPES))
     recipe.add_argument("output", type=Path)
     recipe.set_defaults(handler=_recipe)
     export = commands.add_parser("export-policy", help="export a trusted checkpoint for inference")
@@ -45,7 +46,9 @@ def _recipe(args: argparse.Namespace) -> None:
     content = (
         cpu_dqn().to_yaml()
         if args.name == "cpu-dqn-v1"
-        else files("trackmaniarl.recipes").joinpath(f"{args.name}.yaml").read_text(encoding="utf-8")
+        else files("trackmaniarl.recipes")
+        .joinpath(GRAPH_RECIPES[args.name])
+        .read_text(encoding="utf-8")
     )
     with args.output.open("x", encoding="utf-8") as stream:
         stream.write(content)

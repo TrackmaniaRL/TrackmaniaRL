@@ -31,19 +31,19 @@ from trackmaniarl.trackmania.demonstrations import (
     resolve_demonstration_paths,
     validate_demonstration,
 )
-from trackmaniarl.trackmania.diagnostics import (
+from trackmaniarl.trackmania.environment.openplanet import (
+    TrackmaniaEnvironmentConfig,
+)
+from trackmaniarl.trackmania.geometry import BoundaryGeometry
+from trackmaniarl.trackmania.geometry.pace import PaceDemonstrationRequest, ReferencePaceProfile
+from trackmaniarl.trackmania.metrics.progress import (
     ExpertActionDiagnostics,
     ExpertDiagnosticRecord,
     aggregate_expert_actions,
     aggregate_expert_bins,
 )
-from trackmaniarl.trackmania.environment import (
-    TrackmaniaEnvironmentConfig,
-)
-from trackmaniarl.trackmania.geometry import BoundaryGeometry
-from trackmaniarl.trackmania.pace import PaceDemonstrationRequest, ReferencePaceProfile
 from trackmaniarl.trackmania.reward import TrajectoryReward
-from trackmaniarl.trackmania.reward_types import TransitionInput
+from trackmaniarl.trackmania.reward.types import TransitionInput
 
 
 @dataclass(frozen=True, slots=True)

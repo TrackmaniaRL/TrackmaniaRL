@@ -118,8 +118,8 @@ def _wheel_required_members(version: str) -> set[str]:
         "trackmaniarl/api.py",
         "trackmaniarl/recipes/cpu.py",
         "trackmaniarl/recipes/graph.py",
-        "trackmaniarl/recipes/graph-qr-v1.yaml",
-        "trackmaniarl/recipes/graph-iqn-v1.yaml",
+        "trackmaniarl/recipes/graph-qr.yaml",
+        "trackmaniarl/recipes/graph-iqn.yaml",
         "trackmaniarl/recipes/camera-stack-iqn.yaml",
         "trackmaniarl/recipes/camera-gru-iqn.yaml",
         "trackmaniarl/py.typed",
@@ -128,8 +128,8 @@ def _wheel_required_members(version: str) -> set[str]:
         "trackmaniarl/project/scaffold_templates.py",
         "trackmaniarl/trackmania/native_headless/_runtime/portable_profile.json",
         "trackmaniarl/trackmania/native_headless/_runtime/immediate_profile.json",
-        "trackmaniarl/trackmania/native_headless/_runtime/native_input_v7/v6-to-v7.patch",
-        "trackmaniarl/trackmania/native_headless/_runtime/native_input_v7/README.md",
+        "trackmaniarl/trackmania/native_headless/_runtime/immediate_source/immediate-input.patch",
+        "trackmaniarl/trackmania/native_headless/_runtime/immediate_source/README.md",
         f"{dist_info}/entry_points.txt",
         f"{dist_info}/licenses/LICENSE",
         f"{dist_info}/licenses/NOTICE",
@@ -197,6 +197,9 @@ def _wheel_dependency_errors(metadata: Message) -> list[str]:
     return invalid
 
 
+_PRIVATE_BUILD_FILES = frozenset({"original-source-manifest.json", "build-receipt.json"})
+
+
 def _validate_wheel(archive: Path, version: str) -> Message:
     validate_archive_privacy(archive)
     dist_info = f"trackmaniarl-{version}.dist-info"
@@ -208,11 +211,7 @@ def _validate_wheel(archive: Path, version: str) -> Message:
             for name in names
         ):
             raise RuntimeError(f"{archive} includes repository-only Openplanet plugins")
-        private_evidence = {
-            "trackmaniarl/trackmania/native_headless/_runtime/native_input_v7/" + name
-            for name in ("original-source-manifest.json", "build-receipt.json")
-        }
-        if names & private_evidence:
+        if any(PurePosixPath(name).name in _PRIVATE_BUILD_FILES for name in names):
             raise RuntimeError(f"{archive} includes private V7 source/build evidence")
         _validate_wheel_checkout_files(package, archive)
         metadata = email.parser.BytesParser().parsebytes(package.read(f"{dist_info}/METADATA"))
@@ -229,11 +228,7 @@ def _validate_sdist(archive: Path, version: str) -> None:
     root = f"trackmaniarl-{version}"
     with tarfile.open(archive) as package:
         names = {member.name.replace("\\", "/") for member in package.getmembers()}
-        private_evidence = {
-            f"{root}/trackmaniarl/trackmania/native_headless/_runtime/native_input_v7/" + name
-            for name in ("original-source-manifest.json", "build-receipt.json")
-        }
-        if names & private_evidence:
+        if any(PurePosixPath(name).name in _PRIVATE_BUILD_FILES for name in names):
             raise RuntimeError(f"{archive} includes private V7 source/build evidence")
         _validate_sdist_checkout_files(package, archive, root)
     _require_members(names, _sdist_required_members(root), archive)

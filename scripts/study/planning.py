@@ -16,7 +16,7 @@ from scripts.study.manifest import (
 from trackmaniarl.core.fingerprint import run_fingerprint
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.evaluation.artifacts import evaluation_protocol_fingerprint
-from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
 
 _FACTORIES = {
     "trackmaniarl.trackmania.environment:OpenPlanetEnvironmentFactory",

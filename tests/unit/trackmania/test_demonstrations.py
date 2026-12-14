@@ -29,8 +29,8 @@ from trackmaniarl.trackmania.demonstrations import (
 from trackmaniarl.trackmania.environment import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.features import LidarFeaturePipeline
 from trackmaniarl.trackmania.geometry import BoundaryGeometry, build_geometry_asset
-from trackmaniarl.trackmania.geometry_types import GeometryBuildRequest
-from trackmaniarl.trackmania.telemetry import TelemetryFrame
+from trackmaniarl.trackmania.geometry.types import GeometryBuildRequest
+from trackmaniarl.trackmania.openplanet_client.telemetry import TelemetryFrame
 
 
 class _IdentityPipeline:

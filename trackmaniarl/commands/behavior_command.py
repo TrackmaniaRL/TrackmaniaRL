@@ -31,7 +31,7 @@ from trackmaniarl.commands.helpers import (
 from trackmaniarl.core.runtime import ResolvedRun, prepare_run, record_run_attempt, resolve_run
 from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
 from trackmaniarl.trackmania.demonstrations import load_demonstration, resolve_demonstration_paths
-from trackmaniarl.trackmania.environment import (
+from trackmaniarl.trackmania.environment.openplanet import (
     OpenPlanetEnvironmentFactory,
     TrackmaniaEnvironmentConfig,
 )
@@ -52,7 +52,7 @@ from trackmaniarl.trackmania.imitation_learning.vision_data import (
     VisionLapLoadRequest,
     load_vision_behavior_cloning_laps,
 )
-from trackmaniarl.trackmania.vision_environment import VisionEnvironmentFactory
+from trackmaniarl.trackmania.vision.environment import VisionEnvironmentFactory
 
 
 @dataclass(frozen=True, slots=True)

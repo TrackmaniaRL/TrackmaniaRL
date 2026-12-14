@@ -11,10 +11,10 @@ import torch
 from tests.unit.trackmania._lidar_fixtures import _asset
 from trackmaniarl.core.spec import EvaluationMapSpec
 from trackmaniarl.trackmania.features import LidarFeaturePipeline
+from trackmaniarl.trackmania.features.lidar_config import LidarFeatureConfig
 from trackmaniarl.trackmania.geometry import BoundaryGeometry, build_geometry_asset
-from trackmaniarl.trackmania.geometry_types import GeometryBuildRequest
-from trackmaniarl.trackmania.lidar_feature_setup import LidarFeatureConfig
-from trackmaniarl.trackmania.reward_points import save_reward_points
+from trackmaniarl.trackmania.geometry.types import GeometryBuildRequest
+from trackmaniarl.trackmania.reward.points import save_reward_points
 
 
 def _raw_observation() -> np.ndarray:

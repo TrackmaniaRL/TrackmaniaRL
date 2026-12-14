@@ -43,7 +43,7 @@ from trackmaniarl.trackmania.native_headless.full_qr.trace_retention import (
     ClosedTraceRetention,
     TraceRetentionSettings,
 )
-from trackmaniarl.trackmania.reward_config import RewardConfig
+from trackmaniarl.trackmania.reward.config import RewardConfig
 
 
 def verify_bound_assets(settings: NativeRuntimeConfig, expected_sha256: str) -> VerifiedAssets:
@@ -145,7 +145,7 @@ class FullQrEnvironmentFactory:
             and "validate_scheduled_evaluation_map" not in type(self).__dict__
         ):
             raise ValueError("factory subclasses must explicitly attest their map binding")
-        from trackmaniarl.trackmania.evaluation_contract import validate_pipeline_binding
+        from trackmaniarl.trackmania.evaluation.contract import validate_pipeline_binding
 
         if (
             evaluation_map.expected_map_uid != self._map_uid

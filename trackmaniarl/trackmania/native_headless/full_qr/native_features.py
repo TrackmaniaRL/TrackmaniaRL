@@ -15,7 +15,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from trackmaniarl.experiments.graph_iqn_v5 import BoundaryGraphFeaturePipelineV5
+from trackmaniarl.trackmania.features.graph.recovery import BoundaryGraphFeaturePipelineV5
 from trackmaniarl.trackmania.native_headless.full_qr.adherence_capture import MeasuredAdherence
 from trackmaniarl.trackmania.native_headless.full_qr.terminal_capture import PartialGoalCapture
 from trackmaniarl.trackmania.native_headless.full_qr.vehicle_capture import VehicleCapture

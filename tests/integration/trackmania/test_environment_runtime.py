@@ -10,18 +10,18 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from trackmaniarl.trackmania import telemetry
 from trackmaniarl.trackmania.actions import build_brake_tap_action_table
 from trackmaniarl.trackmania.control import KeyboardController, RecordingController
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironment
-from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator, _EpisodeState
-from trackmaniarl.trackmania.reward import RewardResult
-from trackmaniarl.trackmania.reward_types import TransitionInput
-from trackmaniarl.trackmania.telemetry import (
+from trackmaniarl.trackmania.evaluation.evaluator import TrackmaniaEvaluator, _EpisodeState
+from trackmaniarl.trackmania.openplanet_client import telemetry
+from trackmaniarl.trackmania.openplanet_client.telemetry import (
     OpenPlanetClient,
     OpenPlanetClientConfig,
     TelemetryFrame,
 )
+from trackmaniarl.trackmania.reward import RewardResult
+from trackmaniarl.trackmania.reward.types import TransitionInput
 
 
 class _TimedClient:
@@ -115,7 +115,9 @@ def _step_environment(
     environment._last_race_time_ms = 100.0
     environment._action_count, environment._action_table = build_brake_tap_action_table()
     times = iter((1.0, 1.002, 1.002, 1.012))
-    monkeypatch.setattr("trackmaniarl.trackmania.environment.perf_counter", lambda: next(times))
+    monkeypatch.setattr(
+        "trackmaniarl.trackmania.environment.openplanet.perf_counter", lambda: next(times)
+    )
     return environment.step(3)[-1]
 
 
@@ -160,7 +162,7 @@ def test_environment_recovers_reset_timeout_with_finish_confirmation(
     environment.controller = _RecoveryController(calls)
     environment.config = SimpleNamespace(confirm_finish_before_reset=True, countdown_throttle=False)
     environment._finish_confirmation_pending = True
-    monkeypatch.setattr("trackmaniarl.trackmania.environment.sleep", lambda _: None)
+    monkeypatch.setattr("trackmaniarl.trackmania.environment.openplanet.sleep", lambda _: None)
     environment._recover_reset_timeout()
     assert calls == ["close", "enter", "delete"]
 

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from trackmaniarl.trackmania import linux_reset
+from trackmaniarl.trackmania.control import linux_reset
 
 
 def _fake_x11(monkeypatch: pytest.MonkeyPatch) -> list:

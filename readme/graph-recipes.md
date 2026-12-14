@@ -12,8 +12,8 @@ For a first CPU run without the game, use `trackmaniarl recipe cpu-dqn-v1 run.ya
 To copy them into an existing project with TrackmaniaRL installed, run
 
 ```bash
-trackmaniarl recipe graph-qr-v1 run-graph-qr-v1.yaml
-trackmaniarl recipe graph-iqn-v1 run-graph-iqn-v1.yaml
+trackmaniarl recipe graph-qr-v1 run-graph-qr.yaml
+trackmaniarl recipe graph-iqn-v1 run-graph-iqn.yaml
 ```
 
 Follow the [map setup guide](quickstart.md#configure-a-map) to save the map
@@ -30,7 +30,7 @@ Paths are relative to the project configuration. Validate before opening a
 training session. Validation uses synthetic telemetry and a temporary run.
 
 ```bash
-trackmaniarl validate run-graph-qr-v1.yaml
+trackmaniarl validate run-graph-qr.yaml
 ```
 
 The actor uses CPU. Copied recipes use automatic learner selection and
@@ -47,8 +47,8 @@ and open your map in validation mode. The recipes use gamepad controls and
 50 ms decisions.
 
 ```bash
-trackmaniarl track check --config run-graph-qr-v1.yaml
-trackmaniarl train run-graph-qr-v1.yaml
+trackmaniarl track check --config run-graph-qr.yaml
+trackmaniarl train run-graph-qr.yaml
 ```
 
 To resume, use a full checkpoint that exists in your run directory. Keep the
@@ -56,7 +56,7 @@ original configuration and code. Use the actual filename in place of
 `CHECKPOINT.pt`.
 
 ```bash
-trackmaniarl resume run-graph-qr-v1.yaml artifacts/graph-qr-v1/checkpoints/CHECKPOINT.pt
+trackmaniarl resume run-graph-qr.yaml artifacts/graph-qr-v1/checkpoints/CHECKPOINT.pt
 ```
 
 The default evaluation is manual. Benchmark a frozen checkpoint on the same
@@ -65,7 +65,7 @@ positive cadence before starting. The scheduled evaluator checks the map and
 the loaded boundary geometry against the pinned assets.
 
 ```bash
-trackmaniarl benchmark run-graph-qr-v1.yaml artifacts/graph-qr-v1/checkpoints/CHECKPOINT.pt --trials 30 --min-finish-rate 1
+trackmaniarl benchmark run-graph-qr.yaml artifacts/graph-qr-v1/checkpoints/CHECKPOINT.pt --trials 30 --min-finish-rate 1
 ```
 
 Report finish count over all attempts, finish-time statistics, telemetry skips,

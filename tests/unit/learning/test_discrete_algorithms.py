@@ -20,7 +20,7 @@ from trackmaniarl.algorithms import (
     AdaptiveGradientClipper,
     StableDiscreteSoftActorCritic,
 )
-from trackmaniarl.algorithms._torch import polyak_update, weighted_mean
+from trackmaniarl.algorithms.common.torch import polyak_update, weighted_mean
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.models.actors import GaussianActor, GaussianActorConfig
 

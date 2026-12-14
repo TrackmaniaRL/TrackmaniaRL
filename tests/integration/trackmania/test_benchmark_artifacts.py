@@ -14,7 +14,7 @@ from trackmaniarl.core.runtime import resolve_run
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.evaluation.artifacts import BenchmarkRun, load_benchmark_trials
 from trackmaniarl.trackmania.geometry import file_sha256
-from trackmaniarl.trackmania.reward_points import save_reward_points
+from trackmaniarl.trackmania.reward.points import save_reward_points
 
 
 class BenchmarkFactory:

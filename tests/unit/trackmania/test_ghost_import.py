@@ -6,17 +6,17 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from trackmaniarl.trackmania.demonstration_data import save_demonstration
-from trackmaniarl.trackmania.environment import OpenPlanetEnvironmentFactory
-from trackmaniarl.trackmania.features import LidarFeaturePipeline
-from trackmaniarl.trackmania.geometry import BoundaryGeometry
-from trackmaniarl.trackmania.ghost_import import (
+from trackmaniarl.trackmania.demonstrations.data import save_demonstration
+from trackmaniarl.trackmania.demonstrations.ghost import (
     GhostAssetRequest,
     build_ghost_assets,
     ghost_demonstration,
     load_ghost_lap,
 )
-from trackmaniarl.trackmania.lidar_feature_setup import LidarFeatureConfig
+from trackmaniarl.trackmania.environment import OpenPlanetEnvironmentFactory
+from trackmaniarl.trackmania.features import LidarFeaturePipeline
+from trackmaniarl.trackmania.features.lidar_config import LidarFeatureConfig
+from trackmaniarl.trackmania.geometry import BoundaryGeometry
 
 RADIUS_M = 60.0
 SPEED_MPS = 20.0

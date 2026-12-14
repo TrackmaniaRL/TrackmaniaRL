@@ -18,7 +18,7 @@ from trackmaniarl.algorithms import (
     StableDiscreteSoftActorCritic,
     TruncatedQuantileCritic,
 )
-from trackmaniarl.algorithms.execution import (
+from trackmaniarl.algorithms.common.execution import (
     TorchExecutionConfig,
     TorchExecutionError,
     resolve_torch_execution,

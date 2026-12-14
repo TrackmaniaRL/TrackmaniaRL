@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 
-from tests.unit.experiments.test_graph_iqn_v5 import _geometry
+from tests.unit.experiments.test_graph_recovery import _geometry
 from trackmaniarl.algorithms import DiscreteValueLearner, StableDiscreteSoftActorCritic
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import TrainingBatch
@@ -29,7 +29,7 @@ from trackmaniarl.trackmania.native_headless.full_qr.reward_events import (
     RewardEventCollector,
 )
 from trackmaniarl.trackmania.native_headless.protocols import NativeLifecycleError
-from trackmaniarl.trackmania.reward_config import RewardConfig
+from trackmaniarl.trackmania.reward.config import RewardConfig
 
 
 def test_observations_own_reused_numpy_and_torch_buffers(

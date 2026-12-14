@@ -46,7 +46,7 @@ def test_distribution_rejects_repository_only_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
 ) -> None:
     monkeypatch.setattr(check_distribution, "validate_archive_privacy", lambda _: None)
-    root = "trackmaniarl/trackmania/native_headless/_runtime/native_input_v7/"
+    root = "trackmaniarl/trackmania/native_headless/_runtime/immediate_source/"
     private = ("original-source-manifest.json", "build-receipt.json")
     evidence = "private V7 source/build evidence"
     members = check_distribution._wheel_required_members("2.0.0")

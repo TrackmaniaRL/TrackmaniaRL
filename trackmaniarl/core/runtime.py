@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import inspect
 import random
 from collections.abc import Iterator
@@ -12,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from trackmaniarl._components import import_symbol as import_symbol
 from trackmaniarl.core.contracts import (
     CheckpointCodec,
     EnvironmentFactory,
@@ -28,19 +28,6 @@ from trackmaniarl.core.contracts import (
 )
 from trackmaniarl.core.resolved_config import resolved_config
 from trackmaniarl.core.spec import ComponentSpec, EvaluationMapSpec, RunSpec
-
-
-def import_symbol(path: str) -> Any:
-    """Import ``package.module:Symbol`` with an actionable error."""
-
-    module_name, separator, symbol_name = path.partition(":")
-    if not separator:
-        raise ValueError(f"Component path must be 'module:Symbol', got {path!r}")
-    try:
-        module = importlib.import_module(module_name)
-        return getattr(module, symbol_name)
-    except (ImportError, AttributeError) as exc:
-        raise ValueError(f"Could not import component {path!r}: {exc}") from exc
 
 
 def _instantiate(spec: ComponentSpec, **injected: Any) -> Any:

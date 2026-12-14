@@ -4,7 +4,7 @@ from struct import pack_into
 import numpy as np
 import pytest
 
-from tests.unit.experiments.test_graph_iqn_v5 import _geometry
+from tests.unit.experiments.test_graph_recovery import _geometry
 from tests.unit.models import test_full_qr_environment as synthetic
 from tests.unit.models._synthetic_terminal_fixtures import META, PID, vehicle
 from trackmaniarl.trackmania.native_headless.full_qr.continuous import (

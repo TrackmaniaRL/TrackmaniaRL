@@ -8,9 +8,12 @@ from torch import nn
 
 from tests.unit.learning._algorithm_fixtures import BatchKind, DiscreteSacModel, _batch
 from trackmaniarl.algorithms import StableDiscreteSoftActorCritic
-from trackmaniarl.algorithms.sac_config import SDSACConfig
-from trackmaniarl.algorithms.sac_support import discrete_batch
-from trackmaniarl.algorithms.sd_sac_objectives import actor_diagnostics, soft_q_log_probabilities
+from trackmaniarl.algorithms.discrete_sac.config import SDSACConfig
+from trackmaniarl.algorithms.discrete_sac.objectives import (
+    actor_diagnostics,
+    soft_q_log_probabilities,
+)
+from trackmaniarl.algorithms.sac.support import discrete_batch
 from trackmaniarl.models.actors import CategoricalActor
 
 

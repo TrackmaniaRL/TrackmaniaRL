@@ -9,8 +9,8 @@ from struct import pack, unpack
 from time import monotonic
 from typing import Any, Protocol, cast
 
-from trackmaniarl.trackmania.native_headless._runtime.immediate import (
-    ImmediateSession,
+from trackmaniarl.trackmania.native_headless._runtime.immediate import ImmediateSession
+from trackmaniarl.trackmania.native_headless._runtime.immediate_evidence import (
     physical_state,
     qualify_immediate,
 )

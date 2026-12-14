@@ -11,8 +11,8 @@ import pytest
 import torch
 from torch import nn
 
-from trackmaniarl.algorithms._torch import TorchPolicy
-from trackmaniarl.algorithms.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.common.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.common.torch import TorchPolicy
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.models.actors import CategoricalActor, GaussianActor, GaussianActorConfig

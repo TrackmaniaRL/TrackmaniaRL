@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 import torch
 
-from tests.unit.experiments.test_graph_iqn_v5 import _frame, _geometry
-from trackmaniarl.experiments.graph_iqn_v5 import BoundaryGraphFeaturePipelineV5
+from tests.unit.experiments.test_graph_recovery import _frame, _geometry
+from trackmaniarl.trackmania.features.graph.recovery import BoundaryGraphFeaturePipelineV5
 from trackmaniarl.trackmania.native_headless.full_qr.native_features import (
     GRAPH_FIELDS,
     NativeGraphFeaturePipeline,

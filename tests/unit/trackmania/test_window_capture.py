@@ -10,15 +10,15 @@ from typing import Any
 import numpy as np
 import pytest
 
-from trackmaniarl.trackmania import window_capture
-from trackmaniarl.trackmania.vision_environment import (
-    VisionEnvironment,
-    WindowFrameSource,
-)
-from trackmaniarl.trackmania.window_capture import (
+from trackmaniarl.trackmania.vision import capture as window_capture
+from trackmaniarl.trackmania.vision.capture import (
     CaptureWindowError,
     WindowCaptureConfig,
     WindowsClientCapture,
+)
+from trackmaniarl.trackmania.vision.environment import (
+    VisionEnvironment,
+    WindowFrameSource,
 )
 
 
@@ -128,7 +128,7 @@ def test_frame_source_follows_window_and_discards_a_racing_move(
 def test_focus_loss_releases_controls_without_returning_a_transition(
     subtests: pytest.Subtests,
 ) -> None:
-    from trackmaniarl.trackmania.window_capture import CaptureWindowUnavailableError
+    from trackmaniarl.trackmania.vision.capture import CaptureWindowUnavailableError
 
     def unavailable() -> None:
         raise CaptureWindowUnavailableError("background")

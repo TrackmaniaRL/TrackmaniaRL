@@ -9,9 +9,9 @@ import pytest
 from trackmaniarl.commands.reward_points import _record_complete_run
 from trackmaniarl.core.spec import EvaluationMapSpec
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironment
-from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
-from trackmaniarl.trackmania.reward_points import RewardPoints, save_reward_points
-from trackmaniarl.trackmania.telemetry import TelemetryFrame
+from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.openplanet_client.telemetry import TelemetryFrame
+from trackmaniarl.trackmania.reward.points import RewardPoints, save_reward_points
 
 
 def test_reward_points_bind_to_local_map_or_live_uid(

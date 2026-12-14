@@ -7,9 +7,12 @@ from time import monotonic
 
 import numpy as np
 
-from trackmaniarl.trackmania.reward_points import save_reward_points
-from trackmaniarl.trackmania.session import OpenPlanetSessionClient
-from trackmaniarl.trackmania.telemetry import OpenPlanetClient, OpenPlanetClientConfig
+from trackmaniarl.trackmania.openplanet_client.session import OpenPlanetSessionClient
+from trackmaniarl.trackmania.openplanet_client.telemetry import (
+    OpenPlanetClient,
+    OpenPlanetClientConfig,
+)
+from trackmaniarl.trackmania.reward.points import save_reward_points
 
 
 def record_reward_points(args: argparse.Namespace) -> None:

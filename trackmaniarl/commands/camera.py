@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from trackmaniarl.algorithms.execution import TorchExecutionConfig, resolve_torch_execution
+from trackmaniarl.algorithms.common.execution import TorchExecutionConfig, resolve_torch_execution
 from trackmaniarl.commands.parser_types import CommandParsers
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.imitation_learning.camera.config import behavior_cloning_config

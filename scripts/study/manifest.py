@@ -78,7 +78,7 @@ def preflight(
 def _preflight(
     entries: list[MapAsset], root: Path, observed_uid: str | None = None
 ) -> dict[str, Any]:
-    from trackmaniarl.trackmania.reward_points import load_reward_asset
+    from trackmaniarl.trackmania.reward.points import load_reward_asset
 
     if observed_uid is not None and len(entries) != 1:
         raise ValueError("an observed UID requires exactly one selected map")

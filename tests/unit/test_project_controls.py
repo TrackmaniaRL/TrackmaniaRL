@@ -8,7 +8,7 @@ import pytest
 from trackmaniarl.commands.parser import entrypoint
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.project.scaffold import create_project
-from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
 
 
 def _check_driver_free(project: Path) -> None:
@@ -53,8 +53,8 @@ def _check_keyboard_profiles(project: Path) -> None:
     profiles = list(project.glob("run*.yaml"))
     assert {
         "run.yaml",
-        "run-graph-qr-v1.yaml",
-        "run-graph-iqn-v1.yaml",
+        "run-graph-qr.yaml",
+        "run-graph-iqn.yaml",
         "run-bc-vision.yaml",
         "run-bc-lidar.yaml",
         "run-q.yaml",

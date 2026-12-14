@@ -19,8 +19,7 @@ from trackmaniarl.models.encoders.driving_stack import DrivingStackEncoder
 from trackmaniarl.models.heads import ScalarQHead, ScalarQMode
 from trackmaniarl.models.strategies import ScalarValueStrategy
 from trackmaniarl.models.temporal import IdentityTemporalCore
-from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
-from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import validate_lap
 from trackmaniarl.trackmania.imitation_learning.camera.labels import window_label
 from trackmaniarl.trackmania.imitation_learning.camera.recording import _record_episode
@@ -28,8 +27,9 @@ from trackmaniarl.trackmania.imitation_learning.camera.replay import (
     DrivingReplayContext,
     load_demonstration_transitions,
 )
-from trackmaniarl.trackmania.telemetry import OpenPlanetClient, TelemetryFrame
-from trackmaniarl.trackmania.vision_environment import VisionEnvironment
+from trackmaniarl.trackmania.openplanet_client.telemetry import OpenPlanetClient, TelemetryFrame
+from trackmaniarl.trackmania.vision.driving import DrivingVisionFeaturePipeline
+from trackmaniarl.trackmania.vision.environment import VisionEnvironment
 
 
 class _Frames:

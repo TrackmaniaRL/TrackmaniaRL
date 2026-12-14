@@ -27,7 +27,7 @@ from trackmaniarl.trackmania.actions import (
     continuous_control_to_discrete_indices_batch,
 )
 from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator
-from trackmaniarl.trackmania.human_recovery_data import (
+from trackmaniarl.trackmania.human_recovery.data import (
     RecoveryDemonstration,
     save_recovery_demonstration,
 )

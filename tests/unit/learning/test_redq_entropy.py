@@ -11,10 +11,10 @@ import torch
 
 from tests.unit.learning._algorithm_fixtures import BatchKind, _batch
 from trackmaniarl.algorithms import RandomizedEnsembleSAC
-from trackmaniarl.algorithms.pedal_entropy import PedalEntropyREDQ
-from trackmaniarl.algorithms.sac_support import continuous_batch
+from trackmaniarl.algorithms.sac.pedal_entropy import PedalEntropyREDQ
+from trackmaniarl.algorithms.sac.support import continuous_batch
 from trackmaniarl.core.data import TrainingBatch
-from trackmaniarl.trackmania.actor_critic import TelemetryRedqModelFactory
+from trackmaniarl.trackmania.models.actor_critic import TelemetryRedqModelFactory
 
 _PEDALS = (0.002, 0.002, 0.2)
 

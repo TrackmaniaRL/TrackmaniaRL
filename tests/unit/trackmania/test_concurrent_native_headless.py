@@ -19,6 +19,7 @@ import pytest
 from trackmaniarl.trackmania.native_headless import concurrent
 from trackmaniarl.trackmania.native_headless._runtime import ownership
 from trackmaniarl.trackmania.native_headless._runtime.supervisor import spawn_supervised
+from trackmaniarl.trackmania.native_headless.concurrent.recovery import identity_gone
 from trackmaniarl.trackmania.native_headless.config import (
     IMMEDIATE_PROTOCOL,
     IMMEDIATE_RESET_PROFILE,
@@ -196,7 +197,7 @@ def _check_supervisor_recovery(tmp_path: Path, seed: int) -> None:
         assert unrelated.poll() is None
         rows = cleanup["supervisor"]["capturedOwned"]
         assert unrelated.pid not in {row["pid"] for row in rows}
-        assert all(concurrent._identity_gone(row) for row in rows)
+        assert all(identity_gone(row) for row in rows)
     finally:
         unrelated.terminate()
         unrelated.wait(timeout=5)

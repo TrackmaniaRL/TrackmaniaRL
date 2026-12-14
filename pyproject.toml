@@ -153,11 +153,11 @@ exclude = ["tests*"]
 trackmaniarl = ["py.typed", "recipes/*.yaml",
                "trackmania/native_headless/_runtime/portable_profile.json",
                "trackmania/native_headless/_runtime/immediate_profile.json",
-               "trackmania/native_headless/_runtime/native_input_v7/*.patch",
-               "trackmania/native_headless/_runtime/native_input_v7/README.md"]
+               "trackmania/native_headless/_runtime/immediate_source/*.patch",
+               "trackmania/native_headless/_runtime/immediate_source/README.md"]
 
 [tool.setuptools.exclude-package-data]
-trackmaniarl = ["trackmania/native_headless/_runtime/native_input_v7/build-receipt.json"]
+trackmaniarl = ["trackmania/native_headless/_runtime/immediate_source/build-receipt.json"]
 
 [tool.ruff]
 target-version = "py312"

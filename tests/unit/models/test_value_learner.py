@@ -15,10 +15,9 @@ from tests.unit._composite_value_fixtures import (
     _value_model,
 )
 from trackmaniarl.algorithms.value_based import DiscreteValueLearner
+from trackmaniarl.algorithms.value_based.diagnostics import PriorityInputs
 from trackmaniarl.algorithms.value_based.targets import rescale_value
-from trackmaniarl.algorithms.value_based.update_helpers import PriorityInputs
 from trackmaniarl.algorithms.value_based.updater import ValueUpdater
-from trackmaniarl.experiments.graph_iqn_v6 import IncidentGatedTrackGnnSimbaEncoderV6
 from trackmaniarl.models.composite import CompositeModules, CompositeValueModel
 from trackmaniarl.models.contracts import (
     RiskDistortion,
@@ -38,6 +37,7 @@ from trackmaniarl.models.strategies import (
     ScalarValueStrategy,
 )
 from trackmaniarl.models.temporal import IdentityTemporalCore
+from trackmaniarl.trackmania.models.graph.recovery import IncidentGatedTrackGnnSimbaEncoderV6
 
 
 @dataclass(frozen=True)
@@ -288,6 +288,11 @@ def test_tensor_only_fingerprint_allows_policy_weights_but_not_exact_resume() ->
             ScalarQHead(192, 3),
             ScalarValueStrategy(),
         )
+    )
+    # IDs from the same model before the graph encoder moved out of experiments.
+    assert (model.architecture_fingerprint(), model.legacy_architecture_fingerprint()) == (
+        "50b406cd2053ea7b51185eb1a8406f5b4c9827fa3900eeb495777c9d98138472",
+        "790eaf07d6673a3b541ff34afcd940c58f10c4ca655c5797b73f1ab1ce7989c4",
     )
     learner = DiscreteValueLearner(model)
     learner.setup({"seed": 7})

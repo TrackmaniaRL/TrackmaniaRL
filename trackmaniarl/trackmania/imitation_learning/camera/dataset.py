@@ -13,13 +13,13 @@ import numpy as np
 import torch
 
 from trackmaniarl.trackmania.actions import BRAKE_TAP_ACTION_COUNT
-from trackmaniarl.trackmania.driving_vision import (
+from trackmaniarl.trackmania.imitation_learning.camera.labels import LABEL_VERSION, check_windows
+from trackmaniarl.trackmania.openplanet_client.telemetry import DEFAULT_TELEMETRY_FIELD_COUNT
+from trackmaniarl.trackmania.vision.driving import (
     FRAME_HEIGHT,
     FRAME_WIDTH,
     DrivingVisionFeaturePipeline,
 )
-from trackmaniarl.trackmania.imitation_learning.camera.labels import LABEL_VERSION, check_windows
-from trackmaniarl.trackmania.telemetry import DEFAULT_TELEMETRY_FIELD_COUNT
 
 
 @dataclass(frozen=True)

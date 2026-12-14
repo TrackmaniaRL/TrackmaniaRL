@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from time import perf_counter
 from typing import Any
 
-from trackmaniarl.trackmania.diagnostics import aggregate_expert_actions
+from trackmaniarl.trackmania.metrics.progress import aggregate_expert_actions
 
 
 @dataclass(frozen=True, slots=True)

@@ -19,7 +19,7 @@ import numpy as np
 
 from trackmaniarl.core.spec import EvaluationMapSpec
 from trackmaniarl.evaluation import EvaluationResult
-from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator, _EpisodeOutcome
+from trackmaniarl.trackmania.evaluation.evaluator import TrackmaniaEvaluator, _EpisodeOutcome
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
 from trackmaniarl.trackmania.native_headless._runtime.continuous import ContinuousControl
 from trackmaniarl.trackmania.native_headless._runtime.npz_limits import validate_npz_size
@@ -38,8 +38,8 @@ from trackmaniarl.trackmania.native_headless.full_qr.native_provider import (
     _issued_steering,
 )
 from trackmaniarl.trackmania.native_headless.protocols import NativeLifecycleError
-from trackmaniarl.trackmania.reward_config import RewardConfig
-from trackmaniarl.trackmania.reward_types import RewardResult
+from trackmaniarl.trackmania.reward.config import RewardConfig
+from trackmaniarl.trackmania.reward.types import RewardResult
 
 CONTROL_SCHEMA = "tmrl.autonomous-macro-action50ms-native10ms/v1"
 

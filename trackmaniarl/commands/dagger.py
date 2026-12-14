@@ -29,13 +29,13 @@ from trackmaniarl.trackmania.demonstrations import (
     validate_demonstration,
     validate_recording_quality,
 )
-from trackmaniarl.trackmania.environment import (
+from trackmaniarl.trackmania.environment.openplanet import (
     OpenPlanetEnvironmentFactory,
     TrackmaniaEnvironmentConfig,
 )
 from trackmaniarl.trackmania.features import LidarFeaturePipeline
 from trackmaniarl.trackmania.guidance import TrajectoryTrackingDemonstrationPolicy
-from trackmaniarl.trackmania.guidance_tracking import (
+from trackmaniarl.trackmania.guidance.tracking import (
     TrajectoryTrackingConfig,
     TrajectoryTrackingPathRequest,
 )

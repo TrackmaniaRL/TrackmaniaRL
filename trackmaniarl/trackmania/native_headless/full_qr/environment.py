@@ -34,9 +34,9 @@ from trackmaniarl.trackmania.native_headless.full_qr.reward_events import (
     RewardEventCollector,
 )
 from trackmaniarl.trackmania.native_headless.protocols import NativeLifecycleError
-from trackmaniarl.trackmania.reward_config import RewardConfig
-from trackmaniarl.trackmania.reward_info import reward_result_info
-from trackmaniarl.trackmania.reward_types import RewardResult
+from trackmaniarl.trackmania.reward.config import RewardConfig
+from trackmaniarl.trackmania.reward.info import reward_result_info
+from trackmaniarl.trackmania.reward.types import RewardResult
 
 
 def _checked_observation(value: dict[str, Any]) -> dict[str, Any]:

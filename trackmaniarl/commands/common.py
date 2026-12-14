@@ -81,7 +81,7 @@ def _inspect_config(args: argparse.Namespace) -> None:
     spec = RunSpec.from_yaml(args.config)
     from trackmaniarl._version import __version__
     from trackmaniarl.core.checkpoints import CHECKPOINT_SCHEMA_VERSION
-    from trackmaniarl.trackmania.session import PLUGIN_PROTOCOL_VERSION
+    from trackmaniarl.trackmania.openplanet_client.session import PLUGIN_PROTOCOL_VERSION
 
     print(
         f"TrackmaniaRL {__version__}, RunSpec {spec.api_version}, "

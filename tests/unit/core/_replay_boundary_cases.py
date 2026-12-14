@@ -10,13 +10,16 @@ import numpy as np
 import pytest
 import torch
 
-from trackmaniarl.algorithms.value_based.batches import ValueBatchView
+from trackmaniarl.algorithms.value_based.batches import (
+    FeatureInputs,
+    ValueBatchView,
+    objective_metadata,
+)
 from trackmaniarl.algorithms.value_based.objectives import (
     DemonstrationCrossEntropyObjective,
     DemonstrationMarginObjective,
     ValueObjectiveContext,
 )
-from trackmaniarl.algorithms.value_based.update_helpers import FeatureInputs, objective_metadata
 from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, PriorityUpdate, Transition
 from trackmaniarl.core.replay import (

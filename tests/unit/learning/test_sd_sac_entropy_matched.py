@@ -8,8 +8,8 @@ from torch import nn
 
 from tests.unit.learning._algorithm_fixtures import DiscreteSacModel
 from trackmaniarl.algorithms import StableDiscreteSoftActorCritic
-from trackmaniarl.algorithms.sd_sac_objectives import entropy_matched_target
-from trackmaniarl.algorithms.stable_discrete_soft_actor_critic import _DiscreteActorStep
+from trackmaniarl.algorithms.discrete_sac.objectives import entropy_matched_target
+from trackmaniarl.algorithms.discrete_sac.update import ActorStep
 
 MATCHED: dict[str, object] = {
     "actor_objective": "soft_q_forward_kl",
@@ -93,6 +93,6 @@ def test_temperature_moves_toward_the_entropy_target(subtests: pytest.Subtests) 
             learner = StableDiscreteSoftActorCritic(DiscreteSacModel(), target_entropy=0.8)
             learner.setup({"seed": 17})
             initial = float(learner.log_alpha.detach())
-            learner._entropy_loss(_DiscreteActorStep(torch.tensor(0.0), torch.tensor([entropy]), 3))
+            learner._entropy_loss(ActorStep(torch.tensor(0.0), torch.tensor([entropy]), 3))
             difference = float(learner.log_alpha.detach()) - initial
             assert difference > 0 if entropy < 0.8 else difference < 0

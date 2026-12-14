@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 
 from trackmaniarl.trackmania.native_headless._runtime.npz_limits import validate_npz_size
-from trackmaniarl.trackmania.reward_config import build_reward_trajectory
+from trackmaniarl.trackmania.reward.config import build_reward_trajectory
 
 
 def load_reward_reference(

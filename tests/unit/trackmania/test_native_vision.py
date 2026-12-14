@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 
-from tests.unit.experiments.test_graph_iqn_v5 import _geometry
+from tests.unit.experiments.test_graph_recovery import _geometry
 from tests.unit.models.test_full_qr_environment import frame, setup
 from trackmaniarl.core.data import Transition
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
@@ -24,7 +24,7 @@ from trackmaniarl.trackmania.native_headless.vision import (
     RibbonVisionSensorEncoder,
 )
 from trackmaniarl.trackmania.vision import PreparedVisionFeaturePipeline
-from trackmaniarl.trackmania.vision_models import VisionSensorEncoder
+from trackmaniarl.trackmania.vision.models import VisionSensorEncoder
 
 
 def _pipeline(tmp_path: Path, *, compact: bool = False) -> NativeSchematicVisionPipeline:

@@ -8,9 +8,9 @@ import pytest
 from trackmaniarl.trackmania.actions import build_brake_tap_action_table
 from trackmaniarl.trackmania.control import RecordingController
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironment
-from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.openplanet_client.telemetry import TelemetryFrame
 from trackmaniarl.trackmania.reward import RewardResult
-from trackmaniarl.trackmania.telemetry import TelemetryFrame
 
 
 class _CountdownController(RecordingController):
@@ -107,7 +107,7 @@ def test_timeout_releases_before_recovery_and_arms_each_restart(
 
     environment.client.read = read
     environment.controller.confirm_finish = confirm_finish
-    monkeypatch.setattr("trackmaniarl.trackmania.environment.sleep", lambda _: None)
+    monkeypatch.setattr("trackmaniarl.trackmania.environment.openplanet.sleep", lambda _: None)
     environment.reset()
     np.testing.assert_array_equal(environment.controller.commands[:2], [[1, 0, 0], [0, 0, 0]])
     np.testing.assert_array_equal(environment.controller.current, [1, 0, 0])

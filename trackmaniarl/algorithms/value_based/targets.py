@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import torch
 
-from trackmaniarl.algorithms._torch import masked_bootstrap_target
+from trackmaniarl.algorithms.common.torch import masked_bootstrap_target
 from trackmaniarl.models.strategies._common import inverse_rescale_value, rescale_value
 
 __all__ = ["BootstrapInputs", "bootstrap_target", "inverse_rescale_value", "rescale_value"]

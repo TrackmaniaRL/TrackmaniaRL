@@ -47,7 +47,7 @@ def test_stop_file_cancels_without_waiting_for_focus_and_preserves_results(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
 ) -> None:
     _patch_geometry(monkeypatch)
-    monkeypatch.setattr("trackmaniarl.trackmania.evaluation.sleep", lambda _: None)
+    monkeypatch.setattr("trackmaniarl.trackmania.evaluation.evaluator.sleep", lambda _: None)
     for scenario in ("paused_reset", "mid_trial", "between_trials"):
         with subtests.test(scenario):
             directory = tmp_path / scenario

@@ -12,15 +12,16 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from tests.unit.trackmania._immediate_v7_synthetic import capture
-from trackmaniarl.trackmania.native_headless import concurrent
+from tests.unit.trackmania._immediate_wire_fixtures import capture
 from trackmaniarl.trackmania.native_headless import environment as raw_module
 from trackmaniarl.trackmania.native_headless import immediate_environment as immediate_module
 from trackmaniarl.trackmania.native_headless._runtime import immediate as immediate_runtime
-from trackmaniarl.trackmania.native_headless._runtime.immediate import (
+from trackmaniarl.trackmania.native_headless._runtime import immediate_evidence, ownership
+from trackmaniarl.trackmania.native_headless._runtime.immediate_evidence import (
     physical_state,
     qualify_immediate,
 )
+from trackmaniarl.trackmania.native_headless.concurrent import pool as actor_pool
 from trackmaniarl.trackmania.native_headless.config import (
     NativeRuntimeConfig,
 )
@@ -58,7 +59,7 @@ def test_repeated_reset_reuses_session_with_separate_duration_and_unique_journal
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     before, _, packet = capture()
-    original_physical_state = immediate_runtime.physical_state
+    original_physical_state = immediate_evidence.physical_state
     instances: list[Any] = []
 
     class Session:
@@ -92,7 +93,7 @@ def test_repeated_reset_reuses_session_with_separate_duration_and_unique_journal
     monkeypatch.setattr(immediate_module, "verify_assets", lambda _: object())
     monkeypatch.setattr(immediate_runtime, "ImmediateSession", Session)
     monkeypatch.setattr(
-        immediate_runtime,
+        immediate_evidence,
         "physical_state",
         lambda value, **kwargs: (
             deepcopy(before)
@@ -157,14 +158,14 @@ def _check_unsupported_storage(settings: NativeRuntimeConfig, patch: pytest.Monk
         assert not settings.trace_dir.exists()
     create_backend.assert_not_called()
 
-    pool = concurrent.NativeActorPool(
+    pool = actor_pool.NativeActorPool(
         settings,
         actor_count=1,
         trace_root=settings.trace_dir,
         work_root=settings.runtime_root / "build/server-probe/work",
     )
-    patch.setattr(concurrent, "sys", SimpleNamespace(platform="linux"))
-    patch.setattr(concurrent.ownership, "process_identity", Mock(side_effect=AssertionError))
+    patch.setattr(actor_pool, "sys", SimpleNamespace(platform="linux"))
+    patch.setattr(ownership, "process_identity", Mock(side_effect=AssertionError))
     with pytest.raises(TrainingStorageError, match=r"trace_root.*hard links"):
         pool.open()
     assert not pool.trace_root.exists()

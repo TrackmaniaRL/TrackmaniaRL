@@ -71,7 +71,7 @@ uv sync
 Follow the [game quickstart](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/quickstart.md)
 to install Openplanet, connect the game, build map geometry and run training and
 evaluation. For the [graph QR-DQN and IQN profiles](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/graph-recipes.md),
-start with `run-graph-qr-v1.yaml`. The [support matrix](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/docs/support-status.md)
+start with `run-graph-qr.yaml`. The [support matrix](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/docs/support-status.md)
 covers eight supported learners and the experimental REDQ implementation.
 
 For the separately qualified Linux native backend, see the

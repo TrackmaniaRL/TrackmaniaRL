@@ -8,7 +8,10 @@ import torch
 
 from tests.unit.trackmania._lidar_fixtures import _asset
 from trackmaniarl.core.data import Transition
-from trackmaniarl.trackmania.multimodal import LidarVisionFeaturePipeline, LidarVisionSensorEncoder
+from trackmaniarl.trackmania.vision.multimodal import (
+    LidarVisionFeaturePipeline,
+    LidarVisionSensorEncoder,
+)
 
 
 def test_fusion_pipeline_resets_history_and_collates_without_advancing_it(tmp_path: Path) -> None:

@@ -15,13 +15,13 @@ from torch import nn
 from tests.integration.runtime.core_runtime_support import ppo_spec
 from tests.unit.learning._algorithm_fixtures import ContinuousPpoModel
 from trackmaniarl.algorithms import ProximalPolicyOptimization
-from trackmaniarl.algorithms.ppo_support import (
+from trackmaniarl.algorithms.ppo.support import (
     AdvantageInputs,
     NormalizerConfig,
     _RewardNormalizer,
     generalized_advantage_estimate,
 )
-from trackmaniarl.algorithms.ppo_update import PPOUpdater, _FlatBatch, _normalized_rewards
+from trackmaniarl.algorithms.ppo.update import PPOUpdater, _FlatBatch, _normalized_rewards
 from trackmaniarl.core.builtins import TensorFeaturePipeline
 from trackmaniarl.core.collector import FixedStepRolloutCollector, RolloutCollectionConfig
 from trackmaniarl.core.data import BatchRequest, TrainingBatch, Transition

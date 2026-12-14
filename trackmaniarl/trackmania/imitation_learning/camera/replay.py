@@ -11,12 +11,12 @@ import numpy as np
 from trackmaniarl.core.contracts import FeaturePipeline
 from trackmaniarl.core.data import Transition
 from trackmaniarl.trackmania.actions import select_brake_tap_actions
-from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.geometry import file_sha256
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import load_recording
 from trackmaniarl.trackmania.imitation_learning.camera.recording import build_recording_contract
 from trackmaniarl.trackmania.reward import TrajectoryReward
-from trackmaniarl.trackmania.reward_types import TransitionInput
+from trackmaniarl.trackmania.reward.types import TransitionInput
 
 
 @dataclass(frozen=True)
@@ -36,11 +36,11 @@ def validate_recordings(
 ) -> None:
     import torch
 
-    from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
     from trackmaniarl.trackmania.imitation_learning.camera.dataset import (
         iter_episodes,
         require_deployable_labels,
     )
+    from trackmaniarl.trackmania.vision.driving import DrivingVisionFeaturePipeline
 
     if not isinstance(context.pipeline, DrivingVisionFeaturePipeline):
         raise ValueError("camera replay requires driving vision features")

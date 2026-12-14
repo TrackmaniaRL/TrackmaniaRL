@@ -110,7 +110,7 @@ def _evaluation_suite(tmp_path: Path, trials_per_map: int = 1) -> EvaluationSuit
 
 
 def _patch_geometry(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("trackmaniarl.trackmania.evaluation.BoundaryGeometry", _Geometry)
+    monkeypatch.setattr("trackmaniarl.trackmania.evaluation.evaluator.BoundaryGeometry", _Geometry)
 
 
 def test_trackmania_template_loads_and_points_to_connect(tmp_path: Path) -> None:

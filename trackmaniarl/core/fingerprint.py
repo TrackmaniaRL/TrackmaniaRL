@@ -11,6 +11,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from trackmaniarl._components import import_symbol
 from trackmaniarl.core.spec import RunSpec
 
 _FINGERPRINTED_ASSET_PATHS = frozenset(
@@ -45,7 +46,7 @@ def fingerprint_details(spec: RunSpec, base_dir: Path) -> tuple[str, dict[str, A
     config["component_manifest"] = sorted(manifest, key=_canonical_sort_key)
     config["trackmaniarl_source_sha256"] = source_digest
     if _uses_trackmania(manifest):
-        from trackmaniarl.trackmania.evaluation_contract import fingerprint_contracts
+        from trackmaniarl.trackmania.evaluation.contract import fingerprint_contracts
 
         config["builtin_contracts"] = fingerprint_contracts()
     config = _hash_asset_paths(config, base_dir)
@@ -164,7 +165,7 @@ def _semantic_mapping(value: dict[Any, Any], manifest: list[dict[str, Any]]) -> 
     class_path = value.get("class_path")
     if not isinstance(class_path, str):
         return {str(key): _semantic_component_tree(item, manifest) for key, item in value.items()}
-    symbol = _resolved_symbol(class_path)
+    symbol = import_symbol(class_path)
     provided = value.get("kwargs", {})
     if not isinstance(provided, Mapping):
         raise TypeError(f"Component {class_path!r} kwargs must be a mapping")
@@ -195,11 +196,6 @@ def _semantic_object(value: Any, manifest: list[dict[str, Any]]) -> Any:
     if callable(dump):
         return _semantic_component_tree(dump(mode="json"), manifest)
     return {"type": f"{type(value).__module__}:{type(value).__qualname__}"}
-
-
-def _resolved_symbol(class_path: str) -> Any:
-    module_name, _, symbol_name = class_path.partition(":")
-    return getattr(importlib.import_module(module_name), symbol_name)
 
 
 def _component_implementation(symbol: Any) -> dict[str, str | None]:

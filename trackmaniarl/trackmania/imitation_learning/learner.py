@@ -9,12 +9,12 @@ from typing import Any, Unpack, cast
 import numpy as np
 import torch
 
-from trackmaniarl.algorithms._torch import backward_checked
-from trackmaniarl.algorithms.execution import (
+from trackmaniarl.algorithms.common.execution import (
     ResolvedTorchExecution,
     TorchExecutionConfig,
     resolve_torch_execution,
 )
+from trackmaniarl.algorithms.common.torch import backward_checked
 from trackmaniarl.core.contracts import ModelContract, ModelFactory, Policy
 from trackmaniarl.models.backbones import project_hyperspherical_weights
 from trackmaniarl.trackmania.imitation_learning._learner_checkpoint import (

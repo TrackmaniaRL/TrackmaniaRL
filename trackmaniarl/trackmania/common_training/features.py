@@ -23,7 +23,11 @@ from trackmaniarl.trackmania.common_training.contract import (
     finite_number,
     require_digest,
 )
-from trackmaniarl.trackmania.parity import COMMON_SCALES, from_connect33, from_native
+from trackmaniarl.trackmania.common_training.parity import (
+    COMMON_SCALES,
+    from_connect33,
+    from_native,
+)
 
 COMMON_INTERVAL_KEY = "_trackmaniarl_common_interval"
 INTERVAL_SCHEMA = "tmrl.common-kinematics.actual-interval/v1"

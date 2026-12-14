@@ -23,7 +23,7 @@ from trackmaniarl.trackmania.human_recovery import (
     record_human_recovery_episode,
     save_recovery_demonstration,
 )
-from trackmaniarl.trackmania.human_recovery_plans import (
+from trackmaniarl.trackmania.human_recovery.plans import (
     resample_human_recovery_plan,
     sample_human_recovery_plans,
 )

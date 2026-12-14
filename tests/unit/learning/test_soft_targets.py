@@ -25,7 +25,7 @@ from trackmaniarl.algorithms import (
     StableDiscreteSoftActorCritic,
     TruncatedQuantileCritic,
 )
-from trackmaniarl.algorithms.sac_support import SACBatch, continuous_batch, frozen_modules
+from trackmaniarl.algorithms.sac.support import SACBatch, continuous_batch, frozen_modules
 from trackmaniarl.core.builtins import TensorFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, Transition
 from trackmaniarl.core.replay import InMemoryReplayStore, UniformSampler

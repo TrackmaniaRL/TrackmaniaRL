@@ -3,8 +3,8 @@ from __future__ import annotations
 import pytest
 
 from trackmaniarl.evaluation import EvaluationResult, aggregate_results
-from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator, _EpisodeState
-from trackmaniarl.trackmania.evaluation_observability import EvaluationObservability
+from trackmaniarl.trackmania.evaluation.evaluator import TrackmaniaEvaluator, _EpisodeState
+from trackmaniarl.trackmania.evaluation.observability import EvaluationObservability
 
 
 def _result() -> EvaluationResult:

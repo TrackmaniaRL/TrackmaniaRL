@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 import torch
 
-from trackmaniarl.algorithms.batch_validation import (
+from trackmaniarl.algorithms.common.batch_validation import (
     checked_observations,
     validate_ids,
     validate_samples,
@@ -163,3 +165,35 @@ def _validate_layout(values: _BatchValues, metadata: _BatchMetadata) -> None:
         raise ValueError("n_step must be positive and smaller than sequence length")
     if values.sequence and time_steps > 1 and metadata.n_step >= time_steps:
         raise ValueError("n_step must be positive and smaller than sequence length")
+
+
+_OBJECTIVE_POSITION_KEYS = (
+    "demo_flags",
+    "expert_demo_flags",
+    "demonstration_progress_fractions",
+    "demonstration_steering_switches",
+    "demonstration_steering_switch_distances",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureInputs:
+    view: ValueBatchView
+    positions: list[int]
+
+
+def objective_metadata(inputs: FeatureInputs, metadata: Mapping[str, Any]) -> dict[str, Any]:
+    result = dict(metadata)
+    for key in _OBJECTIVE_POSITION_KEYS:
+        if key in result:
+            result[key] = _position_metadata(inputs, result[key])
+    return result
+
+
+def _position_metadata(inputs: FeatureInputs, values: object) -> object:
+    view = inputs.view
+    tensor = torch.as_tensor(values)
+    full_shape = (view.batch_size, view.time_steps)
+    if tensor.shape != full_shape and tensor.numel() != view.batch_size * view.time_steps:
+        return values
+    return tensor.reshape(full_shape)[:, inputs.positions]

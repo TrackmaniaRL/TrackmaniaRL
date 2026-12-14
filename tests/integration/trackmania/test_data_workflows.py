@@ -22,7 +22,7 @@ from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.demonstrations import load_demonstration, save_demonstration
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironmentFactory
 from trackmaniarl.trackmania.imitation_learning import RecoveryProvenance
-from trackmaniarl.trackmania.trajectory_optimization import TrajectorySchedule
+from trackmaniarl.trackmania.trajectory.optimization import TrajectorySchedule
 
 
 def test_dagger_routes_actions_resets_episodes_and_trains_bc(

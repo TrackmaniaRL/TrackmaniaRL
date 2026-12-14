@@ -419,7 +419,7 @@ replay, logging and evaluation configuration for your own map.
 
 ```yaml
 feature_pipeline:
-  class_path: trackmaniarl.experiments.graph_iqn_v5:BoundaryGraphFeaturePipelineV5
+  class_path: trackmaniarl.recipes.graph:BoundaryGraphFeaturePipelineV5
   kwargs:
     geometry_path: assets/my-map.geometry.npz
     expected_map_uid: REPLACE_WITH_YOUR_MAP_UID
@@ -427,7 +427,7 @@ model_factory:
   class_path: trackmaniarl.models.factory:CompositeValueModelFactory
   kwargs:
     encoder:
-      class_path: trackmaniarl.experiments.graph_iqn_v6:IncidentGatedTrackGnnSimbaEncoderV6
+      class_path: trackmaniarl.recipes.graph:IncidentGatedTrackGnnSimbaEncoderV6
     temporal:
       class_path: trackmaniarl.models.temporal:IdentityTemporalCore
       kwargs: {input_dim: 192}
@@ -440,7 +440,7 @@ model_factory:
 These are keys under `components`. First train and benchmark the source with
 `DiscreteValueLearner`. For recovery collection and fine-tuning, keep the same
 architecture and change `components.learner.class_path` to
-`trackmaniarl.experiments.graph_iqn_v6:IncidentRecoveryOnlyDiscreteValueLearner`.
+`trackmaniarl.experiments.graph_iqn:IncidentRecoveryOnlyDiscreteValueLearner`.
 Use the matching source checkpoint for both commands. The `experiments` module
 name is retained for import and checkpoint compatibility, not an unsupported
 feature designation. The pipeline reconstructs causal graph/recovery features

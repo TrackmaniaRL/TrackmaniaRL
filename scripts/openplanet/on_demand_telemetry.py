@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from trackmaniarl.trackmania.telemetry import TelemetryFrame
+from trackmaniarl.trackmania.openplanet_client.telemetry import TelemetryFrame
 
 PROTOCOL = "tmrl.fresh-telemetry/v6"
 FIELD_SCHEMA = "tmrl.connect33-float32/v2"

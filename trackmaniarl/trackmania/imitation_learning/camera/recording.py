@@ -13,15 +13,18 @@ import numpy as np
 import torch
 
 from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.trackmania.driving_vision import FRAME_HEIGHT, FRAME_WIDTH, resized_rgb_frame
-from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.imitation_learning.camera.config import require_canonical_actions
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import validate_lap
 from trackmaniarl.trackmania.imitation_learning.camera.labels import LABEL_VERSION, window_label
-from trackmaniarl.trackmania.reward_points import RewardPoints
-from trackmaniarl.trackmania.session import OpenPlanetSessionClient
-from trackmaniarl.trackmania.telemetry import OpenPlanetClient, OpenPlanetClientConfig
-from trackmaniarl.trackmania.vision_environment import (
+from trackmaniarl.trackmania.openplanet_client.session import OpenPlanetSessionClient
+from trackmaniarl.trackmania.openplanet_client.telemetry import (
+    OpenPlanetClient,
+    OpenPlanetClientConfig,
+)
+from trackmaniarl.trackmania.reward.points import RewardPoints
+from trackmaniarl.trackmania.vision.driving import FRAME_HEIGHT, FRAME_WIDTH, resized_rgb_frame
+from trackmaniarl.trackmania.vision.environment import (
     CaptureRegion,
     ScreenFrameSource,
     VisionEnvironmentFactory,

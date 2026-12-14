@@ -37,15 +37,15 @@ from trackmaniarl.core.attempts import with_model_initialization
 from trackmaniarl.core.checkpoints import training_learner_state
 from trackmaniarl.core.runtime import prepare_run, record_run_attempt, resolve_run
 from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.experiments.graph_iqn_v5 import BoundaryGraphFeaturePipelineV5
-from trackmaniarl.experiments.graph_iqn_v6 import (
+from trackmaniarl.experiments.graph_iqn import (
     IncidentGatedTrackGnnSimbaEncoderV6,
     IncidentRecoveryOnlyDiscreteValueLearner,
 )
-from trackmaniarl.trackmania.environment import (
+from trackmaniarl.trackmania.environment.openplanet import (
     OpenPlanetEnvironmentFactory,
     TrackmaniaEnvironmentConfig,
 )
+from trackmaniarl.trackmania.features.graph.recovery import BoundaryGraphFeaturePipelineV5
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
 
 

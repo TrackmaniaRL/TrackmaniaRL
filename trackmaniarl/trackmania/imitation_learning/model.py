@@ -13,12 +13,12 @@ from trackmaniarl.core.contracts import ModelContract, PolicyMode
 from trackmaniarl.models.composite import BatchLayout, FrameBatchAdapter
 from trackmaniarl.models.temporal import GruTemporalCore, IdentityTemporalCore
 from trackmaniarl.trackmania.actions import select_brake_tap_actions
-from trackmaniarl.trackmania.encoders import (
+from trackmaniarl.trackmania.imitation_learning.model_contract import BehaviorCloningModel
+from trackmaniarl.trackmania.models.lidar import (
     LidarSensorConfig,
     LidarSensorEncoder,
     LidarSimbaSensorEncoder,
 )
-from trackmaniarl.trackmania.imitation_learning.model_contract import BehaviorCloningModel
 
 
 class ModelOptions(TypedDict):

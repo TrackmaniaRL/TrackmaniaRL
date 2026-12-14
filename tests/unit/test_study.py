@@ -291,7 +291,7 @@ def test_collision_diagnostics_survive_finishes_and_missing_coverage(tmp_path: P
 
 def _confirmatory_registry(tmp_path: Path, *, seed: int = 101, difference: str = "") -> Path:
     from trackmaniarl.observability.provenance import capture_source_snapshot
-    from trackmaniarl.trackmania.session import PLUGIN_PROTOCOL_VERSION
+    from trackmaniarl.trackmania.openplanet_client.session import PLUGIN_PROTOCOL_VERSION
 
     path = _registry(tmp_path)
     registry = json.loads(path.read_text())

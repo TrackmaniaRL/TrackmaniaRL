@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from trackmaniarl.trackmania import keyboard_control as keyboard
+from trackmaniarl.trackmania.control import keyboard as keyboard
 
 
 class _WinFunction:

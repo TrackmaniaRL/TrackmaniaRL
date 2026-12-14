@@ -13,13 +13,13 @@ import numpy as np
 
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.actions import BRAKE_TAP_TABLE_N_STEER
-from trackmaniarl.trackmania.assets import (
-    BoundaryRecordingRequest,
-    TrajectoryRecordingRequest,
-    record_boundary,
-    record_trajectory,
-)
 from trackmaniarl.trackmania.control import GamepadController
+from trackmaniarl.trackmania.control.steering import (
+    SteeringCurve,
+    SteeringMeasurement,
+    distinct_steering_levels,
+    measure_steering_curve,
+)
 from trackmaniarl.trackmania.demonstrations import (
     Demonstration,
     DemonstrationSessionConfig,
@@ -29,21 +29,21 @@ from trackmaniarl.trackmania.demonstrations import (
     save_demonstration,
     validate_recording_quality,
 )
-from trackmaniarl.trackmania.environment import (
+from trackmaniarl.trackmania.demonstrations.ghost import GhostAssetRequest, build_ghost_assets
+from trackmaniarl.trackmania.environment.openplanet import (
     OpenPlanetEnvironmentFactory,
     TrackmaniaEnvironmentConfig,
 )
 from trackmaniarl.trackmania.geometry import BoundaryGeometry, build_geometry_asset
-from trackmaniarl.trackmania.geometry_types import GeometryBuildRequest
-from trackmaniarl.trackmania.ghost_import import GhostAssetRequest, build_ghost_assets
-from trackmaniarl.trackmania.session import OpenPlanetSessionClient
-from trackmaniarl.trackmania.steering_curve import (
-    SteeringCurve,
-    SteeringMeasurement,
-    distinct_steering_levels,
-    measure_steering_curve,
+from trackmaniarl.trackmania.geometry.recording import (
+    BoundaryRecordingRequest,
+    TrajectoryRecordingRequest,
+    record_boundary,
+    record_trajectory,
 )
-from trackmaniarl.trackmania.telemetry import (
+from trackmaniarl.trackmania.geometry.types import GeometryBuildRequest
+from trackmaniarl.trackmania.openplanet_client.session import OpenPlanetSessionClient
+from trackmaniarl.trackmania.openplanet_client.telemetry import (
     OpenPlanetClient,
     OpenPlanetClientConfig,
 )

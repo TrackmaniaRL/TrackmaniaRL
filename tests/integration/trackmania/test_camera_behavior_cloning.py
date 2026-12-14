@@ -19,7 +19,6 @@ from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.models.composite import CompositeValueModel
 from trackmaniarl.models.contracts import ValuePhase
 from trackmaniarl.models.loading import WarmStartOptions, warm_start_composite_model
-from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
 from trackmaniarl.trackmania.imitation_learning import class_weights
 from trackmaniarl.trackmania.imitation_learning.camera.config import (
     behavior_cloning_config,
@@ -35,8 +34,9 @@ from trackmaniarl.trackmania.imitation_learning.camera.labels import LABEL_VERSI
 from trackmaniarl.trackmania.imitation_learning.camera.models import DrivingBehaviorCloningModel
 from trackmaniarl.trackmania.imitation_learning.camera.recording import recording_contract
 from trackmaniarl.trackmania.imitation_learning.camera.training import train_camera_policy
-from trackmaniarl.trackmania.reward_points import save_reward_points
-from trackmaniarl.trackmania.vision_environment import VisionEnvironmentFactory
+from trackmaniarl.trackmania.reward.points import save_reward_points
+from trackmaniarl.trackmania.vision.driving import DrivingVisionFeaturePipeline
+from trackmaniarl.trackmania.vision.environment import VisionEnvironmentFactory
 
 CONFIG_FIXTURE = Path(__file__).resolve().parents[3] / "examples" / "camera-gru-iqn.yaml"
 

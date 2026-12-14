@@ -10,7 +10,7 @@ import numpy as np
 
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.actions import BRAKE_TAP_ACTION_IDS, select_brake_tap_actions
-from trackmaniarl.trackmania.driving_vision import DrivingVisionConfig
+from trackmaniarl.trackmania.vision.driving import DrivingVisionConfig
 
 _MODELS = "trackmaniarl.trackmania.imitation_learning.camera.models"
 

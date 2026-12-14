@@ -25,6 +25,7 @@ from trackmaniarl.project.scaffold_templates import (
     _project_readme,
     _pyproject,
 )
+from trackmaniarl.recipes import GRAPH_RECIPES
 
 
 def create_project(  # noqa: PLR0913 - template and hardware are independent
@@ -52,9 +53,9 @@ def create_project(  # noqa: PLR0913 - template and hardware are independent
     _write_project_metadata(target, package, template, device=device, control=control)
     if template == "trackmania":
         _write_trackmania_assets(target)
-        for name in ("graph-qr-v1", "graph-iqn-v1"):
-            resource = files("trackmaniarl.recipes").joinpath(f"{name}.yaml")
-            (target / f"run-{name}.yaml").write_bytes(resource.read_bytes())
+        for filename in GRAPH_RECIPES.values():
+            resource = files("trackmaniarl.recipes").joinpath(filename)
+            (target / f"run-{filename}").write_bytes(resource.read_bytes())
     for path in target.glob("run*.yaml"):
         _configure_hardware(
             path, device, keyboard=template == "trackmania" and control == "keyboard"

@@ -10,13 +10,13 @@ from trackmaniarl.core.spec import EvaluationMapSpec, RunSpec
 from trackmaniarl.distributed.coordinator import Coordinator
 from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
 from trackmaniarl.distributed.evaluation_contract import validate_scheduled_evaluation
-from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironmentFactory
 from trackmaniarl.trackmania.features import LidarFeaturePipeline, TelemetryFeaturePipeline
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
-from trackmaniarl.trackmania.multimodal import LidarVisionFeaturePipeline
 from trackmaniarl.trackmania.vision import VisionFeaturePipeline
-from trackmaniarl.trackmania.vision_environment import VisionEnvironmentFactory
+from trackmaniarl.trackmania.vision.driving import DrivingVisionFeaturePipeline
+from trackmaniarl.trackmania.vision.environment import VisionEnvironmentFactory
+from trackmaniarl.trackmania.vision.multimodal import LidarVisionFeaturePipeline
 
 
 def _spec(maps: tuple[EvaluationMapSpec, ...]) -> RunSpec:

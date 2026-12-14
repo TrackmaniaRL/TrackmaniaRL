@@ -10,11 +10,8 @@ from typing import TYPE_CHECKING, Any
 from trackmaniarl.core.training_support import update_credit
 from trackmaniarl.distributed import coordinator_episode_ingest, coordinator_leaders
 from trackmaniarl.distributed.coordinator_evaluation import (
-    _bucket_key,
     _evaluation_batch_stats,
-    _progress_bin_metrics,
     recover_evaluation_stop,
-    timed_race_finish,
 )
 from trackmaniarl.distributed.coordinator_history import RecoveryHistory, log_history
 from trackmaniarl.distributed.coordinator_learning import has_ready_credit, settle_recovery_credit
@@ -25,6 +22,11 @@ from trackmaniarl.distributed.coordinator_validation import (
 )
 from trackmaniarl.distributed.protocol import transition_from_wire
 from trackmaniarl.distributed.trial_status import trial_status
+from trackmaniarl.trackmania.metrics.evaluation import (
+    bucket_key,
+    progress_bin_metrics,
+    timed_race_finish,
+)
 
 if TYPE_CHECKING:
     from trackmaniarl.distributed.coordinator import Coordinator
@@ -237,7 +239,7 @@ def _evaluation_bucket_metrics(evaluation: _EvaluationSummary) -> dict[str, floa
     metrics: dict[str, float] = {}
     finish_time_s = float(evaluation.summary["finish_time_s"])
     for bucket in coordinator._time_buckets:
-        key = _bucket_key(bucket)
+        key = bucket_key(bucket)
         hit = (
             evaluation.finished and timed_race_finish(evaluation.summary) and finish_time_s < bucket
         )
@@ -307,7 +309,7 @@ def log_episode(
     log_history(coordinator, "train/episode", payload, summary["journal_row_id"])
     if coordinator._recovering:
         return
-    progress_bins = _progress_bin_metrics(summary)
+    progress_bins = progress_bin_metrics(summary)
     if progress_bins:
         coordinator.run.logger.log(
             "train/progress_bin", progress_bins, step=coordinator.counters.updates

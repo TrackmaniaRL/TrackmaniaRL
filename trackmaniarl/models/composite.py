@@ -12,6 +12,7 @@ from typing import Any, cast
 import torch
 from torch import nn
 
+from trackmaniarl._components import checkpoint_class_path
 from trackmaniarl.core.pytree import PyTree, tree_map
 from trackmaniarl.models.contracts import (
     RiskSpec,
@@ -274,7 +275,7 @@ class CompositeValueModel(nn.Module):
         for name in modules:
             module = cast(nn.Module, getattr(self, name))
             entry: dict[str, object] = {
-                "class": f"{type(module).__module__}:{type(module).__qualname__}",
+                "class": checkpoint_class_path(type(module)),
                 "state": {
                     key: {"shape": list(value.shape), "dtype": str(value.dtype)}
                     for key, value in module.state_dict().items()

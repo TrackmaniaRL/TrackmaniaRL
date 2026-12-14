@@ -17,9 +17,12 @@ from trackmaniarl.core.data import Transition
 from trackmaniarl.core.spec import RunSpec
 from trackmaniarl.trackmania.actions import select_brake_tap_actions
 from trackmaniarl.trackmania.imitation_learning.model_contract import BehaviorCloningModel
-from trackmaniarl.trackmania.multimodal import LidarVisionFeaturePipeline, LidarVisionSensorEncoder
 from trackmaniarl.trackmania.vision import VisionConfig, VisionFeaturePipeline
-from trackmaniarl.trackmania.vision_models import VisionSensorEncoder
+from trackmaniarl.trackmania.vision.models import VisionSensorEncoder
+from trackmaniarl.trackmania.vision.multimodal import (
+    LidarVisionFeaturePipeline,
+    LidarVisionSensorEncoder,
+)
 
 
 class VisionBehaviorCloningPipeline:
@@ -34,7 +37,7 @@ class VisionBehaviorCloningPipeline:
         self._collator = GymnasiumObservationCollator(self.observation_space)
 
     def warm_start_metadata(self, spec: RunSpec) -> dict[str, Any]:
-        from trackmaniarl.trackmania.transfer import sensor_metadata
+        from trackmaniarl.trackmania.features.transfer import sensor_metadata
 
         return sensor_metadata(spec, images=self.config.model_dump(mode="json"))
 

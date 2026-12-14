@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 
 from trackmaniarl.trackmania.reward import TrajectoryReward
-from trackmaniarl.trackmania.reward_config import RewardConfig
-from trackmaniarl.trackmania.reward_types import TransitionInput
+from trackmaniarl.trackmania.reward.config import RewardConfig
+from trackmaniarl.trackmania.reward.types import TransitionInput
 
 _ORIGIN = np.zeros(3, dtype=np.float32)
 

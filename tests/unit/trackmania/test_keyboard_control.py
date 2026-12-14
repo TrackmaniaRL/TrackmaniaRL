@@ -51,7 +51,7 @@ def test_gamepad_brake_tap_releases_synchronously(
     applied: list[np.ndarray] = []
     delays: list[float] = []
     monkeypatch.setattr(controller, "_apply", lambda action: applied.append(action.copy()))
-    monkeypatch.setattr("trackmaniarl.trackmania.control.sleep", delays.append)
+    monkeypatch.setattr("trackmaniarl.trackmania.control.controllers.sleep", delays.append)
 
     controller.apply_discrete(np.asarray([1.0, BRAKE_TAP_SENTINEL, 0.5], dtype=np.float32))
 

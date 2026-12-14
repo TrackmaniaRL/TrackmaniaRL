@@ -29,7 +29,7 @@ def _check_examples(examples: Path, work: Path) -> None:
     import numpy as np
 
     from trackmaniarl.core.spec import RunSpec
-    from trackmaniarl.trackmania.reward_points import save_reward_points
+    from trackmaniarl.trackmania.reward.points import save_reward_points
 
     python = [sys.executable, "-I"]
     output = _run([*python, str(examples / "nearest_neighbor_filter.py")], work)
@@ -177,8 +177,8 @@ def _validate_game_configurations(directory: Path) -> None:
         "run-sd-sac",
         "run-ppo",
         "run-ppo-vision",
-        "run-graph-qr-v1",
-        "run-graph-iqn-v1",
+        "run-graph-qr",
+        "run-graph-iqn",
     ):
         spec = RunSpec.from_yaml(directory / f"{name}.yaml")
         # Keep shipped models and wiring, bound only the offline smoke workload.

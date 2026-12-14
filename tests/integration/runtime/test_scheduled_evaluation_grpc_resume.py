@@ -27,7 +27,7 @@ from trackmaniarl.distributed.actor import ActorRuntime
 from trackmaniarl.distributed.actor_requests import ActorProcessRequest
 from trackmaniarl.distributed.coordinator import Coordinator
 from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
-from trackmaniarl.trackmania.reward_points import save_reward_points
+from trackmaniarl.trackmania.reward.points import save_reward_points
 
 
 class SlowEnvironment(AttestedEnvironment):

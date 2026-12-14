@@ -37,7 +37,7 @@ _REPLACEMENTS = {
         ("0 < duration <= 47770", "0 < duration <= 150000"),
         ("10..47770 in steps", "10..150000 in steps"),
     ),
-    _ROOT + "_runtime/codec_v6.py": (
+    _ROOT + "_runtime/wire/recorded_input.py": (
         (
             'PROFILE_ID = "tmre.long4152-declared40000/v6"',
             'PROFILE_ID = "tmre.full-qr16152-raw/v8"',
@@ -45,7 +45,7 @@ _REPLACEMENTS = {
         ("INPUT_COUNT = 4152", "INPUT_COUNT = 16152"),
         ("MAX_NATIVE = 50000", "MAX_NATIVE = 162200"),
     ),
-    _ROOT + "_runtime/codec_v7.py": (
+    _ROOT + "_runtime/wire/immediate_input.py": (
         ('PROFILE_ID = "tmre.long4152-immediate/v7"', f'PROFILE_ID = "{WIRE_PROFILE}"'),
         ('b"TMR7\\x07"', 'b"TMR8\\x08"'),
         ('b"TMA7\\x07"', 'b"TMA8\\x08"'),

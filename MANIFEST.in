@@ -22,4 +22,4 @@ prune artifacts
 prune wandb
 prune .venv
 
-exclude trackmaniarl/trackmania/native_headless/_runtime/native_input_v7/build-receipt.json
+exclude trackmaniarl/trackmania/native_headless/_runtime/immediate_source/build-receipt.json

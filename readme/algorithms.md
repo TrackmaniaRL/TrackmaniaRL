@@ -22,7 +22,7 @@ the fragment replaces them. See the [configuration guide](configuration.md),
 `trackmaniarl init my-agent --template trackmania` writes `run.yaml` (IQN),
 `run-sac.yaml`, `run-redq.yaml`, `run-tqc.yaml`, `run-sd-sac.yaml`,
 `run-ppo.yaml` and `run-ppo-vision.yaml`. The two [graph recipes](graph-recipes.md)
-are `run-graph-qr-v1.yaml` and `run-graph-iqn-v1.yaml`. Each is a complete RunSpec.
+are `run-graph-qr.yaml` and `run-graph-iqn.yaml`. Each is a complete RunSpec.
 Configure your own map and geometry in the file you use. Validate that file,
 then pass the same filename to `train`, `resume` and `benchmark`.
 

@@ -25,16 +25,16 @@ from trackmaniarl.commands.recovery_finetune_types import (
     _RecoverySample,
 )
 from trackmaniarl.core.pytree import PyTree, sanitize_finite, tree_collate
-from trackmaniarl.experiments.graph_iqn_v5 import BoundaryGraphFeaturePipelineV5
-from trackmaniarl.experiments.graph_iqn_v6 import (
+from trackmaniarl.experiments.graph_iqn import (
     IncidentGatedTrackGnnSimbaEncoderV6,
     IncidentRecoveryOnlyDiscreteValueLearner,
 )
-from trackmaniarl.trackmania.demonstration_processing import validate_demonstration
-from trackmaniarl.trackmania.demonstration_transitions import (
+from trackmaniarl.trackmania.demonstrations.processing import validate_demonstration
+from trackmaniarl.trackmania.demonstrations.transitions import (
     resample_demonstration_for_environment,
 )
 from trackmaniarl.trackmania.environment import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.features.graph.recovery import BoundaryGraphFeaturePipelineV5
 from trackmaniarl.trackmania.human_recovery import (
     RecoveryDemonstration,
     load_recovery_demonstration,

@@ -246,7 +246,7 @@ def _evaluation_summary(
     context: EvaluationContext, *, termination: str | None = None
 ) -> dict[str, Any]:
     runtime = context.runtime
-    transitions = context.metrics.controls.samples
+    transitions = context.metrics.transitions
     info = context.metrics.summary_info(0.0, context.version, transitions)
     if termination is not None:
         info["termination_reason"] = termination
@@ -346,7 +346,7 @@ def _evaluation_interruption(
         type(exc).__name__,
         exc,
     )
-    transitions = context.metrics.controls.samples
+    transitions = context.metrics.transitions
     failure = TelemetryFailure(
         context.version,
         transitions,

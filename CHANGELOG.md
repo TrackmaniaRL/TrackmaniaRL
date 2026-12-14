@@ -5,6 +5,15 @@
 See the [support matrix](docs/support-status.md) for platform requirements
 and the [development guide](readme/development.md#release-checklist) for release checks.
 
+### Component layout
+
+- Group learners by algorithm family and split the Trackmania adapter by
+  responsibility. See the [repository map](readme/development.md#repository-map).
+- Import graph components from `trackmaniarl.experiments.graph_iqn` in Python.
+  Existing RunSpecs can still use the versioned component paths.
+- New Trackmania projects use `run-graph-qr.yaml` and `run-graph-iqn.yaml`.
+  Recipe IDs and existing project files stay unchanged.
+
 ### Training and recovery
 
 - Initialize all nine RL families from compatible [BC encoders](readme/bc-transfer.md).

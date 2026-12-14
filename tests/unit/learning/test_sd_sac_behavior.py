@@ -10,9 +10,9 @@ from torch import nn
 
 from tests.unit.learning._algorithm_fixtures import BatchKind, DiscreteSacModel, _batch
 from trackmaniarl.algorithms import StableDiscreteSoftActorCritic
-from trackmaniarl.algorithms.execution import TorchExecutionConfig
-from trackmaniarl.algorithms.sac_config import SDSACOptions
-from trackmaniarl.algorithms.sac_support import discrete_batch
+from trackmaniarl.algorithms.common.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.discrete_sac.config import SDSACOptions
+from trackmaniarl.algorithms.sac.support import discrete_batch
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.models.actors import CategoricalActor

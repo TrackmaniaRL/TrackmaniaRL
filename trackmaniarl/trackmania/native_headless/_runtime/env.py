@@ -8,7 +8,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from trackmaniarl.trackmania.native_headless._runtime import codec_v6, outcome
+from trackmaniarl.trackmania.native_headless._runtime import outcome
 from trackmaniarl.trackmania.native_headless._runtime.artifacts import PINS as PINS
 from trackmaniarl.trackmania.native_headless._runtime.artifacts import dependencies
 from trackmaniarl.trackmania.native_headless._runtime.shapes import (
@@ -19,6 +19,7 @@ from trackmaniarl.trackmania.native_headless._runtime.shapes import (
     TransitionRewardSpec,
     VerifyCreditSpec,
 )
+from trackmaniarl.trackmania.native_headless._runtime.wire import recorded_input
 
 FEATURE_PROFILE = "tmre.native16-pending-reference78/44/v2"
 RUNTIME_PROFILE = "tmre.long4152-declared40000/v6"
@@ -369,7 +370,7 @@ class Native16Env:
             self.session.end(truncated=True)
         self.core, self.reference, data = dependencies(self.root)
         self.outcomes = outcome
-        self.codec = codec_v6
+        self.codec = recorded_input
         if self.session is None:
             self.session = self.factory()
         packet = self.session.reset()

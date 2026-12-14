@@ -27,13 +27,13 @@ from trackmaniarl.project.scaffold_run_templates import (
     _trackmania_sensor_config,
     _trackmania_vision_config,
 )
+from trackmaniarl.trackmania.features.lidar_config import LidarFeatureConfig
+from trackmaniarl.trackmania.features.transfer import sensor_metadata
 from trackmaniarl.trackmania.imitation_learning import (
     BehaviorCloningLearner,
     LidarBehaviorCloningModelFactory,
 )
 from trackmaniarl.trackmania.imitation_learning.vision import VisionBehaviorCloningModelFactory
-from trackmaniarl.trackmania.lidar_feature_setup import LidarFeatureConfig
-from trackmaniarl.trackmania.transfer import sensor_metadata
 from trackmaniarl.trackmania.vision import VisionConfig
 
 

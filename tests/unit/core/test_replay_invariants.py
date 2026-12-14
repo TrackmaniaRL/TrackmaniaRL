@@ -19,7 +19,7 @@ from trackmaniarl.core.replay import (
     SequenceSampler,
     UniformSampler,
 )
-from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
+from trackmaniarl.trackmania.vision.driving import DrivingVisionFeaturePipeline
 
 
 def _step(index: int, episode: str = "run", *, demo: bool = False) -> Transition:

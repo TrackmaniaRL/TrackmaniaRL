@@ -15,7 +15,7 @@ from trackmaniarl.experiments.full_qr import campaign_launcher
 from trackmaniarl.trackmania.native_headless.config import NativeRuntimeConfig
 from trackmaniarl.trackmania.native_headless.full_qr import factory as factory_module
 from trackmaniarl.trackmania.native_headless.training_storage import TrainingStorageError
-from trackmaniarl.trackmania.reward_config import RewardConfig
+from trackmaniarl.trackmania.reward.config import RewardConfig
 
 
 @pytest.fixture

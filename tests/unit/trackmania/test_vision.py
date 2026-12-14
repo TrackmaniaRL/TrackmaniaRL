@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from trackmaniarl.trackmania.vision import VisionFeaturePipeline
-from trackmaniarl.trackmania.vision_environment import (
+from trackmaniarl.trackmania.vision.environment import (
     VisionEnvironment,
 )
 

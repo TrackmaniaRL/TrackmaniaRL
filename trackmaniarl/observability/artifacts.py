@@ -81,8 +81,8 @@ def _evaluation_assets(run: ResolvedRun) -> list[dict[str, str]]:
 
 
 def _evaluation_asset(map_spec: EvaluationMapSpec) -> dict[str, str]:
-    from trackmaniarl.trackmania.reward_points import load_reward_asset
-    from trackmaniarl.trackmania.session import PLUGIN_PROTOCOL_VERSION
+    from trackmaniarl.trackmania.openplanet_client.session import PLUGIN_PROTOCOL_VERSION
+    from trackmaniarl.trackmania.reward.points import load_reward_asset
 
     geometry = load_reward_asset(
         map_spec.geometry_path, map_spec.reward_points_path, map_spec.expected_map_uid

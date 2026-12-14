@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypedDict
 
-from trackmaniarl.algorithms.execution import TorchExecutionConfig
-from trackmaniarl.algorithms.optimization import is_positive_float32
+from trackmaniarl.algorithms.common.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.common.optimization import is_positive_float32
 from trackmaniarl.algorithms.value_based.objectives import ValueObjective
+from trackmaniarl.core.runtime import import_symbol
 
 
 class DiscreteValueOptions(TypedDict, total=False):
@@ -99,3 +100,13 @@ class DiscreteValueConfig:
             return
         if not action_ids or len(set(action_ids)) != len(action_ids) or min(action_ids) < 0:
             raise ValueError("policy_action_ids must contain unique non-negative actions")
+
+
+def configured(value: Any) -> Any:
+    if value is None or not isinstance(value, Mapping):
+        return value
+    class_path = value.get("class_path")
+    kwargs = value.get("kwargs", {})
+    if not isinstance(class_path, str) or not isinstance(kwargs, Mapping):
+        raise TypeError("nested components require class_path and kwargs")
+    return import_symbol(class_path)(**dict(kwargs))

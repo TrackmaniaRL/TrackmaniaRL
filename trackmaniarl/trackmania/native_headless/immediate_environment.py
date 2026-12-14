@@ -157,8 +157,8 @@ class NativeImmediateEnvironment:
             )
         if not self.config.allow_native:
             raise NativeExecutionDisabledError("set allow_native=True for an explicit V7 reset")
-        from trackmaniarl.trackmania.native_headless._runtime.immediate import (
-            ImmediateSession,
+        from trackmaniarl.trackmania.native_headless._runtime.immediate import ImmediateSession
+        from trackmaniarl.trackmania.native_headless._runtime.immediate_evidence import (
             physical_state,
         )
 
@@ -217,8 +217,8 @@ class NativeImmediateEnvironment:
         action, native_iterations = int(action), int(native_iterations)
         if self._closed or self._current is None or self._ended:
             raise NativeLifecycleError("active V7 reset required")
-        from trackmaniarl.trackmania.native_headless._runtime.immediate import (
-            TERMINAL_CONTRACT,
+        from trackmaniarl.trackmania.native_headless._runtime.immediate import TERMINAL_CONTRACT
+        from trackmaniarl.trackmania.native_headless._runtime.immediate_evidence import (
             physical_state,
             qualify_immediate,
         )

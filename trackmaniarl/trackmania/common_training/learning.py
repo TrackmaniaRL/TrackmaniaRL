@@ -11,7 +11,7 @@ from typing import Any
 
 import torch
 
-from trackmaniarl.algorithms.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.common.execution import TorchExecutionConfig
 from trackmaniarl.algorithms.value_based import DiscreteValueLearner
 from trackmaniarl.algorithms.value_based.updater import ValueUpdater, _BatchStep, _ForwardStep
 from trackmaniarl.core.data import PriorityUpdate, TrainingBatch

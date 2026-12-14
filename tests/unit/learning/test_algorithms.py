@@ -31,8 +31,8 @@ from trackmaniarl.algorithms import (
     StableDiscreteSoftActorCritic,
     TruncatedQuantileCritic,
 )
-from trackmaniarl.algorithms.sac_support import continuous_batch
-from trackmaniarl.algorithms.truncated_quantile_critic import (
+from trackmaniarl.algorithms.sac.support import continuous_batch
+from trackmaniarl.algorithms.sac.tqc import (
     _truncate_quantile_mixture,
     quantile_huber_loss,
 )

@@ -19,7 +19,7 @@ from trackmaniarl.core.runtime import ResolvedRun, prepare_run, record_run_attem
 from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
 from trackmaniarl.evaluation.artifacts import TrainingEvidence
 from trackmaniarl.evaluation.statistics import wilson_interval
-from trackmaniarl.trackmania.recording import RecordingOptions, record_window
+from trackmaniarl.trackmania.vision.recording import RecordingOptions, record_window
 
 
 @dataclass(frozen=True, slots=True)

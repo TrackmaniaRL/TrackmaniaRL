@@ -29,7 +29,7 @@ from trackmaniarl.trackmania.imitation_learning.vision_data import (
     load_vision_demonstration,
     save_vision_demonstration,
 )
-from trackmaniarl.trackmania.vision_environment import VisionEnvironmentFactory
+from trackmaniarl.trackmania.vision.environment import VisionEnvironmentFactory
 
 
 def _config(tmp_path: Path, *, previous_action: bool) -> dict[str, Any]:
