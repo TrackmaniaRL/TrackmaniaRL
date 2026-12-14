@@ -7,7 +7,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
-from scripts import verify_soak
+import pytest
+
+from scripts.soak import verify_run
 
 RUN_FINGERPRINT = "c" * 64
 
@@ -266,7 +268,7 @@ def _load_jsonl(path: Path) -> list[dict[str, object]]:
 
 def test_verify_soak_writes_passed_report_with_resume_and_hashes(tmp_path: Path) -> None:
     run_dir = _bundle(tmp_path)
-    report = verify_soak.verify_run(run_dir)
+    report = verify_run(run_dir)
     view = ReportView(report)
 
     assert report["status"] == "passed"
@@ -295,7 +297,16 @@ def _assert_resume(view: ReportView) -> None:
     assert checkpoint["sha256"] == hashlib.sha256(b"resume checkpoint").hexdigest()
 
 
-def test_verify_soak_rejects_fingerprint_change_across_resume(tmp_path: Path) -> None:
+def test_verify_soak_rejects_inconsistent_resume_evidence(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(case="changed actor fingerprint"):
+        _check_changed_fingerprint(tmp_path / "identity")
+    with subtests.test(case="benchmark bound to resume source"):
+        _check_wrong_checkpoint(tmp_path / "checkpoint")
+
+
+def _check_changed_fingerprint(tmp_path: Path) -> None:
     run_dir = _bundle(tmp_path)
     path = run_dir / "events.jsonl"
     events = _load_jsonl(path)
@@ -303,21 +314,21 @@ def test_verify_soak_rejects_fingerprint_change_across_resume(tmp_path: Path) ->
     _json_object(registrations[-1]["payload"])["run_fingerprint"] = "d" * 64
     EvidenceBundleBuilder(tmp_path)._write_jsonl("events.jsonl", events)
 
-    report = verify_soak.verify_run(run_dir)
+    report = verify_run(run_dir)
     view = ReportView(report)
     assert report["status"] == "failed"
     assert view.section("identities")["run_fingerprint"] is None
     assert not view.check("run_fingerprint_identity")
 
 
-def test_verify_soak_rejects_benchmark_bound_to_resume_source(tmp_path: Path) -> None:
+def _check_wrong_checkpoint(tmp_path: Path) -> None:
     run_dir = _bundle(tmp_path)
     path = run_dir / "evaluation.json"
     evaluation = _load_json(path)
     evaluation["checkpoint"] = "checkpoints/distributed-update-00000100.pt"
     path.write_text(json.dumps(evaluation), encoding="utf-8")
 
-    report = verify_soak.verify_run(run_dir)
+    report = verify_run(run_dir)
 
     assert report["status"] == "failed"
     assert not ReportView(report).check("benchmark_checkpoint_binding")

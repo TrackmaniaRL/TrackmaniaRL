@@ -17,12 +17,13 @@ from typing import Any
 
 import numpy as np
 
-from trackmaniarl.core.spec import EvaluationMapSpec
+from trackmaniarl.core.config.spec import EvaluationMapSpec
 from trackmaniarl.evaluation import EvaluationResult
-from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator, _EpisodeOutcome
+from trackmaniarl.trackmania.evaluation.evaluator import TrackmaniaEvaluator, _EpisodeOutcome
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
 from trackmaniarl.trackmania.native_headless._runtime.continuous import ContinuousControl
 from trackmaniarl.trackmania.native_headless._runtime.npz_limits import validate_npz_size
+from trackmaniarl.trackmania.native_headless.environments.protocols import NativeLifecycleError
 from trackmaniarl.trackmania.native_headless.full_qr.environment import (
     FullQrEnvironment,
     FullQrEnvironmentSettings,
@@ -37,8 +38,7 @@ from trackmaniarl.trackmania.native_headless.full_qr.native_provider import (
     NativeFullQrProviderSettings,
     _issued_steering,
 )
-from trackmaniarl.trackmania.native_headless.protocols import NativeLifecycleError
-from trackmaniarl.trackmania.reward_types import RewardResult
+from trackmaniarl.trackmania.reward.types import RewardResult
 
 CONTROL_SCHEMA = "tmrl.shortcut-residual78-reference10ms-decision50ms/v1"
 REFERENCE_ACTION = 39

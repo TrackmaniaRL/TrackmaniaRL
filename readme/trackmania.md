@@ -1,4 +1,4 @@
-# Trackmania training and release workflow for 1.4.1
+# Trackmania training and release workflow for 1.5.0
 
 The default configuration below trains IQN from lidar and telemetry. The generated
 `run-ppo.yaml` trains PPO from telemetry, and `run-ppo-vision.yaml` trains PPO from
@@ -8,8 +8,10 @@ For demonstration recording, behavior cloning, DAgger recovery, exact BC
 resume and the required closed-loop gate, see the
 [imitation-learning workflow](imitation-learning.md).
 
-Install the released CLI, then create the game project only on a machine that
-has Trackmania, Openplanet and a virtual gamepad driver:
+Install the CLI on a host with Trackmania and Openplanet. Before syncing,
+choose a controller. The gamepad example below may install or repair ViGEmBus.
+For a driver-free Windows keyboard project, pass `--control keyboard` to
+`init`. Use `--device cpu` for CPU PyTorch. The two options are independent.
 
 ```powershell
 uv tool install --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match --with "torch==2.13.0+cpu" trackmaniarl
@@ -95,11 +97,8 @@ is sufficient for training.
 Install it once per game installation. You can reuse it across Python projects.
 
 <p align="center">
-  <img src="../docs/diagrams/trackmania-integration-preview.svg" alt="Trackmania and signed Openplanet plugin integration boundary" width="900">
+  <img src="../docs/diagrams/previews/trackmania-integration.svg" alt="Trackmania and signed Openplanet plugin integration boundary" width="900">
 </p>
-
-[Editable integration diagram](../docs/diagrams/trackmania-integration.excalidraw) ·
-[local preview](../docs/diagrams/trackmania-integration-preview.html)
 
 The generated `run.yaml` selects the control device explicitly:
 
@@ -183,6 +182,11 @@ before any files are written. Then run:
 ```powershell
 uv run trackmaniarl track from-ghost record.json --map-path maps/my-map.Map.Gbx
 ```
+
+The race clock must keep moving forward or stay unchanged until the next
+episode reset. A missing sample pauses the time penalty. The first valid
+sample after the gap starts a new timing interval and must still be at
+least as late as the last valid sample.
 
 The lap's line becomes the reward centre line inside a corridor of virtual walls
 (`--half-width`, default 8 m either side; the inner wall narrows on turns tighter
@@ -300,7 +304,7 @@ components:
     class_path: trackmaniarl.models.factory:CompositeValueModelFactory
     kwargs:
       encoder:
-        class_path: trackmaniarl.trackmania.encoders:LidarSensorEncoder
+        class_path: trackmaniarl.trackmania.models.lidar:LidarSensorEncoder
         kwargs:
           config: {telemetry_dim: 20, spatial_bins: 12, output_dim: 256}
       temporal:
@@ -415,7 +419,7 @@ replay, logging and evaluation configuration for your own map.
 
 ```yaml
 feature_pipeline:
-  class_path: trackmaniarl.experiments.graph_iqn_v5:BoundaryGraphFeaturePipelineV5
+  class_path: trackmaniarl.recipes.graph:BoundaryGraphFeaturePipelineV5
   kwargs:
     geometry_path: assets/my-map.geometry.npz
     expected_map_uid: REPLACE_WITH_YOUR_MAP_UID
@@ -423,12 +427,12 @@ model_factory:
   class_path: trackmaniarl.models.factory:CompositeValueModelFactory
   kwargs:
     encoder:
-      class_path: trackmaniarl.experiments.graph_iqn_v6:IncidentGatedTrackGnnSimbaEncoderV6
+      class_path: trackmaniarl.recipes.graph:IncidentGatedTrackGnnSimbaEncoderV6
     temporal:
       class_path: trackmaniarl.models.temporal:IdentityTemporalCore
       kwargs: {input_dim: 192}
     head:
-      class_path: trackmaniarl.experiments.graph_iqn:DuelingImplicitQuantileHead
+      class_path: trackmaniarl.trackmania.models.graph.encoders:DuelingImplicitQuantileHead
     strategy:
       class_path: trackmaniarl.models.strategies:RandomQuantileStrategy
 ```
@@ -436,10 +440,8 @@ model_factory:
 These are keys under `components`. First train and benchmark the source with
 `DiscreteValueLearner`. For recovery collection and fine-tuning, keep the same
 architecture and change `components.learner.class_path` to
-`trackmaniarl.experiments.graph_iqn_v6:IncidentRecoveryOnlyDiscreteValueLearner`.
-Use the matching source checkpoint for both commands. The `experiments` module
-name is retained for import and checkpoint compatibility, not an unsupported
-feature designation. The pipeline reconstructs causal graph/recovery features
+`trackmaniarl.experiments.graph_iqn:IncidentRecoveryOnlyDiscreteValueLearner`.
+Use the matching source checkpoint for both commands. The pipeline reconstructs causal graph/recovery features
 from telemetry. Only the incident-gated adapter is trained by `recovery-finetune`.
 
 `track record-recovery` creates targeted recovery supervision without changing
@@ -526,7 +528,7 @@ For a TrackMania-facing release, run the Windows smoke preflight and the
 configured benchmark on the real game. Treat telemetry or controller errors as
 a release blocker. A multi-hour Windows soak with a resumed checkpoint is
 recommended when changing runtime, transport or checkpointing behavior. Use
-`scripts/verify_soak.py` to produce `soak-report.json` for that extended
+`python -m scripts.soak artifacts/<run-id>` to produce `soak-report.json` for that extended
 evidence.
 
 ## Connection troubleshooting

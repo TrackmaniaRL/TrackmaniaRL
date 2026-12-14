@@ -9,11 +9,13 @@ module. A lease lasts at most 120 seconds.
 In [Connect settings](README.md),
 turn on **Enable Input Lag Control**. This opens `127.0.0.1:19177`.
 Settings stay unchanged until a client acquires a lease.
+Set `TRACKMANIARL_CONTROLLER_LEASE` to the canonical absolute path of your
+trusted Python module providing the `controller_lease()` context manager.
 Open the local map, focus the game and use
-`NoArtificialLagLease` from `scripts/headless_input_profile.py`.
+`NoArtificialLagLease` from `scripts/openplanet/input_lag.py`.
 
 ```python
-from scripts.headless_input_profile import InputProfileConfig, NoArtificialLagLease
+from scripts.openplanet.input_lag import InputProfileConfig, NoArtificialLagLease
 
 with NoArtificialLagLease(InputProfileConfig(expected_map_uid=known_uid)) as profile:
     profile.check()        # actual remote confirmation at a case boundary

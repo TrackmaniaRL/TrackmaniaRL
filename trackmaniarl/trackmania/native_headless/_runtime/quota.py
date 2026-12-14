@@ -74,7 +74,13 @@ def trace_usage(  # noqa: PLR0913
                 entries += 1
                 if entries > max_entries:
                     raise RxPersistenceError("V7 trace entry limit exceeded")
-                observed = child.stat(follow_symlinks=False)
+                # Windows DirEntry.stat reports zero device/inode IDs. Use lstat
+                # on both sides of the portable directory identity check.
+                observed = (
+                    child.stat(follow_symlinks=False)
+                    if descriptor is not None
+                    else (directory / child.name).lstat()
+                )
                 mode = observed.st_mode
                 if stat.S_ISREG(mode):
                     if observer is not None:

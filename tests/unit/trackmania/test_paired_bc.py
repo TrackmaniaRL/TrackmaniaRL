@@ -10,12 +10,14 @@ import torch
 from tests.integration.trackmania.test_vision_bc import _episode
 from tests.unit.trackmania._lidar_fixtures import _asset
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
-from trackmaniarl.trackmania.imitation_learning.vision import LidarVisionBehaviorCloningPipeline
-from trackmaniarl.trackmania.imitation_learning.vision_data import (
+from trackmaniarl.trackmania.imitation_learning.vision.dataset import (
     VisionLapLoadRequest,
     load_vision_behavior_cloning_laps,
     load_vision_demonstration,
     save_vision_demonstration,
+)
+from trackmaniarl.trackmania.imitation_learning.vision.model import (
+    LidarVisionBehaviorCloningPipeline,
 )
 
 
@@ -50,3 +52,35 @@ def test_paired_bc_archive_alignment_and_control_masking(tmp_path: Path) -> None
             replace(demo, telemetry=telemetry).validate()
     with pytest.raises(ValueError, match="target leakage"):
         LidarVisionBehaviorCloningPipeline({"geometry_path": geometry_path})
+
+
+def test_vision_decisions_respect_cadence_and_precede_the_finish(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    demo = _episode(BoundaryGeometry(_asset(tmp_path)), 0)
+    timed = replace(demo.contract, decision_interval_ms=50.0)
+    repeated = replace(demo.contract, decision_interval_ms=None, action_repeat_frames=5)
+    for contract in (timed, repeated):
+        with subtests.test(
+            interval_ms=contract.decision_interval_ms, repeat=contract.action_repeat_frames
+        ):
+            for times in ([0, 50, 100, 150], [0, 40, 100, 147]):
+                replace(
+                    demo, contract=contract, timestamps_ms=np.array(times), finish_time_s=0.155
+                ).validate()
+            for interval in (10, 70, 101):
+                with pytest.raises(ValueError, match=r"cadence|missing decision frames"):
+                    replace(
+                        demo,
+                        contract=contract,
+                        timestamps_ms=np.arange(4) * interval,
+                        finish_time_s=(3 * interval + 5) / 1000,
+                    ).validate()
+
+    for index in (-2, -1):
+        with subtests.test(finished_at=index):
+            telemetry = np.zeros((4, 33))
+            telemetry[:, 3] = demo.timestamps_ms
+            telemetry[index, 2] = 1
+            with pytest.raises(ValueError, match="signal a finish"):
+                replace(demo, telemetry=telemetry).validate()

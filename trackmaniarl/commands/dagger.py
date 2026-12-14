@@ -11,14 +11,14 @@ from typing import Any
 import numpy as np
 
 from trackmaniarl.commands.helpers import (
-    _behavior_policy_state,
     _file_sha256,
     _learner_context,
+    _load_behavior_policy,
     _recovery_contract,
 )
+from trackmaniarl.core.config.spec import EvaluationMapSpec, RunSpec
 from trackmaniarl.core.contracts import PolicyMode
-from trackmaniarl.core.runtime import ResolvedRun, resolve_run
-from trackmaniarl.core.spec import EvaluationMapSpec, RunSpec
+from trackmaniarl.core.runtime.resolution import ResolvedRun, resolve_run
 from trackmaniarl.trackmania.actions import (
     continuous_control_to_discrete_index,
     select_brake_tap_actions,
@@ -29,13 +29,13 @@ from trackmaniarl.trackmania.demonstrations import (
     validate_demonstration,
     validate_recording_quality,
 )
-from trackmaniarl.trackmania.environment import (
+from trackmaniarl.trackmania.environment.openplanet import (
     OpenPlanetEnvironmentFactory,
     TrackmaniaEnvironmentConfig,
 )
 from trackmaniarl.trackmania.features import LidarFeaturePipeline
 from trackmaniarl.trackmania.guidance import TrajectoryTrackingDemonstrationPolicy
-from trackmaniarl.trackmania.guidance_tracking import (
+from trackmaniarl.trackmania.guidance.tracking import (
     TrajectoryTrackingConfig,
     TrajectoryTrackingPathRequest,
 )
@@ -241,8 +241,7 @@ def _load_dagger_student(context: _DaggerContext, checkpoint_path: Path) -> Beha
     model = getattr(run.learner, "model", None)
     if model is None or bool(model.previous_action_conditioning):
         raise ValueError("dagger-collect requires BC without previous-action conditioning")
-    checkpoint = run.checkpoint_codec.load(checkpoint_path)
-    run.learner.load_state_dict(_behavior_policy_state(checkpoint))
+    _load_behavior_policy(run, checkpoint_path, context.action_ids)
     student = run.learner.policy()
     if not isinstance(student, BehaviorCloningPolicy):
         raise ValueError("dagger-collect requires BehaviorCloningPolicy")

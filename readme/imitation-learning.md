@@ -3,28 +3,22 @@
 `trackmaniarl.trackmania.imitation_learning` is the public package for offline
 imitation workflows. Behavior cloning (BC) is its supervised training method.
 For camera BC, use the generated `run-bc-vision.yaml` and the
-[RGB demonstration and training guide](vision-bc.md). The remaining lidar-specific
-examples below use telemetry demonstrations. Lidar BC shares the lidar
-encoder and temporal components with value-based models, but it does not write
-rollouts to WAL or replay. Use BC to initialize a policy, verify it in closed
-loop, then transfer compatible encoder and temporal weights into an RL run.
+[RGB demonstration and training guide](vision-bc.md). The LiDAR examples use telemetry demonstrations.
+LiDAR BC shares its encoder and temporal components with value-based models.
+It trains directly on demonstrations without writing rollouts to WAL or
+replay. Test the cloned policy in closed loop before transferring compatible
+encoder and temporal weights to an RL run.
 
 <p align="center">
-  <img src="../docs/diagrams/imitation-learning-preview.svg" alt="Behavior cloning, closed-loop gate and RL warm-start" width="900">
+  <img src="../docs/diagrams/previews/imitation-learning.svg" alt="Behavior cloning, closed-loop gate and RL warm-start" width="900">
 </p>
-
-[Editable diagram](../docs/diagrams/imitation-learning.excalidraw) ·
-[local preview](../docs/diagrams/imitation-learning-preview.html)
 
 The timing path has a separate diagram because timestamp calibration, label
 lead and closed-loop correction solve different problems:
 
 <p align="center">
-  <img src="../docs/diagrams/demonstration-timing-preview.svg" alt="Demonstration telemetry, decision windows, action lead and replay offset" width="900">
+  <img src="../docs/diagrams/previews/demonstration-timing.svg" alt="Demonstration telemetry, decision windows, action lead and replay offset" width="900">
 </p>
-
-[Editable timing diagram](../docs/diagrams/demonstration-timing.excalidraw) ·
-[local timing preview](../docs/diagrams/demonstration-timing-preview.html)
 
 ## Data contract
 
@@ -39,10 +33,9 @@ time. `bc-train` rejects:
 - fewer than three complete human laps.
 
 The split is deterministic by seed and occurs at lap level. The fastest lap is
-kept in training and train/validation identities are always disjoint. Recovery
-archives are split by episode when at least three episodes exist. One or two
-recovery episodes are train-only, so they cannot make human-lap validation
-optimistic.
+kept in training and train/validation identities are always disjoint. Every
+recovery episode goes into training. Validation uses only held-out original
+laps, so adding interventions does not change the validation population.
 
 Archives are NumPy files loaded with `allow_pickle=False`. Treat datasets from
 other people as untrusted input and retain the driver's consent, provenance and
@@ -122,6 +115,8 @@ and four lidar channels. If
 `previous_action_conditioning` is enabled, human and recovery data use expert
 previous actions during training. Inference uses the policy's previous
 prediction. DAgger collection deliberately requires conditioning to be off.
+For [recurrent transfer to RL](bc-transfer.md#recurrent-lidar-windows), keep
+the eight-frame window on the BC side and set the RL feature history to one.
 
 ### Behavior-cloning learner `kwargs`
 
@@ -200,11 +195,16 @@ batch size does not change the result.
   selection state.
 - `checkpoints/bc-best-validation.pt`: best open-loop policy candidate.
 
+When resuming BC, the selection stored in the training checkpoint determines
+the published best policy, even if an older or damaged best file already exists.
+
 Accuracy is exact compact-action accuracy. Balanced accuracy averages recall
-over observed actions. Transition metrics cover action changes, steering
-metrics collapse actions to left/neutral/right and intervention metrics cover
-teacher interventions. The control score ranks eligible open-loop candidates.
-it is not evidence that the car drives safely or finishes.
+over observed actions. Transition metrics cover action changes. Steering
+accuracy compares the predicted and target steering bins, ignoring gas and
+brake differences. The full 78-action table has 13 bins from full left to full
+right, with six drive modes per bin. A compact action set can represent fewer
+bins. Intervention metrics cover teacher interventions. The control score
+ranks open-loop candidates and requires separate closed-loop qualification.
 
 Always run `bc-benchmark` before promotion. Compare finish rate first, then
 median finish time/progress and intervention/recovery behavior and use
@@ -305,9 +305,10 @@ uv run trackmaniarl dagger-collect run.yaml artifacts/my-bc-run/checkpoints/bc-b
 `--teacher-probability` mixes teacher control into collection.
 `--intervention-error` triggers an intervention from tracking error. And
 `--action-lead-ms` controls the teacher's non-negative feed-forward look-ahead.
-The resulting recovery episodes can be passed repeatedly with `--recovery` to
-`bc-train`. Recovery splitting is episode-level when at least three episodes
-exist. One or two episodes remain train-only.
+Before creating the driving environment, the collector checks the ordered
+action IDs and any sensor contract saved with the student. Pass one
+`--recovery` argument per archive to `bc-train`. All recovery episodes remain
+in the training partition regardless of episode count.
 
 Recovery archives use the fail-closed `trackmaniarl-bc-recovery-v3` contract.
 Every archive records the map UID, geometry SHA-256, action-repeat or decision
@@ -315,8 +316,8 @@ interval, `frame_start` control alignment and a SHA-256 over the source
 demonstration's canonical metadata and arrays. DAgger archives also record the
 student-checkpoint file SHA-256 for audit attribution. `bc-train` compares the
 contract with the active feature geometry and parsed environment and requires
-the canonical source digest to match one of its `--demo` inputs, before
-building any observations. It cannot independently re-hash the historical
+the canonical source digest to match a training episode supplied via `--demo`.
+Held-out demonstrations cannot serve as recovery teachers. It cannot independently re-hash the historical
 student checkpoint unless that file is retained. Version 1 and 2 archives lack
 sufficient provenance and are rejected with an instruction to regenerate
 them. They are not silently upgraded.
@@ -370,12 +371,10 @@ move into IQN/FQF or another composed model. A categorical BC head is not a
 quantile head. Warm-start reports must show matched tensors, while RL resume
 still requires an exact 2.0 architecture fingerprint.
 
-The default BC-to-RL warm start transfers only `encoder` and `temporal` named
-submodules. It never copies the categorical action head into a scalar,
-quantile, fraction-proposal or actor-critic head. Use
-`trackmaniarl train run.yaml --model-initialization-checkpoint ...` for a named
-warm start. Use `resume` only for an exact checkpoint from the same immutable
-run contract.
+[Transfer BC to any of the nine RL families](bc-transfer.md) with
+`--model-initialization-checkpoint`. Value models default to the encoder
+and temporal core. Actor-critic models default to the actor encoder. The
+discrete action prior is opt-in. Use `resume` to continue an existing RL run.
 
 BC remains sensitive to expert quality, class imbalance and covariate shift.
 It does not optimize lap return or recovery trajectories directly. Use DAgger

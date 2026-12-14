@@ -6,6 +6,7 @@ never update the examples. The filter preserves the policy's existing mask.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from math import isfinite
 
@@ -16,7 +17,11 @@ from trackmaniarl.core.contracts import PolicyMode
 
 @dataclass(frozen=True, slots=True)
 class NeighborFilterConfig:
-    """Distances use the caller's fixed feature scaling and squared Euclidean norm."""
+    """Distances use the caller's fixed feature scaling and squared Euclidean norm.
+
+    The distance limit gates the whole query. If the nearest point is within
+    the limit, all top-k points vote, including points beyond that radius.
+    """
 
     action_count: int
     neighbors: int
@@ -64,6 +69,8 @@ class ActionFilterDecision:
     supported_action_count: int
     nearest_squared_distance: float | None
     reason: str
+    filter_version: str | None = None
+    reference_sha256: str | None = None
 
     def log_record(self) -> dict[str, str | int | float | bool | None]:
         """Return a JSON-compatible record for every decision, including bypasses."""
@@ -75,7 +82,19 @@ class ActionFilterDecision:
             "supported_action_count": self.supported_action_count,
             "nearest_squared_distance": self.nearest_squared_distance,
             "reason": self.reason,
+            "filter_version": self.filter_version,
+            "reference_sha256": self.reference_sha256,
         }
+
+
+def _reference_sha256(features: torch.Tensor, actions: torch.Tensor) -> str:
+    """Hash ordered, scaled feature rows and their effective integer labels once."""
+    digest = hashlib.sha256()
+    for tensor in (features, actions):
+        digest.update(f"{tensor.dtype}:{tuple(tensor.shape)}:".encode("ascii"))
+        # A byte view also supports feature types without a NumPy equivalent.
+        digest.update(memoryview(tensor.view(torch.uint8).cpu().numpy()))
+    return digest.hexdigest()
 
 
 class NearestNeighborActionFilter:
@@ -87,6 +106,8 @@ class NearestNeighborActionFilter:
     The filter needs no reset between episodes and rejects training requests.
     """
 
+    version = "nearest-neighbor-v1"
+
     def __init__(
         self,
         features: torch.Tensor,
@@ -96,8 +117,16 @@ class NearestNeighborActionFilter:
     ) -> None:
         self.config = config
         self._validate_bank(features, actions)
-        self._features = features.detach().clone()
-        self._actions = actions.detach().to(dtype=torch.long).clone()
+        self._features = features.detach().clone(memory_format=torch.contiguous_format)
+        self._actions = actions.detach().to(
+            dtype=torch.long, copy=True, memory_format=torch.contiguous_format
+        )
+        self._reference_sha256 = _reference_sha256(self._features, self._actions)
+
+    @property
+    def reference_sha256(self) -> str:
+        """Identify the reference snapshot independently of filter settings."""
+        return self._reference_sha256
 
     def _validate_bank(self, features: torch.Tensor, actions: torch.Tensor) -> None:
         if features.ndim != 2 or min(features.shape) < 1:
@@ -177,6 +206,8 @@ class NearestNeighborActionFilter:
             supported_action_count=int(torch.isfinite(values).sum()),
             nearest_squared_distance=distance,
             reason=reason,
+            filter_version=self.version,
+            reference_sha256=self.reference_sha256,
         )
 
     def _validate_values(self, values: torch.Tensor) -> None:

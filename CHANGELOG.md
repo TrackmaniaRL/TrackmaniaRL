@@ -1,5 +1,99 @@
 # Changelog
 
+## 1.5.0 (unreleased)
+
+See the [support matrix](docs/support-status.md) for platform requirements
+and the [development guide](readme/development.md#release-checklist) for release checks.
+
+### Component layout
+
+- Group learners by algorithm family and split the Trackmania adapter by
+  responsibility. See the [repository map](readme/development.md#repository-map).
+- **Breaking change**. Update Python imports and YAML component paths using
+  the current examples. Removed module aliases and graph version redirects.
+  Policy loading and recovery require the current architecture fingerprint.
+- Group core services, distributed workers, imitation learning and native
+  environments into subpackages. Update custom imports and component paths
+  before running an existing project. There are no forwarding modules.
+- Require current resume metadata, checksummed zstd frames, policy generation
+  IDs for new training submissions and timed camera demonstration windows.
+  Use the original revision for archived runs. Recorded native resets use
+  the neutral prelude.
+- New Trackmania projects use `run-graph-qr.yaml` and `run-graph-iqn.yaml`.
+  Recipe IDs and existing project files stay unchanged.
+
+### Training and recovery
+
+- Initialize all nine RL families from compatible [BC encoders](readme/bc-transfer.md).
+  Select critic branches or discrete action preferences explicitly. Generate
+  telemetry, LiDAR, image and paired profiles for every family, plus LiDAR BC.
+  Generated LiDAR and fusion variants now mask current control inputs.
+- Retry scaled gradients before advancing the optimizer on overflow. Check
+  both FQF optimizers together. Reject impossible motion and avoid crediting
+  lateral movement toward a later section of a folded track.
+- Keep an initial recovery checkpoint when final saving is disabled and
+  validate journal payloads against their receipts during recovery.
+  Check the compressed frame checksum on new saves. Refuse to overwrite
+  a newer full checkpoint when resuming an older one in place.
+- Reserve space for pending demonstrations before acknowledging a batch.
+  Preserve strict update order when an actor times out. Block export after
+  an interrupted optimizer cycle or incomplete PPO restore. Preserve episode
+  boundaries across replay eviction and check resume paths before reserving
+  a directory for file-backed checkpoints.
+- Validate complete BC transfers and reject duplicate held-out inputs. Publish
+  recording archives without overwrites. Preserve pending updates, finish
+  history and recovery evidence across interruptions.
+- Bind planned benchmark conditions to training fingerprints and completed
+  learning. Leave unavailable time statistics empty. Report full-episode
+  pedal overlap separately from the launch window.
+
+### Python API and driving workflows
+
+- Train, evaluate, resume and export a composed DQN on CPU with the public
+  [Python API](readme/python-quickstart.md). The starter learns a three-cue
+  task and supports replacing the encoder. Choose CPU or CUDA at project creation.
+- Install one-step uniform [QR-DQN and IQN graph recipes](readme/graph-recipes.md)
+  with the V5 feature pipeline and V6 incident correction. Track launch pedals,
+  exploration, reward terms, finish clocks and actual learner updates.
+- Share replay readiness with sampling, including fragments and multiple actors.
+  Protect retained observations and samples from mutation, stabilize PER mass
+  across restore and avoid materializing unused sequence data.
+- Isolate validation, publish policies even when no further update is due,
+  and defer actor policy changes until episode boundaries. Keep full recovery
+  state separate from reliable and fastest evaluated policies. Allow up
+  to 20 minutes for a requested learner drain after a clean actor exit.
+  Check hard-link support before starting native trace collection.
+- Validate one-step soft actor-critic targets and action bounds. Use safe live
+  PPO rollout resets in generated configurations. REDQ reports actor loss per
+  actual actor step and separate update counts. REDQ remains experimental.
+  A separate [REDQ pedal experiment](readme/redq-diagnostics.md) can weight
+  action entropies per axis in both objectives. The scalar default stays 0.2.
+  Base SD-SAC is supported. See [algorithm details](readme/algorithms.md).
+- Bind benchmark evidence to the evaluated training run, keep exploratory
+  results separate and require race-clock coverage for time-based gates.
+  A planned final checkpoint must reach the training budget and use its
+  latest policy. Version zero cannot substantiate a trained policy.
+- Run the experimental camera workflow from the installed CLI. Check effective
+  episode inputs even when relabeled, timed controls, device, masked accuracy
+  and compatibility across BC transfer. Re-record v1 archives and keep legacy
+  v2 packet-mean labels separate from timed recordings.
+- Check wheel installation with CPU PyTorch and compare collected test IDs
+  in the checkout and source archive before release. Pin published
+  documentation links to the package version.
+
+RunSpec and checkpoint schemas remain 2.0. Resume requires a matching
+training fingerprint. A policy export is for inference only.
+
+### Source checkout
+
+- For offline study planning and reports, use [`python -m scripts.study`](scripts/study/README.md).
+  The installed `trackmaniarl benchmark` command still evaluates your policy.
+- [Development scripts](readme/development.md#repository-scripts) are grouped
+  by task. Use `python -m scripts.soak` for the Windows soak report.
+- Retired campaign runners, archived reviews and map-specific reproductions.
+  The [diagram guide](docs/diagrams/README.md) includes the editable sources,
+  SVG previews and optional Excalidraw export.
+
 ## 1.4.1
 
 - Train a camera policy from recorded laps using a GRU or four stacked
@@ -11,10 +105,8 @@
   ended in a crash. Keyboard and recording controllers have no rumble sensor.
 - On Windows, retry SQLite WAL initialization within the existing deadline
   when a writer exits before the system releases the journal index.
-- Run the TMRL test track benchmark from `benchmarks.tmrl_test_track`. Compare
-  game telemetry with `benchmarks.headless_diagnostics` and render videos with
-  `tools.activation_film`. Use `python -m benchmarks.single_map` to plan runs
-  and generate reports. Git now ignores the root `experiments/` directory.
+- Added source-only benchmark and video tools and ignored the root
+  `experiments/` directory.
 - Generated projects link to [TrackmaniaRL Connect](https://openplanet.dev/plugin/sac_getdata)
   in Plugin Manager. One Connect source archive now includes on-demand
   telemetry, input lag control and both vehicle capture modes. Each is
@@ -107,7 +199,7 @@
 ## 1.2.13 - 2026-10-18
 
 - Include graph encoder residual scales, incident gate thresholds and declared nested component settings in checkpoint architecture fingerprints; reject mismatches before loading weights.
-- Warn when loading a legacy graph checkpoint whose fingerprint cannot verify non-tensor settings. Retain schema 2.0 and require the original configuration for historical checkpoints.
+
 - Export the cumulative training lap record to W&B as `episode/best_finish_time_s`.
 
 ## 1.2.12 - 2026-10-15

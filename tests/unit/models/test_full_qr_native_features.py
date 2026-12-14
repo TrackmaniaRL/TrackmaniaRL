@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 import torch
 
-from tests.unit.experiments.test_graph_iqn_v5 import _frame, _geometry
-from trackmaniarl.experiments.graph_iqn_v5 import BoundaryGraphFeaturePipelineV5
+from tests.unit.experiments.test_graph_recovery import _frame, _geometry
+from trackmaniarl.trackmania.features.graph.recovery import BoundaryGraphFeaturePipelineV5
 from trackmaniarl.trackmania.native_headless.full_qr.native_features import (
     GRAPH_FIELDS,
     NativeGraphFeaturePipeline,
@@ -15,8 +15,17 @@ from trackmaniarl.trackmania.native_headless.full_qr.native_features import (
 )
 
 
-def test_native_features_preserve_all_v5_values_and_causal_reset(tmp_path: Path) -> None:
+def test_native_feature_history_requires_valid_frames_and_matches_v5(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     geometry = _geometry(tmp_path / "g.npz")
+    with subtests.test(history="valid frames and reset"):
+        _check_v5_equivalence(geometry)
+    with subtests.test(history="invalid channels and skipped decisions"):
+        _check_frame_rejection(geometry)
+
+
+def _check_v5_equivalence(geometry: Path) -> None:
     native = NativeGraphFeaturePipeline(geometry, "test-map")
     historical = BoundaryGraphFeaturePipelineV5(geometry, "test-map")
     initial = None
@@ -42,14 +51,14 @@ def test_native_features_preserve_all_v5_values_and_causal_reset(tmp_path: Path)
         torch.testing.assert_close(restored[key], initial[key], rtol=0, atol=0)
 
 
-def test_missing_consumed_channels_and_skipped_decisions_are_rejected(tmp_path: Path) -> None:
+def _check_frame_rejection(geometry: Path) -> None:
     with pytest.raises(ValueError, match="23"):
         NativeGraphFrame((0.0,))
     values = _frame(0, (100, 0), 80)
     channels = tuple(float(values[i]) for i in GRAPH_FIELDS)
     with pytest.raises(ValueError, match="finite"):
         NativeGraphFrame((float("nan"), *channels[1:]))
-    pipeline = NativeGraphFeaturePipeline(_geometry(tmp_path / "g.npz"), "test-map")
+    pipeline = NativeGraphFeaturePipeline(geometry, "test-map")
     pipeline.transform_observation(NativeGraphFrame(channels))
     with pytest.raises(ValueError, match="exactly50ms"):
         pipeline.transform_observation(NativeGraphFrame((100.0, *channels[1:])))

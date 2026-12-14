@@ -11,8 +11,8 @@ from time import time_ns
 from typing import Any
 
 from trackmaniarl.commands.training import _train
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec, TrainingSpec
+from trackmaniarl.core.config.spec import RunSpec, TrainingSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +39,8 @@ def _smoke(args: argparse.Namespace) -> None:
 
 
 def _smoke_spec(spec: RunSpec, transitions: int) -> RunSpec:
+    if spec.runtime == "local":
+        raise ValueError("The live actor smoke command requires an asynchronous configuration")
     components = spec.components.model_copy(update={"evaluator": None})
     distributed = spec.distributed.model_copy(update={"policy_refresh_s": 0.25})
     return spec.model_copy(
@@ -120,14 +122,14 @@ def _restore_smoke_checkpoint(config: Path, spec: RunSpec) -> None:
 
 
 def _smoke_coordinator(config: Path, spec: RunSpec, run: Any) -> Any:
-    from trackmaniarl.distributed.coordinator import Coordinator
-    from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+    from trackmaniarl.distributed.coordinator.service import Coordinator
+    from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
     from trackmaniarl.distributed.protocol import run_fingerprint
 
     return Coordinator(
         run,
         CoordinatorConfig(
-            bind="127.0.0.1:8787",
+            bind="127.0.0.1:0",
             token=token_urlsafe(32),
             fingerprint=run_fingerprint(spec, config.parent),
         ),
@@ -149,14 +151,7 @@ def _smoke_restore_spec(spec: RunSpec) -> RunSpec:
 
 def _restore_checkpoint(restore: _SmokeRestore) -> None:
     run = restore.run
-    run.learner.setup(
-        {
-            "seed": restore.spec.seed,
-            "run_dir": run.run_dir,
-            "model_factory": run.model_factory,
-            "restoring_checkpoint": True,
-        }
-    )
+    run.learner.setup(run.learner_context(restoring_checkpoint=True))
     restore.coordinator.restore_checkpoint(restore.checkpoint)
     if restore.coordinator.counters.updates < 1:
         raise RuntimeError("async smoke checkpoint contains no learner updates")

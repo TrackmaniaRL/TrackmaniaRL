@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from trackmaniarl.trackmania.native_headless import training_storage as storage
+from trackmaniarl.trackmania.native_headless.training import storage
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="Linux native no-follow directory I/O")
 

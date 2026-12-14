@@ -1,7 +1,7 @@
 # Behavior cloning from camera images
 
-TrackmaniaRL 1.4.1 supports camera BC through the same `bc-train` and
-`bc-benchmark` lifecycle as lidar BC. The project template generates
+In TrackmaniaRL 1.5.0, use `bc-train` and `bc-benchmark` for both camera
+and LiDAR demonstrations. The project template generates
 `run-bc-vision.yaml`, including a CNN model, image preprocessing, desktop capture
 and the standard 78-action table. Set your map UID, geometry and capture rectangle
 as described in [camera setup](vision.md).
@@ -23,17 +23,24 @@ release gate. `--report-only` prints the result without failing that gate.
 
 Camera BC requires at least three distinct complete episode archives. Each
 `.npz` contains `frames`, `actions`, `timestamps_ms` and JSON `metadata`. Use the
-public functions in `trackmaniarl.trackmania.imitation_learning.vision_data` to
+public functions in `trackmaniarl.trackmania.imitation_learning.vision.dataset` to
 write and read them. Loading never enables pickle.
 
 - `frames` is a uint8 RGB array of shape `(steps, height, width, 3)`.
 - `actions` is a one-dimensional integer array of the same length. Values are
   canonical Trackmania action IDs from 0 to 77, not compact model indices.
 - `timestamps_ms` contains increasing, nonnegative episode-relative capture
-  times. Each frame must precede the episode finish.
+  times. Each frame must precede the episode finish. Paired telemetry must
+  agree with each timestamp and have the finish flag clear on every frame.
 - `contract` records the map UID, geometry SHA-256, action repeat, decision
   interval and `frame_start` control alignment. It must match the configured game.
 - `finish_time_s` is the positive finite finish time for this complete episode.
+
+The expected interval is `decision_interval_ms` or 10 ms per repeated frame.
+Each inter-frame gap must span at least 80% of that interval. The median
+gap must stay within 20% of the expected interval. A single delayed frame
+can take up to two intervals. The final action can be shorter because the
+episode ends, and must finish within two intervals of its image.
 
 Capture each image **before** applying its labelled action. Do not pair a
 post-action screenshot with the action that caused it. Recording/import code
@@ -52,7 +59,7 @@ using its own `rgb_frames`, `canonical_actions`, `capture_times_ms` and
 ```python
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
 from trackmaniarl.trackmania.imitation_learning import RecoveryContract
-from trackmaniarl.trackmania.imitation_learning.vision_data import (
+from trackmaniarl.trackmania.imitation_learning.vision.dataset import (
     VisionDemonstration,
     save_vision_demonstration,
 )
@@ -82,8 +89,8 @@ out control-input overlays that would reveal the label being predicted.
 ## Model and dataset behavior
 
 The public components are
-`imitation_learning.vision:VisionBehaviorCloningPipeline` and
-`imitation_learning.vision:VisionBehaviorCloningModelFactory`, both under
+`imitation_learning.vision.model:VisionBehaviorCloningPipeline` and
+`imitation_learning.vision.model:VisionBehaviorCloningModelFactory`, both under
 `trackmaniarl.trackmania`. The pipeline returns an `images` tensor in a mapping.
 It shares resizing, grayscale conversion and episode-local channel stacking with
 the RL vision pipeline. Default observations contain four grayscale 84x84 frames.
@@ -100,7 +107,7 @@ control switching during inference.
 This CNN uses stacked frames rather than a recurrent hidden state. BC shares
 weighted classification, class balancing, validation, optimizer, scheduler,
 gradient-scaler and RNG checkpoint handling with lidar models. The common
-`BehaviorCloningModel` base in `imitation_learning.model_contract` defines the
+`BehaviorCloningModel` base in `imitation_learning.cloning.contract` defines the
 interface for other BC encoders without forcing lidar-shaped observations.
 
 Splitting happens by complete episode before augmentation. Identical visual/action
@@ -124,11 +131,10 @@ workflows. Their geometry and state labels do not supply RGB images to camera BC
 
 ## Transfer to an RL image model
 
-Pass `bc-best-validation.pt` to `--model-initialization-checkpoint` to start
-a new composite Q, QR, IQN or FQF run. Match the CNN channels and feature
-dimensions in both configurations. This path copies compatible encoder and
-temporal tensors and leaves the new value head untouched. Check
-`warm-start.json` for the tensors that matched and those that didn't.
+All nine RL families can initialize compatible encoders from the selected
+`bc-best-validation.pt` policy. See [BC to RL](bc-transfer.md) for the sensor
+matrix, actor and critic selection, optional discrete action preferences,
+compatibility checks and resume behavior.
 
 The [camera IQN example](driving-workflows.md#train-a-camera-policy-from-recorded-laps)
 uses a separate export command. It also initializes the advantage head from

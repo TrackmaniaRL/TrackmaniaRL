@@ -5,14 +5,14 @@ from typing import Any
 
 import pytest
 
-import trackmaniarl.distributed.coordinator_runtime as coordinator_runtime
+import trackmaniarl.distributed.coordinator.runtime as coordinator_runtime
 from tests.integration.runtime.distributed_runtime_support import (
     _DISTRIBUTED_TOKEN,
     _ephemeral_port,
     _resolved_run,
 )
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 
 
 def _failing_coordinator(tmp_path: Path) -> Coordinator:

@@ -1,13 +1,11 @@
 # TrackmaniaRL SDK Guide
 
-This guide describes the public SDK in package version 1.4.1.
-
-Start with the runnable [Python quickstart](python-quickstart.md).
+For a first run with the 1.5.0 SDK, follow the [Python quickstart](python-quickstart.md).
 The [public API guide](public-api.md) distinguishes supported imports and
 extension contracts from internal implementation and research tooling.
 
 For image observations, use `trackmaniarl.trackmania.vision:VisionFeaturePipeline`
-and `trackmaniarl.trackmania.vision_models:VisionSensorEncoder`. The encoder fits
+and `trackmaniarl.trackmania.vision.models:VisionSensorEncoder`. The encoder fits
 `CompositeValueModelFactory`, and `VisionPpoModelFactory` supplies the bounded
 actor/value contract for PPO. `VisionEnvironment` accepts a custom `FrameSource`
 with `capture()` returning uint8 HWC RGB and `close()` releasing its resources.
@@ -106,11 +104,8 @@ protocol validation, while declared incompatible pairs fail during resolution.
 before training:
 
 <p align="center">
-  <img src="../docs/diagrams/model-composition-preview.svg" alt="Composable value model, FQF target path and optimizer separation" width="900">
+  <img src="../docs/diagrams/previews/model-composition.svg" alt="Composable value model, FQF target path and optimizer separation" width="900">
 </p>
-
-[Editable diagram](../docs/diagrams/model-composition.excalidraw) ·
-[local preview](../docs/diagrams/model-composition-preview.html)
 
 | Algorithm | Head | Strategy | Optimizers |
 | --- | --- | --- | --- |
@@ -333,7 +328,9 @@ off-policy runtime:
 - warm-start loads only named submodules and always produces a match report.
 - only exact name, shape and dtype matches are copied.
 - zero matches and missing required tensors are errors.
-- prefix remapping and partial-shape copying are unsupported.
+- BC initialization requires every selected tensor. A batched LiDAR wrapper
+  explicitly identifies its frame encoder through `bc_encoder_path`.
+  See [BC transfer](bc-transfer.md) for supported targets and action priors.
 - pre-2.0 checkpoints are rejected. Warm-start accepts current compressed
   checkpoints only.
 
@@ -343,11 +340,9 @@ The architecture fingerprint includes the current values from all named
 submodules. Extend the parent's tuple when subclassing. Graph encoders declare
 their residual scales and incident gate thresholds this way.
 
-For discrete value models, exact resume requires the current architecture
-fingerprint and a matching run fingerprint. Policy-only loading can still read
-weights with a matching tensor-only fingerprint. It emits a `RuntimeWarning`
-because it cannot verify non-tensor settings. Use the original model
-configuration and evaluate the policy before training.
+For discrete value models, loading weights requires the current architecture
+fingerprint, including the component paths and non-tensor settings. Exact
+resume also checks the run fingerprint.
 
 The local on-policy `Trainer` used by PPO persists a separate schema 2.0 state
 containing its semantic run fingerprint, learner and counters. Its replay-store

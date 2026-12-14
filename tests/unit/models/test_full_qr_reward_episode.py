@@ -15,8 +15,8 @@ from trackmaniarl.trackmania.native_headless.full_qr.reward_events import (
     RewardEventCollector,
 )
 from trackmaniarl.trackmania.reward import TrajectoryReward
-from trackmaniarl.trackmania.reward_config import RewardConfig
-from trackmaniarl.trackmania.reward_types import RewardResult, TransitionInput
+from trackmaniarl.trackmania.reward.config import RewardConfig
+from trackmaniarl.trackmania.reward.types import RewardResult, TransitionInput
 
 
 def _config(**changes: object) -> RewardConfig:

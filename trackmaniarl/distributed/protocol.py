@@ -10,8 +10,8 @@ from typing import Any, cast
 import grpc
 from google.protobuf.wrappers_pb2 import BytesValue
 
+from trackmaniarl.core.config.fingerprint import run_fingerprint as run_fingerprint
 from trackmaniarl.core.data import Transition
-from trackmaniarl.core.fingerprint import run_fingerprint as run_fingerprint
 
 PROTOCOL_VERSION = "1"
 SERVICE = "trackmaniarl.Distributed"

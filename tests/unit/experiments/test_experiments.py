@@ -24,7 +24,9 @@ class FailingStrategy:
 
 
 def _finished_result() -> EvaluationResult:
-    return EvaluationResult(True, 10.0, False, 5.0, 1.0, 60.0, **_finished_timing())
+    return EvaluationResult(
+        True, 10.0, False, 5.0, 1.0, 60.0, finish_time_source="race_clock", **_finished_timing()
+    )
 
 
 def _finished_timing() -> dict[str, float | int | bool]:

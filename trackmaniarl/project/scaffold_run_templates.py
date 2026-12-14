@@ -2,34 +2,15 @@ from __future__ import annotations
 
 import yaml
 
-_STARTER_CONFIG = """api_version: "2.0"
-run_id: starter
-seed: 0
-artifacts_dir: artifacts
-components:
-  learner: {{class_path: {package}.components:StarterMlpLearner}}
-  environment: {{class_path: {package}.components:StarterEnvironmentFactory}}
-  replay_store:
-    class_path: trackmaniarl.core.replay:InMemoryReplayStore
-    kwargs: {{capacity: 10000}}
-  sampler: {{class_path: trackmaniarl.core.replay:UniformSampler, kwargs: {{seed: 0}}}}
-  feature_pipeline: {{class_path: {package}.components:StarterFeaturePipeline}}
-  logger: {{class_path: trackmaniarl.core.builtins:JsonlRunLogger}}
-  checkpoint_codec: {{class_path: trackmaniarl.core.builtins:TorchCheckpointCodec}}
-training:
-  total_transitions: 64
-  max_episode_steps: 16
-  batch_size: 8
-  n_step: 1
-  gamma: 0.99
-  warmup_transitions: 8
-  updates_per_transition: 1.0
-  checkpoint_interval_updates: 16
-"""
-
 
 def _config(package: str) -> str:
-    return _STARTER_CONFIG.format(package=package)
+    from trackmaniarl.recipes.cpu import cpu_dqn
+
+    spec = cpu_dqn().model_copy(update={"run_id": "starter"})
+    assert spec.components.model_factory is not None
+    model = spec.components.model_factory.kwargs
+    model["encoder"]["class_path"] = f"{package}.components:StarterEncoder"
+    return spec.to_yaml()
 
 
 _TRACKMANIA_CONFIG = """api_version: "2.0"
@@ -67,7 +48,7 @@ components:
     class_path: trackmaniarl.models.factory:CompositeValueModelFactory
     kwargs:
       encoder:
-        class_path: trackmaniarl.trackmania.encoders:LidarSensorEncoder
+        class_path: trackmaniarl.trackmania.models.lidar:LidarSensorEncoder
         kwargs:
           config:
             output_dim: 256
@@ -151,9 +132,9 @@ def _trackmania_ppo_config(*, vision: bool = False) -> str:
         },
     }
     components["model_factory"] = {
-        "class_path": "trackmaniarl.trackmania.vision_models:VisionPpoModelFactory"
+        "class_path": "trackmaniarl.trackmania.vision.models:VisionPpoModelFactory"
         if vision
-        else "trackmaniarl.trackmania.baseline:TelemetryPpoModelFactory"
+        else "trackmaniarl.trackmania.models.baseline:TelemetryPpoModelFactory"
     }
     components["feature_pipeline"] = {
         "class_path": "trackmaniarl.trackmania.vision:VisionFeaturePipeline"
@@ -164,7 +145,7 @@ def _trackmania_ppo_config(*, vision: bool = False) -> str:
     components["replay_store"]["kwargs"] = {"capacity": 2048}
     if vision:
         components["environment"]["class_path"] = (
-            "trackmaniarl.trackmania.vision_environment:VisionEnvironmentFactory"
+            "trackmaniarl.trackmania.vision.environment:VisionEnvironmentFactory"
         )
         components["environment"]["kwargs"]["capture"] = {
             "left": 0,
@@ -175,6 +156,7 @@ def _trackmania_ppo_config(*, vision: bool = False) -> str:
     config["training"] = {
         "total_transitions": 2048000,
         "sequence_length": 2048,
+        "reset_after_on_policy_rollout": True,
         "batch_size": 1,
         "n_step": 1,
         "gamma": 0.995,
@@ -187,12 +169,12 @@ def _trackmania_ppo_config(*, vision: bool = False) -> str:
 def _trackmania_actor_critic_config(algorithm: str) -> str:
     algorithm = {"discrete-sac": "sd-sac", "dsac": "sd-sac"}.get(algorithm, algorithm)
     choices = {
-        "sac": ("SoftActorCritic", "actor_critic:TelemetrySacModelFactory"),
-        "redq": ("RandomizedEnsembleSAC", "actor_critic:TelemetryRedqModelFactory"),
-        "tqc": ("TruncatedQuantileCritic", "baseline:TelemetryTqcModelFactory"),
+        "sac": ("SoftActorCritic", "models.actor_critic:TelemetrySacModelFactory"),
+        "redq": ("RandomizedEnsembleSAC", "models.actor_critic:TelemetryRedqModelFactory"),
+        "tqc": ("TruncatedQuantileCritic", "models.baseline:TelemetryTqcModelFactory"),
         "sd-sac": (
             "StableDiscreteSoftActorCritic",
-            "actor_critic:TelemetryDiscreteSacModelFactory",
+            "models.actor_critic:TelemetryDiscreteSacModelFactory",
         ),
     }
     if algorithm not in choices:
@@ -212,8 +194,7 @@ def _trackmania_actor_critic_config(algorithm: str) -> str:
     }
     config["training"]["batch_size"] = 256
     config["training"]["sequence_length"] = 1
-    if algorithm == "sd-sac":
-        config["training"]["n_step"] = 1
+    config["training"]["n_step"] = 1
     return yaml.safe_dump(config, sort_keys=False)
 
 
@@ -229,7 +210,7 @@ def _trackmania_vision_config(algorithm: str = "iqn") -> str:
     config["run_id"] = f"trackmania-{algorithm}-vision"
     components = config["components"]
     components["environment"]["class_path"] = (
-        "trackmaniarl.trackmania.vision_environment:VisionEnvironmentFactory"
+        "trackmaniarl.trackmania.vision.environment:VisionEnvironmentFactory"
     )
     components["environment"]["kwargs"]["capture"] = {
         "left": 0,
@@ -243,7 +224,7 @@ def _trackmania_vision_config(algorithm: str = "iqn") -> str:
     if algorithm in value_algorithms:
         model = components["model_factory"]["kwargs"]
         model["encoder"] = {
-            "class_path": "trackmaniarl.trackmania.vision_models:VisionSensorEncoder",
+            "class_path": "trackmaniarl.trackmania.vision.models:VisionSensorEncoder",
         }
         if algorithm == "q":
             model["head"] = {
@@ -266,7 +247,7 @@ def _trackmania_vision_config(algorithm: str = "iqn") -> str:
             }
     else:
         components["model_factory"] = {
-            "class_path": "trackmaniarl.trackmania.vision_models:VisionActorCriticModelFactory",
+            "class_path": "trackmaniarl.trackmania.vision.models:VisionActorCriticModelFactory",
             "kwargs": {"algorithm": algorithm},
         }
     components["replay_store"]["kwargs"] = {"capacity": 2048}
@@ -282,9 +263,10 @@ def _trackmania_sensor_config(algorithm: str, *, fusion: bool = False) -> str:
         else _trackmania_vision_config(algorithm)
     )
     base = yaml.safe_load(_TRACKMANIA_CONFIG)["components"]
+    base["feature_pipeline"]["kwargs"]["config"]["mask_current_control_inputs"] = True
     components = config["components"]
     config["run_id"] = f"trackmania-{algorithm}-lidar" + ("-vision" if fusion else "")
-    prefix = "trackmaniarl.trackmania.multimodal:"
+    prefix = "trackmaniarl.trackmania.vision.multimodal:"
     if fusion:
         components["environment"]["kwargs"]["include_telemetry"] = True
         components["feature_pipeline"] = {
@@ -321,7 +303,7 @@ def _trackmania_bc_vision_config(*, fusion: bool = False) -> str:
         "class_path": "trackmaniarl.trackmania.imitation_learning:BehaviorCloningLearner",
         "kwargs": {"max_steps": 20000, "validation_interval": 100},
     }
-    prefix = "trackmaniarl.trackmania.imitation_learning.vision:"
+    prefix = "trackmaniarl.trackmania.imitation_learning.vision.model:"
     components["model_factory"] = {
         "class_path": prefix + "VisionBehaviorCloningModelFactory",
         "kwargs": {"action_ids": list(range(78))},
@@ -343,4 +325,54 @@ def _trackmania_bc_vision_config(*, fusion: bool = False) -> str:
             "class_path": prefix + "LidarVisionBehaviorCloningPipeline",
             "kwargs": {"lidar": lidar},
         }
+    return yaml.safe_dump(config, sort_keys=False)
+
+
+def _trackmania_telemetry_config(algorithm: str) -> str:
+    """Pair each algorithm's own head and sampler with GrabData's 33 fields."""
+    if algorithm == "ppo":
+        return _trackmania_ppo_config()
+    if algorithm not in {"q", "qr", "iqn", "fqf"}:
+        return _trackmania_actor_critic_config(algorithm)
+    config = yaml.safe_load(_trackmania_vision_config(algorithm))
+    config["run_id"] = f"trackmania-{algorithm}-telemetry"
+    components = config["components"]
+    components["environment"] = yaml.safe_load(_TRACKMANIA_CONFIG)["components"]["environment"]
+    components["feature_pipeline"] = {
+        "class_path": "trackmaniarl.trackmania.features:TelemetryFeaturePipeline"
+    }
+    components["model_factory"]["kwargs"]["encoder"] = {
+        "class_path": "trackmaniarl.models.encoders:MlpSensorEncoder",
+        "kwargs": {"input_dim": 33, "output_dim": 256},
+    }
+    return yaml.safe_dump(config, sort_keys=False)
+
+
+def _trackmania_bc_lidar_config() -> str:
+    """Match the frame encoder inside the batched RL LiDAR wrapper."""
+    config = yaml.safe_load(_trackmania_bc_vision_config())
+    config["run_id"] = "trackmania-bc-lidar"
+    components = config["components"]
+    base = yaml.safe_load(_TRACKMANIA_CONFIG)["components"]
+    controls = components["environment"]["kwargs"]["config"]
+    components["environment"] = base["environment"]
+    components["environment"]["kwargs"]["config"] = controls
+    components["feature_pipeline"] = base["feature_pipeline"]
+    components["feature_pipeline"]["kwargs"]["config"]["mask_current_control_inputs"] = True
+    components["model_factory"] = {
+        "class_path": "trackmaniarl.trackmania.imitation_learning:LidarBehaviorCloningModelFactory",
+        "kwargs": {"action_ids": list(range(78)), "telemetry_dim": 20, "spatial_bins": 0},
+    }
+    return yaml.safe_dump(config, sort_keys=False)
+
+
+def _trackmania_sd_sac_comparison() -> str:
+    """Three documented experimental settings with an independent run identity."""
+    config = yaml.safe_load(_trackmania_actor_critic_config("sd-sac"))
+    config["run_id"] = "trackmania-sd-sac-comparison-v1"
+    components = config["components"]
+    components["learner"]["kwargs"].update(target_entropy=0.8, backup_entropy_coefficient=0.01)
+    components["sampler"] = {"class_path": "trackmaniarl.core.replay:UniformSampler"}
+    for field in ("beta", "per_beta_final", "per_beta_anneal_transitions"):
+        config["training"].pop(field, None)
     return yaml.safe_dump(config, sort_keys=False)

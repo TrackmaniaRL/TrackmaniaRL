@@ -2,6 +2,7 @@ import multiprocessing
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import Mock
 
 import pytest
 
@@ -11,12 +12,13 @@ from tests.integration.runtime.distributed_runtime_support import (
     _transition,
     _TransitionSpec,
 )
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_runtime import (
+from trackmaniarl.commands import training
+from trackmaniarl.distributed.coordinator.runtime import (
     _run_learning,
     _run_offline_pretraining,
     close_runtime,
 )
+from trackmaniarl.distributed.coordinator.service import Coordinator
 from trackmaniarl.distributed.protocol import transition_to_wire
 from trackmaniarl.distributed.stop_signal import ProcessStopSignal
 
@@ -50,6 +52,56 @@ def test_graceful_stop_drains_journal_and_credit_before_partial_budget_save(tmp_
     assert checkpoint["distributed"]["updates"] == 2
     assert checkpoint["distributed"]["update_credit"] == 0
     assert checkpoint["distributed"]["journal_applied_frontier"] == 3
+
+
+class _TimedLearner:
+    """Advance the shutdown clock without starting or terminating a real process."""
+
+    def __init__(self, work: int) -> None:
+        self.work = work
+        self.elapsed = 0.0
+        self.terminated = False
+
+    def now(self) -> float:
+        return self.elapsed
+
+    def join(self, *, timeout: float) -> None:
+        self.elapsed += timeout
+
+    def is_alive(self) -> bool:
+        return self.elapsed < self.work and not self.terminated
+
+    def terminate(self) -> None:
+        self.terminated = True
+
+
+def test_launcher_allows_long_credit_drain_only_after_clean_actor_exit(
+    monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
+) -> None:
+    for case, actor_exit, work, limit in (
+        ("slow checkpoint", 0, 900, 900),
+        ("stalled drain", 0, 1300, 1200),
+        ("failed actor", 1, 900, 120),
+        ("emergency", 0, 900, 120),
+    ):
+        with subtests.test(case=case):
+            learner = _TimedLearner(work)
+            monkeypatch.setattr(training, "monotonic", learner.now)
+            actor = Mock(exitcode=actor_exit)
+            actor.is_alive.return_value = False
+            shutdown = Mock()
+            processes = training._LocalProcesses(
+                learner, actor, shutdown, "test", actor_shutdown=Mock()
+            )
+            forced = training._shutdown_local_processes(processes, drain=case != "emergency")
+            assert learner.elapsed == limit
+            assert forced == learner.terminated == (work > limit)
+            if limit > 120:
+                shutdown.request_drain.assert_called_once_with()
+                shutdown.set.assert_not_called()
+            else:
+                shutdown.set.assert_called_once_with()
+                shutdown.request_drain.assert_not_called()
 
 
 def _offline_spec() -> SimpleNamespace:

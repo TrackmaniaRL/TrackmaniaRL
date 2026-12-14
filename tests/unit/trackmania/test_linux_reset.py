@@ -4,11 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from trackmaniarl.trackmania import linux_reset
+from trackmaniarl.trackmania.control import linux_reset
 
 
-@pytest.fixture
-def x11(monkeypatch: pytest.MonkeyPatch) -> list:
+def _fake_x11(monkeypatch: pytest.MonkeyPatch) -> list:
     monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
     monkeypatch.setenv("DISPLAY", ":0")
     monkeypatch.delenv("SSH_CONNECTION", raising=False)
@@ -25,22 +24,27 @@ def x11(monkeypatch: pytest.MonkeyPatch) -> list:
     return calls
 
 
-def test_focus_change_never_sends_keys(x11: list, monkeypatch: pytest.MonkeyPatch) -> None:
-    replies = iter(["123", "Trackmania", "456"])
-    monkeypatch.setattr(linux_reset, "_command", lambda *args: next(replies))
-    with pytest.raises(RuntimeError, match="changed"):
-        linux_reset.tap_reset_key("Delete")
-    assert not x11
+def test_reset_never_starts_or_leaves_a_key_pressed_after_interruption(
+    subtests: pytest.Subtests,
+) -> None:
+    with subtests.test(interruption="focus change"), pytest.MonkeyPatch.context() as monkeypatch:
+        x11 = _fake_x11(monkeypatch)
+        replies = iter(["123", "Trackmania", "456"])
+        monkeypatch.setattr(linux_reset, "_command", lambda *args: next(replies))
+        with pytest.raises(RuntimeError, match="changed"):
+            linux_reset.tap_reset_key("Delete")
+        assert not x11
 
+    with subtests.test(interruption="cancelled wait"), pytest.MonkeyPatch.context() as patch:
+        x11 = _fake_x11(patch)
 
-def test_cancelled_wait_releases_key(x11: list) -> None:
-    def cancel(_: float) -> None:
-        raise RuntimeError("STOP")
+        def cancel(_: float) -> None:
+            raise RuntimeError("STOP")
 
-    guard = SimpleNamespace(check=lambda: None, wait=cancel)
-    with pytest.raises(RuntimeError, match="STOP"):
-        linux_reset.tap_reset_key("Delete", guard=guard)
-    assert x11 == [
-        ["/usr/bin/xdotool", "keydown", "Delete"],
-        ["/usr/bin/xdotool", "keyup", "Delete"],
-    ]
+        guard = SimpleNamespace(check=lambda: None, wait=cancel)
+        with pytest.raises(RuntimeError, match="STOP"):
+            linux_reset.tap_reset_key("Delete", guard=guard)
+        assert x11 == [
+            ["/usr/bin/xdotool", "keydown", "Delete"],
+            ["/usr/bin/xdotool", "keyup", "Delete"],
+        ]

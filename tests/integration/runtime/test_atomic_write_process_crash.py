@@ -12,8 +12,8 @@ from threading import Event
 import pytest
 import torch
 
-from trackmaniarl.core.builtins import TorchCheckpointCodec
-from trackmaniarl.distributed.journal import RolloutJournal
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.distributed.journal.store import RolloutJournal
 
 
 def _pause(directory: Path) -> None:
@@ -38,7 +38,7 @@ def _child(directory: Path, kind: str) -> None:
         journal._claim_canonical_evaluation = claim_and_pause
         journal.append("session", 1, b"payload", evaluation=("actor", "assignment", True, 0))
     else:
-        import trackmaniarl.core.builtins as builtins
+        import trackmaniarl.core.checkpoints.codecs as builtins
 
         path = directory / "checkpoint.pt"
         codec = TorchCheckpointCodec()
@@ -64,8 +64,17 @@ def _child(directory: Path, kind: str) -> None:
     raise AssertionError("child unexpectedly completed")
 
 
-@pytest.mark.parametrize("kind", ["journal", "checkpoint"])
-def test_killed_writer_leaves_previously_committed_state_intact(tmp_path: Path, kind: str) -> None:
+def test_killed_writer_leaves_previously_committed_state_intact(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    for kind in ("journal", "checkpoint"):
+        with subtests.test(writer=kind):
+            directory = tmp_path / kind
+            directory.mkdir()
+            _assert_interrupted_write(directory, kind)
+
+
+def _assert_interrupted_write(tmp_path: Path, kind: str) -> None:
     project = Path(__file__).resolve().parents[3]
     code = (
         "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from typing import Any
+from unittest.mock import patch
+
 import pytest
 import torch
 from torch import nn
@@ -17,13 +20,33 @@ from trackmaniarl.algorithms import (
     AdaptiveGradientClipper,
     StableDiscreteSoftActorCritic,
 )
-from trackmaniarl.algorithms._torch import polyak_update, weighted_mean
+from trackmaniarl.algorithms.common.torch import polyak_update, weighted_mean
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.models.actors import GaussianActor, GaussianActorConfig
 
 
 def test_discrete_sac_updates_without_shape_or_target_errors() -> None:
     _assert_update(StableDiscreteSoftActorCritic(DiscreteSacModel()), _batch(BatchKind.DISCRETE))
+    learner = StableDiscreteSoftActorCritic(
+        DiscreteSacModel(), learning_rate=0.03, execution={"device": "cpu"}
+    )
+    learner.setup({"seed": 17})
+    batch = _batch(BatchKind.DISCRETE)
+    critic = learner.model.q1
+    outputs = []
+
+    def record(module: nn.Module, inputs: Any, output: torch.Tensor) -> None:
+        outputs.append(output.detach().clone())
+
+    hook = critic.register_forward_hook(record)
+    with patch.object(learner, "autocast", lambda: torch.autocast("cpu", dtype=torch.bfloat16)):
+        learner.update(batch)
+    hook.remove()
+    with torch.no_grad(), torch.autocast("cpu", dtype=torch.bfloat16, cache_enabled=False):
+        updated = critic(batch.observations)
+    assert len(outputs) == 2
+    assert not torch.equal(outputs[0], updated)
+    torch.testing.assert_close(outputs[1], updated, rtol=0, atol=0)
 
 
 def test_importance_weights_are_normalized_after_per_sample_reduction() -> None:
@@ -66,15 +89,11 @@ def _assert_gaussian_actor_scores_actions_in_asymmetric_environment_bounds() -> 
     assert torch.allclose(evaluated_log_probabilities, sampled_log_probabilities, atol=1e-5)
 
 
-def test_gaussian_actor_evaluation_and_asymmetric_bounds() -> None:
-    _assert_gaussian_actor_evaluation_uses_distribution_mean()
-    _assert_gaussian_actor_scores_actions_in_asymmetric_environment_bounds()
-
-
 def _assert_gaussian_actor_rescores_exact_latent_when_action_saturates() -> None:
     actor = GaussianActor(nn.Identity(), GaussianActorConfig(1, 1))
     actor.mean.weight.data.zero_()
     actor.mean.bias.data.fill_(12.0)
+    assert isinstance(actor.log_std, nn.Linear)
     actor.log_std.weight.data.zero_()
     actor.log_std.bias.data.fill_(-5.0)
 
@@ -88,6 +107,7 @@ def _assert_gaussian_actor_rescores_exact_latent_when_action_saturates() -> None
 def _assert_gaussian_actor_entropy_accounts_for_squashing() -> None:
     actor = GaussianActor(nn.Identity(), GaussianActorConfig(1, 1))
     actor.mean.weight.data.zero_()
+    assert isinstance(actor.log_std, nn.Linear)
     actor.log_std.weight.data.zero_()
     actor.log_std.bias.data.zero_()
     observation = torch.zeros(128, 1)
@@ -103,9 +123,15 @@ def _assert_gaussian_actor_entropy_accounts_for_squashing() -> None:
     assert saturated_entropy.mean() < centered_entropy.mean() - 5.0
 
 
-def test_gaussian_actor_saturation_corrections() -> None:
-    _assert_gaussian_actor_rescores_exact_latent_when_action_saturates()
-    _assert_gaussian_actor_entropy_accounts_for_squashing()
+def test_gaussian_actor_samples_and_scores_bounded_actions(subtests: pytest.Subtests) -> None:
+    with subtests.test(mode="evaluation", expected="distribution mean"):
+        _assert_gaussian_actor_evaluation_uses_distribution_mean()
+    with subtests.test(bounds="asymmetric"):
+        _assert_gaussian_actor_scores_actions_in_asymmetric_environment_bounds()
+    with subtests.test(saturation="latent probability"):
+        _assert_gaussian_actor_rescores_exact_latent_when_action_saturates()
+    with subtests.test(saturation="entropy correction"):
+        _assert_gaussian_actor_entropy_accounts_for_squashing()
 
 
 def test_polyak_update_copies_batch_norm_buffers() -> None:
@@ -114,6 +140,10 @@ def test_polyak_update_copies_batch_norm_buffers() -> None:
     source.train()
     source(torch.tensor([[2.0, 4.0], [6.0, 8.0]]))
     polyak_update(source, target, 0.5)
+    assert source.running_mean is not None
+    assert target.running_mean is not None
+    assert source.running_var is not None
+    assert target.running_var is not None
     assert torch.equal(target.running_mean, source.running_mean)
     assert torch.equal(target.running_var, source.running_var)
 

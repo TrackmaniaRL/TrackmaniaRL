@@ -18,11 +18,11 @@ from pathlib import Path
 from time import monotonic
 from typing import Any
 
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.distributed.actor import ActorRuntime
-from trackmaniarl.distributed.actor_requests import ActorProcessRequest
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
+from trackmaniarl.distributed.actor.requests import ActorProcessRequest
+from trackmaniarl.distributed.actor.runtime import ActorRuntime
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.distributed.protocol import run_fingerprint
 from trackmaniarl.experiments.full_qr.campaign_budget import BudgetSettings
 from trackmaniarl.experiments.full_qr.campaign_coordinator import (

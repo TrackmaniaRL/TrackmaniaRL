@@ -24,7 +24,7 @@ from trackmaniarl.trackmania.common_training.contract import (
     RewardSpec,
     require_digest,
 )
-from trackmaniarl.trackmania.parity import COMMON_SCALES
+from trackmaniarl.trackmania.common_training.parity import COMMON_SCALES
 
 PROJECTION_PROFILE = "tmrl.common-continuous-global-polyline/v1"
 type Position = Sequence[float] | np.ndarray[Any, Any]

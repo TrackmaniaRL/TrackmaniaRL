@@ -9,9 +9,9 @@ import numpy as np
 import pytest
 import torch
 
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, Transition
 from trackmaniarl.core.replay import InMemoryReplayStore, PrioritizedSampler
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
 
 
 class _EpisodeKind(StrEnum):
@@ -58,12 +58,12 @@ def _assert_demo_transitions_survive_fifo_eviction() -> None:
         if flag
     ]
     resurrected = store.get(demo_ids)
-    assert sorted(item.step for item in resurrected) == [0, 1, 2, 3]
+    assert sorted(item.step for item in resurrected if item.step is not None) == [0, 1, 2, 3]
     assert all(item.episode_id == "demo-lap" for item in resurrected)
 
 
 def _assert_prioritized_sequence_masks_cover_complete_histories() -> None:
-    store = InMemoryReplayStore()
+    store = InMemoryReplayStore(16)
     _fill_episode(store, _EpisodeSpec("episode-0", 6))
     sampler = PrioritizedSampler(IdentityFeaturePipeline(), seed=3)
 
@@ -80,7 +80,8 @@ def _assert_prioritized_sequence_masks_cover_complete_histories() -> None:
     assert bool(batch.masks.all())
     assert batch.metadata["gamma"] == pytest.approx(0.99)
     assert batch.metadata["n_step"] == 1
-    assert len(batch.metadata["demo_flags"]) == 3
+    assert len(batch.metadata["demo_flags"]) == 12
+    assert len(batch.metadata["anchor_demo_flags"]) == 3
 
 
 def test_replay_preserves_demonstrations_and_sequence_histories() -> None:

@@ -16,16 +16,19 @@ def test_compact_exploration_obeys_mask_and_rejects_empty_support() -> None:
         selector.select(torch.full_like(values, -torch.inf), values.argmax(-1), request)
 
 
-@pytest.mark.parametrize("epsilon", [0.0, 1.0])
-def test_changed_mask_overrides_both_action_holds(epsilon: float) -> None:
-    selector = TrackmaniaActionSelector(
-        {"action_ids": (3, 39), "minimum_action_hold_steps": 3, "exploration_hold_steps": 3}
-    )
-    request = ActionSelectionRequest(PolicyMode.ONLINE, epsilon)
-    values = torch.tensor([[0.0, -torch.inf]])
-    assert selector.select(values, values.argmax(-1), request).item() == 0
-    values = values.flip(-1)
-    assert selector.select(values, values.argmax(-1), request).item() == 1
-    # The replacement action starts its own hold, even when both actions become legal.
-    values = torch.tensor([[1.0, 0.0]])
-    assert selector.select(values, values.argmax(-1), request).item() == 1
+def test_changed_mask_overrides_both_action_holds(subtests: pytest.Subtests) -> None:
+    only_first = torch.tensor([[0.0, -torch.inf]])
+    only_second = only_first.flip(-1)
+    both = torch.tensor([[1.0, 0.0]])
+    for epsilon in (0.0, 1.0):
+        with subtests.test(epsilon=epsilon):
+            selector = TrackmaniaActionSelector(
+                {"action_ids": (3, 39), "minimum_action_hold_steps": 3, "exploration_hold_steps": 3}
+            )
+            request = ActionSelectionRequest(PolicyMode.ONLINE, epsilon)
+            # Even when both actions become legal, the replacement keeps its own hold.
+            actions = [
+                selector.select(values, values.argmax(-1), request).item()
+                for values in (only_first, only_second, both)
+            ]
+            assert actions == [0, 1, 1]

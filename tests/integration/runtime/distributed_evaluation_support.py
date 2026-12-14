@@ -16,19 +16,19 @@ from tests.integration.runtime.distributed_runtime_support import (
     _Pipeline,
     _SlowLearner,
 )
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.replay import InMemoryReplayStore, UniformSampler
-from trackmaniarl.core.runtime import ResolvedRun
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import ResolvedRun
 from trackmaniarl.distributed.codec import WireCodec
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_checkpoint import (
+from trackmaniarl.distributed.coordinator.checkpoint import (
     EvaluatedPolicyCheckpoint,
     EvaluationCheckpointKind,
 )
-from trackmaniarl.distributed.coordinator_support import _Counters
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
-from trackmaniarl.distributed.coordinator_validation import _validate_submit_payload
+from trackmaniarl.distributed.coordinator.ingestion.validation import _validate_submit_payload
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.support import _Counters
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.distributed.protocol import PROTOCOL_VERSION
 
 
@@ -175,6 +175,7 @@ class _EvaluationIngestor:
         self.coordinator = coordinator
         self.journal_row = 0
         self.coordinator.journal = SimpleNamespace(
+            identity="test-journal",
             evaluation_row_accepted=lambda _row: True,
             stage_evaluation_promotion=lambda _row, _evidence: None,
             complete_evaluation_promotion=lambda _row: None,
@@ -229,6 +230,8 @@ def _evaluation_summary(case: _EvaluationCase) -> dict[str, Any]:
     summary = {
         "finished": finished,
         "finish_time_s": case.finish_time_s,
+        "race_time_s": case.finish_time_s,
+        "finish_time_source": "race_clock" if finished else None,
         "policy_version": 41,
         "q_margin/start_mean": 0.5,
         "control/gas_fraction": 0.75,

@@ -1,11 +1,9 @@
 # Camera vision with every RL algorithm
 
-This guide applies to TrackmaniaRL 1.4.1 with RunSpec 2.0.
-
-Camera observations are independent of the RL algorithm. All public RL learners
-support image models: Q/DQN, QR-DQN, IQN, FQF, SAC, REDQ, TQC, stable discrete SAC
-and PPO. The same `VisionFeaturePipeline` and `VisionSensorEncoder` supply images
-and CNN features across these families.
+In TrackmaniaRL 1.5.0 with RunSpec 2.0, you can keep the same camera
+pipeline when switching learners. Q/DQN, QR-DQN, IQN, FQF, SAC, REDQ, TQC,
+stable discrete SAC and PPO all use `VisionFeaturePipeline` for images
+and `VisionSensorEncoder` for CNN features.
 
 The native headless `NativeSchematicVisionPipeline` offers a separate input: it
 renders a road-ribbon diagram from supplied route geometry and measured vehicle
@@ -53,6 +51,9 @@ uv run trackmaniarl benchmark run-ppo-vision.yaml artifacts/RUN/checkpoints/CHEC
 round trip without opening the game or capturing the desktop. For telemetry PPO,
 use `run-ppo.yaml`. It does not need the vision extra.
 
+For all 36 generated profiles and the nine BC initialization paths, see
+[Camera observations and imitation learning](bc-transfer.md).
+
 ## Image observations
 
 `trackmaniarl.trackmania.vision:VisionFeaturePipeline` accepts RGB `uint8` arrays
@@ -72,7 +73,7 @@ Match the model factory's `kwargs.channels` to `frame_stack` for grayscale or
 `3 * frame_stack` for RGB. The bundled PPO config disables running observation
 normalization because image features already have a fixed range.
 
-`trackmaniarl.trackmania.vision_models:VisionPpoModelFactory` supplies independent
+`trackmaniarl.trackmania.vision.models:VisionPpoModelFactory` supplies independent
 CNN encoders for a bounded Gaussian actor and state-value critic. Actions are
 `[accelerator, brake, steer]` with bounds `[0, 0, -1]` to `[1, 1, 1]`.
 `VisionSensorEncoder` also implements the existing composite value encoder
@@ -80,7 +81,7 @@ contract: use it with `CompositeValueModelFactory` and scalar Q, QR, IQN or FQF
 heads. Match `output_dim` to the temporal core's `input_dim`.
 
 For SAC, REDQ, TQC and stable discrete SAC, use
-`trackmaniarl.trackmania.vision_models:VisionActorCriticModelFactory` with
+`trackmaniarl.trackmania.vision.models:VisionActorCriticModelFactory` with
 `kwargs.algorithm` set to `sac`, `redq`, `tqc` or `discrete-sac`. Fields in `kwargs.config`
 are `channels` (4), `hidden_dim` (256), `critic_count` (10), `quantile_count` (25)
 and `action_count` (78). Ensemble size applies to REDQ/TQC, quantile count to TQC
@@ -134,7 +135,7 @@ For SAC, REDQ, TQC, discrete SAC and PPO,
 ```yaml
 algorithm: sac
 encoder:
-  class_path: trackmaniarl.trackmania.multimodal:LidarVisionSensorEncoder
+  class_path: trackmaniarl.trackmania.vision.multimodal:LidarVisionSensorEncoder
   kwargs:
     lidar: {output_dim: 256}
     channels: 4
@@ -170,7 +171,7 @@ every RL learner family. This verifies software compatibility, not lap times.
 
 ## Live frame source
 
-`trackmaniarl.trackmania.vision_environment:VisionEnvironmentFactory` wraps the
+`trackmaniarl.trackmania.vision.environment:VisionEnvironmentFactory` wraps the
 Openplanet environment. Its `kwargs.config` is the standard Trackmania environment
 configuration. `kwargs.capture` selects a desktop rectangle in pixels:
 

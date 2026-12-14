@@ -4,14 +4,13 @@ RunSpec `2.0` selects explicit components. The core coordinates them, reusable
 learning mechanisms remain game-independent and Trackmania-specific telemetry,
 geometry and controls stay in `trackmaniarl.trackmania`.
 
+The [diagram index](../docs/diagrams/README.md) links to full-size figures and their source files.
+
 ## Off-policy runtime data flow
 
 <p align="center">
-  <img src="../docs/diagrams/runtime-architecture-preview.svg" alt="RunSpec 2.0 runtime architecture" width="900">
+  <img src="../docs/diagrams/previews/runtime-architecture.svg" alt="RunSpec 2.0 runtime architecture" width="900">
 </p>
-
-[Editable source](../docs/diagrams/runtime-architecture.excalidraw) ·
-[local preview](../docs/diagrams/runtime-architecture-preview.html)
 
 For off-policy learners, `trackmaniarl train` starts a coordinator/learner and
 one local actor with the portable multiprocessing `spawn` method. Remote mode
@@ -40,11 +39,8 @@ value objective, not the transport boundary.
 ## Composed value model
 
 <p align="center">
-  <img src="../docs/diagrams/model-composition-preview.svg" alt="Composable value model and unified distributional learner" width="900">
+  <img src="../docs/diagrams/previews/model-composition.svg" alt="Composable value model and unified distributional learner" width="900">
 </p>
-
-[Editable source](../docs/diagrams/model-composition.excalidraw) ·
-[local preview](../docs/diagrams/model-composition-preview.html)
 
 The reusable value path is:
 
@@ -75,11 +71,8 @@ to the actor/policy episode and is never stored inside the model checkpoint.
 ## Offline imitation-learning path
 
 <p align="center">
-  <img src="../docs/diagrams/imitation-learning-preview.svg" alt="Behavior cloning, DAgger and RL handoff" width="900">
+  <img src="../docs/diagrams/previews/imitation-learning.svg" alt="Behavior cloning, DAgger and RL handoff" width="900">
 </p>
-
-[Editable source](../docs/diagrams/imitation-learning.excalidraw) ·
-[local preview](../docs/diagrams/imitation-learning-preview.html)
 
 The [standard imitation workflow](imitation-learning.md) splits demonstrations
 by lap and records the split in a dataset manifest. The learner trains on
@@ -139,11 +132,8 @@ perform a deterministic synthetic state round trip without starting the game.
 ## Persistence and compatibility
 
 <p align="center">
-  <img src="../docs/diagrams/checkpoint-resume-preview.svg" alt="Checkpoint identity, durable WAL frontier and exact resume gate" width="900">
+  <img src="../docs/diagrams/previews/checkpoint-resume.svg" alt="Checkpoint identity, durable WAL frontier and exact resume gate" width="900">
 </p>
-
-[Editable source](../docs/diagrams/checkpoint-resume.excalidraw) ·
-[local preview](../docs/diagrams/checkpoint-resume-preview.html)
 
 The asynchronous off-policy checkpoint schema 2.0 separates online/target
 encoder, temporal, head and strategy state. Main/strategy optimizers. Objective
@@ -184,11 +174,8 @@ fallback because that would change the architecture and invalidate checkpoints.
 ## Distributed security and durability
 
 <p align="center">
-  <img src="../docs/diagrams/distributed-security-preview.svg" alt="Distributed actor-learner security" width="900">
+  <img src="../docs/diagrams/previews/distributed-security.svg" alt="Distributed actor-learner security" width="900">
 </p>
-
-[Editable source](../docs/diagrams/distributed-security.excalidraw) ·
-[local preview](../docs/diagrams/distributed-security-preview.html)
 
 Rollout chunks are persisted before ingestion, sequence IDs make retries
 idempotent and policy state uses safetensors-compatible tensor trees. The
@@ -202,11 +189,8 @@ fingerprint, map UID, semantic asset contents and feature/action contracts.
 ## Trackmania integration boundary
 
 <p align="center">
-  <img src="../docs/diagrams/trackmania-integration-preview.svg" alt="Trackmania, signed Openplanet plugin, TrackmaniaRL adapter and separate control path" width="900">
+  <img src="../docs/diagrams/previews/trackmania-integration.svg" alt="Trackmania, signed Openplanet plugin, TrackmaniaRL adapter and separate control path" width="900">
 </p>
-
-[Editable source](../docs/diagrams/trackmania-integration.excalidraw) ·
-[local preview](../docs/diagrams/trackmania-integration-preview.html)
 
 The signed Openplanet plugin supplies the fixed telemetry and session protocols.
 it does not own control or exact track geometry. The adapter verifies schema,

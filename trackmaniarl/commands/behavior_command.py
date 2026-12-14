@@ -6,7 +6,6 @@ import argparse
 import hashlib
 import json
 from dataclasses import dataclass
-from math import ceil
 from pathlib import Path
 from time import time_ns
 from typing import Any
@@ -15,21 +14,29 @@ from trackmaniarl.commands.behavior_training import _train_behavior_cloning
 from trackmaniarl.commands.behavior_types import _BehaviorTrainingRequest
 from trackmaniarl.commands.common import _new_attempt_spec, _resumed_attempt_spec
 from trackmaniarl.commands.evaluation import (
-    _artifact_trials,
+    _benchmark_gate,
+    _benchmark_gate_passed,
+    _checked_artifact_trials,
+    _has_runtime_errors,
     _load_evaluation_artifact,
     _print_benchmark_report,
 )
 from trackmaniarl.commands.helpers import (
-    _behavior_policy_state,
     _compact_action_ids,
     _file_sha256,
     _learner_context,
+    _load_behavior_policy,
     _recovery_contract,
 )
-from trackmaniarl.core.runtime import ResolvedRun, prepare_run, record_run_attempt, resolve_run
-from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
+from trackmaniarl.core.config.spec import EvaluationSuiteSpec, RunSpec
+from trackmaniarl.core.runtime.resolution import (
+    ResolvedRun,
+    prepare_run,
+    record_run_attempt,
+    resolve_run,
+)
 from trackmaniarl.trackmania.demonstrations import load_demonstration, resolve_demonstration_paths
-from trackmaniarl.trackmania.environment import (
+from trackmaniarl.trackmania.environment.openplanet import (
     OpenPlanetEnvironmentFactory,
     TrackmaniaEnvironmentConfig,
 )
@@ -44,12 +51,13 @@ from trackmaniarl.trackmania.imitation_learning import (
     load_behavior_cloning_recovery,
     split_behavior_cloning_laps,
 )
-from trackmaniarl.trackmania.imitation_learning.vision import VisionBehaviorCloningPipeline
-from trackmaniarl.trackmania.imitation_learning.vision_data import (
+from trackmaniarl.trackmania.imitation_learning.data.laps import validate_disjoint_laps
+from trackmaniarl.trackmania.imitation_learning.vision.dataset import (
     VisionLapLoadRequest,
     load_vision_behavior_cloning_laps,
 )
-from trackmaniarl.trackmania.vision_environment import VisionEnvironmentFactory
+from trackmaniarl.trackmania.imitation_learning.vision.model import VisionBehaviorCloningPipeline
+from trackmaniarl.trackmania.vision.environment import VisionEnvironmentFactory
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +169,7 @@ def _behavior_split(context: _BehaviorContext, args: argparse.Namespace) -> _Beh
     ) and not getattr(context.run.feature_pipeline, "local_velocity_features", False):
         raise ValueError("horizontal flip augmentation requires local_velocity_features")
     augmented = augment_behavior_cloning_laps(split.training, context.action_ids)
+    validate_disjoint_laps(augmented, split.validation)
     return _BehaviorSplit(augmented, split.validation, split.recovery_paths)
 
 
@@ -207,25 +216,29 @@ def _with_recovery_laps(
     paths = tuple(Path(path).resolve() for path in getattr(args, "recovery", ()))
     if not paths:
         return split
-    geometry = getattr(context.run.feature_pipeline, "geometry", None)
-    if not isinstance(geometry, BoundaryGeometry):
-        raise ValueError("behavior-cloning recovery requires a feature geometry")
-    recovery = _load_recovery_laps(context, paths, geometry)
-    recovery_training, recovery_validation = _split_recovery(recovery, context.spec.seed)
-    split.training.extend(recovery_training)
-    split.validation.extend(recovery_validation)
+    # Recovery labels depend on the teacher. Only original, unseen laps
+    # estimate validation loss, regardless of the number of interventions.
+    training_paths = tuple(Path(lap.source_id) for lap in split.training)
+    recovery = _load_recovery_laps(context, paths, training_paths)
+    validate_disjoint_laps(recovery, split.validation)
+    split.training.extend(recovery)
     return _BehaviorSplit(split.training, split.validation, paths)
 
 
 def _load_recovery_laps(
-    context: _BehaviorContext, paths: tuple[Path, ...], geometry: BoundaryGeometry
+    context: _BehaviorContext,
+    paths: tuple[Path, ...],
+    training_paths: tuple[Path, ...],
 ) -> list[BehaviorCloningLap]:
+    geometry = getattr(context.run.feature_pipeline, "geometry", None)
+    if not isinstance(geometry, BoundaryGeometry):
+        raise ValueError("behavior-cloning recovery requires a feature geometry")
     request = RecoveryLoadRequest(
         paths=paths,
         pipeline=context.run.feature_pipeline,
         action_ids=context.action_ids,
         expected_contract=_recovery_contract(context.environment, geometry),
-        expected_source_demonstration_sha256=_source_demonstration_hashes(context.paths),
+        expected_source_demonstration_sha256=_source_demonstration_hashes(training_paths),
         previous_action_conditioning=bool(context.model.previous_action_conditioning),
     )
     return load_behavior_cloning_recovery(request)
@@ -236,14 +249,6 @@ def _source_demonstration_hashes(paths: tuple[Path, ...]) -> frozenset[str]:
         RecoveryProvenance.from_demonstration(load_demonstration(path)).source_demonstration_sha256
         for path in paths
     )
-
-
-def _split_recovery(
-    laps: list[BehaviorCloningLap], seed: int
-) -> tuple[list[BehaviorCloningLap], list[BehaviorCloningLap]]:
-    if len(laps) < 3:
-        return laps, []
-    return split_behavior_cloning_laps(laps, seed + 1)
 
 
 def _bind_behavior_dataset(context: _BehaviorContext, fingerprint: str) -> None:
@@ -265,12 +270,29 @@ def _write_behavior_cloning_dataset_manifest(manifest: _DatasetManifest) -> str:
     return fingerprint
 
 
+def _label_contract(run: ResolvedRun) -> dict[str, Any]:
+    config = getattr(run.environment_factory, "config", None)
+    if not isinstance(config, TrackmaniaEnvironmentConfig):
+        raise ValueError("BC dataset requires a Trackmania environment configuration")
+    return config.model_dump(
+        mode="json",
+        include={
+            "decision_interval_ms",
+            "action_repeat_frames",
+            "demonstration_action_lead_ms",
+            "demonstration_control_aggregation",
+            "expected_map_uid",
+        },
+    )
+
+
 def _behavior_dataset_contract(manifest: _DatasetManifest) -> dict[str, Any]:
     model_factory = manifest.run.spec.components.model_factory
     if model_factory is None:
         raise ValueError("behavior cloning requires components.model_factory")
     return {
-        "schema_version": "trackmaniarl-bc-dataset-v2",
+        "schema_version": "trackmaniarl-bc-dataset-v3",
+        "label_contract": _label_contract(manifest.run),
         "files": _behavior_manifest_files(manifest.paths),
         "training_sources": [lap.source_id for lap in manifest.training],
         "validation_sources": [lap.source_id for lap in manifest.validation],
@@ -346,8 +368,7 @@ def _evaluate_bc_checkpoint(
         raise ValueError("bc-benchmark requires components.evaluator")
     try:
         run.learner.setup(_learner_context(run))
-        checkpoint = run.checkpoint_codec.load(checkpoint_path)
-        run.learner.load_state_dict(_behavior_policy_state(checkpoint))
+        _load_behavior_policy(run, checkpoint_path, _compact_action_ids(run.spec))
         set_checkpoint = getattr(run.evaluator, "set_checkpoint", None)
         if callable(set_checkpoint):
             set_checkpoint(checkpoint_path)
@@ -356,25 +377,18 @@ def _evaluate_bc_checkpoint(
         artifact = _load_evaluation_artifact(run.run_dir)
     finally:
         run.logger.close()
-    return _artifact_trials(artifact), metrics
+    assert run.spec.evaluation is not None
+    return _checked_artifact_trials(artifact, run.spec.evaluation, checkpoint_path), metrics
 
 
 def _print_bc_rollout_gate(
     trials: list[dict[str, Any]], metrics: dict[str, float], suite: EvaluationSuiteSpec
 ) -> bool:
-    completed = [trial for trial in trials if trial["finished"]]
-    target = suite.target_median_s
-    if target is None:
-        print("BC rollout gate: no target_median_s configured")
-        return False
-    required = ceil(suite.min_finish_rate * len(trials))
-    faster = [trial for trial in completed if float(trial["finish_time_s"]) < target]
-    median = float(metrics["eval/median_finish_time_s"])
-    go = len(completed) >= required and bool(faster)
-    full_success = go and median < target
+    gate = _benchmark_gate(trials, metrics, suite)
+    passed = _benchmark_gate_passed(gate) and not _has_runtime_errors(trials)
+    timing = f"{gate.median_s:.3f}s" if gate.median_s is not None else "unavailable"
     print(
-        f"BC rollout gate: go={go}, full_success={full_success}, "
-        f"finishes={len(completed)}/{len(trials)}, under_target={len(faster)}, "
-        f"target={target:.3f}s, median={median:.3f}s"
+        f"BC rollout gate: full_success={passed}, finishes={gate.completed}/{gate.trials}, "
+        f"median={timing}"
     )
-    return full_success
+    return passed

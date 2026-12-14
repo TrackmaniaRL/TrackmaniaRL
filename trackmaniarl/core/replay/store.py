@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -28,6 +28,7 @@ from trackmaniarl.core.replay.store_support import (
     _is_incremental_store as _is_incremental_store,
 )
 from trackmaniarl.core.replay.store_support import _ReplayChange, _TreeColumns
+from trackmaniarl.core.replay.store_validation import ReplaySchema, validate_transition
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,8 +80,10 @@ class InMemoryReplayStore:
         self._episode_codes_by_name: dict[str, int] = {}
         self._episode_steps: dict[int, dict[int, TransitionId]] = {}
         self._episode_terminal_steps: dict[int, int] = {}
+        self._completed_prefixes: dict[int, int] = {}
         self._episode_refcounts: dict[int, int] = {}
         self._episode_sampling_paces: dict[str, float] = {}
+        self._pending_paces: OrderedDict[str, float] = OrderedDict()
         self._next_episode_code = 0
         self._demo_flags = np.zeros(self.capacity, dtype=np.bool_)
         self._demo_count = 0
@@ -102,15 +105,33 @@ class InMemoryReplayStore:
             return transition_id
 
     def _append_locked(self, transition: Transition) -> tuple[TransitionId, Transition | None]:
-        episode_code = self._episode_code(transition.episode_id)
-        previous_id = self._previous_transition(transition, episode_code)
+        is_demo = validate_transition(transition)
+        observations = self._observations or _TreeColumns(self.capacity, transition.observation)
+        actions = self._actions or _TreeColumns(self.capacity, transition.action)
+        observation_values = observations.prepare(transition.observation)
+        action_values = actions.prepare(transition.action)
+        # Terminal endpoints may be absent or have a different diagnostic payload.
+        if not transition.terminated:
+            observations.prepare(transition.next_observation)
+        info = cast(dict[str, Any], tree_snapshot(dict(transition.info)))
+        pace = store_pace.transition_sampling_pace(self, transition.episode_id, info)
+        next_observation = tree_snapshot(transition.next_observation)
         transition_id = self._next_index
         slot = transition_id % self.capacity
+        # Reject before allocating a new episode code in the live index.
+        if self._demo_flags[slot] and self._demo_count * 2 >= self.capacity:
+            raise RuntimeError("replay capacity is too small to protect demonstration transitions")
+        episode_code = self._episode_code(transition.episode_id)
+        previous_id = self._previous_transition(transition, episode_code)
         evicted = self._evict_slot(slot, episode_code)
         context = _AppendContext(transition_id, slot, episode_code, previous_id, evicted)
-        self._allocate_columns(transition)
+        self._observations, self._actions = observations, actions
+        observations.write(slot, observation_values)
+        actions.write(slot, action_values)
+        self._sampling_pace[slot] = pace
+        self._next_overrides[transition_id] = next_observation
         self._write_transition(context, transition)
-        self._write_transition_metadata(context, transition)
+        self._write_transition_metadata(context, info, is_demo=is_demo)
         self._complete_append(context, transition)
         resurrected = None if evicted is None else evicted.resurrected
         return transition_id, resurrected
@@ -124,44 +145,44 @@ class InMemoryReplayStore:
         resurrected = self._protected_demo(evicted, slot)
         self._info.pop(evicted, None)
         self._next_overrides.pop(evicted, None)
-        self._release_episode_reference(int(self._episode_codes[slot]), retained_episode_code)
+        episode = int(self._episode_codes[slot])
+        steps = self._episode_steps.get(episode)
+        step = int(self._steps[slot])
+        if steps is not None and steps.get(step) == evicted:
+            del steps[step]
+            # Ordinary endpoints outlive their slot. A protected demo is
+            # immediately reinserted and must be able to reclaim its own step.
+            if resurrected is not None and self._episode_terminal_steps.get(episode) == step:
+                del self._episode_terminal_steps[episode]
+        self._release_episode_reference(episode, retained_episode_code)
         return _EvictedSlot(evicted, previous_id, next_id, resurrected)
 
     def _protected_demo(self, evicted: TransitionId, slot: int) -> Transition | None:
         if not self._demo_flags[slot]:
             return None
-        if self._demo_count * 2 >= self.capacity:
-            raise RuntimeError("replay capacity is too small to protect demonstration transitions")
         self._demo_count -= 1
         return self._resurrectable_transition(evicted, slot)
 
     def _write_transition(self, context: _AppendContext, transition: Transition) -> None:
-        assert self._observations is not None
-        assert self._actions is not None
         slot = context.slot
-        self._observations.write(slot, transition.observation)
-        self._actions.write(slot, transition.action)
         self._ids[slot] = context.transition_id
         self._rewards[slot] = transition.reward
         self._terminated[slot] = transition.terminated
         self._truncated[slot] = transition.truncated
         self._episode_codes[slot] = context.episode_code
         self._steps[slot] = transition.step if transition.step is not None else -1
-        self._previous_ids[slot] = context.previous_id
+        # _link_previous publishes both edges only after checking the boundary.
+        self._previous_ids[slot] = -1
         self._next_ids[slot] = -1
 
-    def _write_transition_metadata(self, context: _AppendContext, transition: Transition) -> None:
-        transition_info = cast(dict[str, Any], tree_snapshot(dict(transition.info)))
-        self._sampling_pace[context.slot] = store_pace.transition_sampling_pace(
-            self, transition.episode_id, transition_info
-        )
-        is_demo = _is_demo(transition_info)
+    def _write_transition_metadata(
+        self, context: _AppendContext, transition_info: dict[str, Any], *, is_demo: bool
+    ) -> None:
         self._demo_flags[context.slot] = is_demo
         self._demo_count += int(is_demo)
         if context.episode_code >= 0:
             count = self._episode_refcounts.get(context.episode_code, 0)
             self._episode_refcounts[context.episode_code] = count + 1
-        self._next_overrides[context.transition_id] = tree_snapshot(transition.next_observation)
         if transition_info:
             self._info[context.transition_id] = transition_info
 
@@ -169,7 +190,7 @@ class InMemoryReplayStore:
         self._link_previous(context.previous_id, context.transition_id, transition.observation)
         if context.episode_code >= 0 and transition.step is not None:
             self._register_episode_step(
-                context.episode_code, transition.step, context.transition_id
+                context.episode_code, int(transition.step), context.transition_id
             )
         self._next_index += 1
         self._size = min(self.capacity, self._size + 1)
@@ -197,17 +218,19 @@ class InMemoryReplayStore:
         if episode_code < 0:
             return
         remaining = self._episode_refcounts.get(episode_code, 0) - 1
-        if remaining > 0:
+        # A same-episode replacement can temporarily have no resident rows.
+        if remaining > 0 or episode_code == retained_episode_code:
             self._episode_refcounts[episode_code] = remaining
             return
         self._episode_refcounts.pop(episode_code, None)
         name = self._episode_names.get(episode_code)
-        if name is not None and episode_code != retained_episode_code:
+        if name is not None:
             self._episode_names.pop(episode_code)
             self._episode_codes_by_name.pop(name, None)
             self._episode_sampling_paces.pop(name, None)
         self._episode_steps.pop(episode_code, None)
         self._episode_terminal_steps.pop(episode_code, None)
+        self._completed_prefixes.pop(episode_code, None)
 
     @contextmanager
     def sampling_transaction(self) -> Iterator[None]:
@@ -216,10 +239,53 @@ class InMemoryReplayStore:
         with self._lock:
             yield
 
-    def _allocate_columns(self, transition: Transition) -> None:
-        if self._observations is None:
-            self._observations = _TreeColumns(self.capacity, transition.observation)
-            self._actions = _TreeColumns(self.capacity, transition.action)
+    def validate_online_capacity(
+        self, remaining: int, *, pending_demos: int = 0, asynchronous: bool = False
+    ) -> None:
+        """Include all reserved writes, even when actors exceed the collection target."""
+        with self._lock:
+            protected = self._demo_count + pending_demos
+            if protected * 2 < self.capacity or not remaining:
+                return
+            if asynchronous or pending_demos:
+                # The target does not bound writes already in flight from actors.
+                raise ValueError(
+                    "Replay capacity must exceed twice the demonstration count "
+                    "to protect demonstrations during asynchronous collection"
+                )
+            first_demo = next(
+                item for item in self.available_id_range() if self._demo_flags[item % self.capacity]
+            )
+            if self._next_index + remaining > first_demo + self.capacity:
+                raise ValueError(
+                    "Replay capacity is too small to protect demonstration transitions "
+                    f"({protected} demonstrations, capacity {self.capacity}, "
+                    f"{remaining} online writes remaining)"
+                )
+
+    def validation_schema(self) -> ReplaySchema | None:
+        with self._lock:
+            if self._observations is None or self._actions is None:
+                return None
+            return ReplaySchema(self._observations.schema(), self._actions.schema())
+
+    def has_episode_id(self, transition_id: TransitionId) -> bool:
+        with self._lock:
+            return (
+                self.contains(transition_id)
+                and int(self._episode_codes[transition_id % self.capacity]) >= 0
+            )
+
+    def contains_episode_step(self, episode_id: str, step: int) -> bool:
+        with self._lock:
+            code = self._episode_codes_by_name.get(episode_id)
+            if code is None:
+                return False
+            if 0 <= step <= self._completed_prefixes.get(code, -1):
+                return True
+            if step == self._episode_terminal_steps.get(code):
+                return True
+            return step in self._episode_steps.get(code, {})
 
     def _episode_code(self, episode_id: str | None) -> int:
         return store_index._episode_code(self, episode_id)
@@ -292,6 +358,20 @@ class InMemoryReplayStore:
         with self._lock:
             return self._size
 
+    def longest_episode(self) -> int:
+        """Length of the longest linked fragment currently resident in replay."""
+        with self._lock:
+            longest = 0
+            for item in self.available_id_range():
+                if self.contains(int(self._previous_ids[item % self.capacity])):
+                    continue
+                length = 0
+                while self.contains(item) and length < self._size:
+                    length += 1
+                    item = int(self._next_ids[item % self.capacity])
+                longest = max(longest, length)
+            return longest
+
     def state_dict(self) -> dict[str, Any]:
         return store_state.state_dict(self)
 
@@ -302,15 +382,6 @@ class InMemoryReplayStore:
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         store_state.load_state_dict(self, state)
-
-    def _reset_arrays(self) -> None:
-        store_state._reset_arrays(self)
-
-    def _rebuild_reference_state(self) -> None:
-        store_state._rebuild_reference_state(self)
-
-    def _rebuild_episode_steps(self) -> None:
-        store_state._rebuild_episode_steps(self)
 
     def eligible_transition_ids(self, n_step: int) -> list[TransitionId]:
         return store_queries.eligible_transition_ids(self, n_step)

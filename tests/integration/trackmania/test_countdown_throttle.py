@@ -8,9 +8,9 @@ import pytest
 from trackmaniarl.trackmania.actions import build_brake_tap_action_table
 from trackmaniarl.trackmania.control import RecordingController
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironment
-from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.openplanet_client.telemetry import TelemetryFrame
 from trackmaniarl.trackmania.reward import RewardResult
-from trackmaniarl.trackmania.telemetry import TelemetryFrame
 
 
 class _CountdownController(RecordingController):
@@ -68,23 +68,24 @@ def _environment(*, enabled: bool = True) -> OpenPlanetEnvironment:
     return environment
 
 
-@pytest.mark.parametrize("enabled", [True, False])
 def test_throttle_is_held_during_countdown_and_first_policy_action_takes_over(
-    *, enabled: bool
+    subtests: pytest.Subtests,
 ) -> None:
-    environment = _environment(enabled=enabled)
-    observation, info = environment.reset()
-    assert observation[3] == 60
-    assert info["reset/countdown_throttle"] is enabled
-    assert info["reset/race_time_ms"] == 60
-    assert info["reset_confirmation_race_time_ms"] == 10
-    assert info["reset_observation_race_time_ms"] == 60
-    np.testing.assert_array_equal(environment.controller.current, [float(enabled), 0, 0])
-    # ID 36 is neutral: there is no hidden forced throttle after reset.
-    _, _, _, _, step_info = environment.step(36)
-    assert environment._last_race_time_ms == 110
-    np.testing.assert_array_equal(environment.controller.current, [0, 0, 0])
-    assert step_info["control_gas"] == 0
+    for enabled in (True, False):
+        with subtests.test(countdown_throttle=enabled):
+            environment = _environment(enabled=enabled)
+            observation, info = environment.reset()
+            assert observation[3] == 60
+            assert info["reset/countdown_throttle"] is enabled
+            assert info["reset/race_time_ms"] == 60
+            assert info["reset_confirmation_race_time_ms"] == 10
+            assert info["reset_observation_race_time_ms"] == 60
+            np.testing.assert_array_equal(environment.controller.current, [float(enabled), 0, 0])
+            # ID 36 is neutral: there is no hidden forced throttle after reset.
+            _, _, _, _, step_info = environment.step(36)
+            assert environment._last_race_time_ms == 110
+            np.testing.assert_array_equal(environment.controller.current, [0, 0, 0])
+            assert step_info["control_gas"] == 0
 
 
 def test_timeout_releases_before_recovery_and_arms_each_restart(
@@ -106,7 +107,7 @@ def test_timeout_releases_before_recovery_and_arms_each_restart(
 
     environment.client.read = read
     environment.controller.confirm_finish = confirm_finish
-    monkeypatch.setattr("trackmaniarl.trackmania.environment.sleep", lambda _: None)
+    monkeypatch.setattr("trackmaniarl.trackmania.environment.openplanet.sleep", lambda _: None)
     environment.reset()
     np.testing.assert_array_equal(environment.controller.commands[:2], [[1, 0, 0], [0, 0, 0]])
     np.testing.assert_array_equal(environment.controller.current, [1, 0, 0])

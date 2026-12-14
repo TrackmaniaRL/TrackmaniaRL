@@ -15,7 +15,7 @@ from tests.integration.runtime.distributed_runtime_support import (
     _persist_spool_then_exit,
     _RpcFailure,
 )
-from trackmaniarl.distributed.actor import (
+from trackmaniarl.distributed.actor.runtime import (
     ActorBackgroundError,
     ActorRuntime,
 )

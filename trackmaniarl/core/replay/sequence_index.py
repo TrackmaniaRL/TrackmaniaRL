@@ -5,8 +5,12 @@ from __future__ import annotations
 from itertools import pairwise
 from random import Random
 
-from trackmaniarl.core.replay.store_support import _IncrementalReplayStore, _ReplayChange
-from trackmaniarl.core.replay.structures import _FenwickTree
+from trackmaniarl.core.replay.store_support import (
+    _IncrementalReplayStore,
+    _ReplayChange,
+    has_episode_id,
+)
+from trackmaniarl.core.replay.structures import _SumTree
 
 
 class SequenceIndex:
@@ -17,13 +21,13 @@ class SequenceIndex:
         self.length = length
         self.n_step = n_step
         self.revision: int | None = None
-        self.tree = _FenwickTree(store.capacity)
+        self.tree = _SumTree(store.capacity)
         self.ids: list[int | None] = [None] * store.capacity
 
     def synchronize(self) -> None:
         revision, changes = self.store.changes_since(self.revision)
         if changes is None:
-            self.tree = _FenwickTree(self.store.capacity)
+            self.tree = _SumTree(self.store.capacity)
             self.ids = [None] * self.store.capacity
             for candidate in self.store.available_ids():
                 self._refresh(candidate)
@@ -66,6 +70,7 @@ class SequenceIndex:
         history = self.store.history_ids(candidate, self.length)
         if (
             self.store.contains(candidate)
+            and (self.length == 1 or has_episode_id(self.store, candidate))
             and self.store.is_n_step_eligible(candidate, self.n_step)
             and len(set(history)) == self.length
             # Out-of-order episode data can leave a predecessor pointer to a

@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
 
 PILOT_SECONDS = 14_400
 DIAGNOSTIC_SECONDS = 1_800

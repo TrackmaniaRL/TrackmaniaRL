@@ -7,14 +7,14 @@ import torch
 
 from trackmaniarl.algorithms.value_based import DiscreteValueLearner
 from trackmaniarl.core.data import TrainingBatch
-from trackmaniarl.experiments.graph_iqn import (
+from trackmaniarl.models.composite import CompositeModules, CompositeValueModel
+from trackmaniarl.models.strategies import RandomQuantileStrategy
+from trackmaniarl.models.temporal import IdentityTemporalCore
+from trackmaniarl.trackmania.models.graph.encoders import (
     DuelingImplicitQuantileHead,
     TrackArcLengthGnnSimbaEncoder,
     TrackDirectionalGnnSimbaEncoder,
 )
-from trackmaniarl.models.composite import CompositeModules, CompositeValueModel
-from trackmaniarl.models.strategies import RandomQuantileStrategy
-from trackmaniarl.models.temporal import IdentityTemporalCore
 
 
 def _graph_value_model(encoder: torch.nn.Module) -> CompositeValueModel:
@@ -56,12 +56,13 @@ def _cpu_graph_learner(seed: int, encoder_type: type[torch.nn.Module]) -> Discre
     return learner
 
 
-@pytest.mark.parametrize(
-    "encoder_type", [TrackArcLengthGnnSimbaEncoder, TrackDirectionalGnnSimbaEncoder]
-)
-def test_order_aware_model_cpu_update_resumes_exactly(
-    encoder_type: type[torch.nn.Module],
-) -> None:
+def test_order_aware_model_cpu_update_resumes_exactly(subtests: pytest.Subtests) -> None:
+    for encoder in (TrackArcLengthGnnSimbaEncoder, TrackDirectionalGnnSimbaEncoder):
+        with subtests.test(encoder=encoder.__name__):
+            _check_cpu_resume(encoder)
+
+
+def _check_cpu_resume(encoder_type: type[torch.nn.Module]) -> None:
     batch = _graph_batch()
     learner = _cpu_graph_learner(17, encoder_type)
     metrics, priorities = learner.update(batch)

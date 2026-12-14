@@ -1,25 +1,34 @@
 from __future__ import annotations
 
+import errno
+import os
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 
-from tests.unit.trackmania._immediate_v7_synthetic import capture
-from trackmaniarl.trackmania.native_headless import immediate_environment as immediate_module
+from tests.unit.trackmania._immediate_wire_fixtures import capture
 from trackmaniarl.trackmania.native_headless._runtime import immediate as immediate_runtime
-from trackmaniarl.trackmania.native_headless._runtime.immediate import (
+from trackmaniarl.trackmania.native_headless._runtime import immediate_evidence, ownership
+from trackmaniarl.trackmania.native_headless._runtime.immediate_evidence import (
     physical_state,
     qualify_immediate,
 )
+from trackmaniarl.trackmania.native_headless.concurrent import pool as actor_pool
 from trackmaniarl.trackmania.native_headless.config import (
     NativeRuntimeConfig,
 )
-from trackmaniarl.trackmania.native_headless.immediate_environment import (
+from trackmaniarl.trackmania.native_headless.environments import immediate as immediate_module
+from trackmaniarl.trackmania.native_headless.environments import recorded as raw_module
+from trackmaniarl.trackmania.native_headless.environments.immediate import (
     NativeImmediateEnvironment,
 )
+from trackmaniarl.trackmania.native_headless.training.storage import TrainingStorageError
 
 
 def test_synthetic_n5_tap_has_exactly_one_applied_brake_interval() -> None:
@@ -50,7 +59,7 @@ def test_repeated_reset_reuses_session_with_separate_duration_and_unique_journal
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     before, _, packet = capture()
-    original_physical_state = immediate_runtime.physical_state
+    original_physical_state = immediate_evidence.physical_state
     instances: list[Any] = []
 
     class Session:
@@ -84,7 +93,7 @@ def test_repeated_reset_reuses_session_with_separate_duration_and_unique_journal
     monkeypatch.setattr(immediate_module, "verify_assets", lambda _: object())
     monkeypatch.setattr(immediate_runtime, "ImmediateSession", Session)
     monkeypatch.setattr(
-        immediate_runtime,
+        immediate_evidence,
         "physical_state",
         lambda value, **kwargs: (
             deepcopy(before)
@@ -102,6 +111,11 @@ def test_repeated_reset_reuses_session_with_separate_duration_and_unique_journal
         duration_limit=50,
         allow_native=True,
     )
+    with monkeypatch.context() as patch:
+        _check_unsupported_storage(settings, patch)
+    assert not instances
+    publish = Mock(wraps=os.link)
+    monkeypatch.setattr(os, "link", publish)
     immediate = NativeImmediateEnvironment(settings)
     try:
         _, first_info = immediate.reset(seed=11, duration_limit=10)
@@ -111,6 +125,7 @@ def test_repeated_reset_reuses_session_with_separate_duration_and_unique_journal
         assert result["truncated"]
         _, second_info = immediate.reset(seed=np.int64(12), duration_limit=20)
         assert len(instances) == 1
+        publish.assert_called_once()
         assert immediate.config is settings
         assert settings.duration_limit == 50
         assert first_info["episodeDurationLimit"] == 10
@@ -126,3 +141,32 @@ def test_repeated_reset_reuses_session_with_separate_duration_and_unique_journal
     finally:
         immediate.close()
     assert instances[0].closed
+
+
+def _check_unsupported_storage(settings: NativeRuntimeConfig, patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(os, "link", Mock(side_effect=OSError(errno.EOPNOTSUPP, "unsupported")))
+    patch.setattr(raw_module, "verify_assets", lambda _: object())
+    create_backend = Mock(side_effect=AssertionError("unexpected backend creation"))
+    patch.setattr(raw_module, "_create_backend", create_backend)
+    v6 = replace(settings, protocol_profile="pending-future/v6", reset_profile="neutral-prelude/v1")
+    for environment in (
+        raw_module.NativeHeadlessEnvironment(v6),
+        NativeImmediateEnvironment(settings),
+    ):
+        with pytest.raises(TrainingStorageError, match=r"trace_dir.*hard links"):
+            environment.reset()
+        assert not settings.trace_dir.exists()
+    create_backend.assert_not_called()
+
+    pool = actor_pool.NativeActorPool(
+        settings,
+        actor_count=1,
+        trace_root=settings.trace_dir,
+        work_root=settings.runtime_root / "build/server-probe/work",
+    )
+    patch.setattr(actor_pool, "sys", SimpleNamespace(platform="linux"))
+    patch.setattr(ownership, "process_identity", Mock(side_effect=AssertionError))
+    with pytest.raises(TrainingStorageError, match=r"trace_root.*hard links"):
+        pool.open()
+    assert not pool.trace_root.exists()
+    assert not pool.work_root.exists()

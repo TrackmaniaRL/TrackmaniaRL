@@ -10,11 +10,11 @@ import numpy as np
 from tests.integration.runtime.core_runtime_support import runtime_spec
 from tests.integration.trackmania.test_evaluation_provenance import _ScenarioEnvironment
 from trackmaniarl.commands.evaluation import _evaluate_checkpoint
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.evaluation.artifacts import BenchmarkRun, load_benchmark_trials
 from trackmaniarl.trackmania.geometry import file_sha256
-from trackmaniarl.trackmania.reward_points import save_reward_points
+from trackmaniarl.trackmania.reward.points import save_reward_points
 
 
 class BenchmarkFactory:
@@ -47,7 +47,15 @@ def test_benchmark_files_can_be_verified_without_editing_them(tmp_path: Path) ->
     checkpoint = tmp_path / "example.pt"
     try:
         run.checkpoint_codec.save(
-            {"schema_version": "2.0", "learner": run.learner.state_dict()}, checkpoint
+            {
+                "schema_version": "2.0",
+                "learner": run.learner.state_dict(),
+                "training_run_id": "a" * 32,
+                "training_seed": 71,
+                "counters": {"updates": 17, "transitions": 64},
+                "run_fingerprint": "training",
+            },
+            checkpoint,
         )
         _evaluate_checkpoint(run, checkpoint)
     finally:
@@ -62,7 +70,8 @@ def test_benchmark_files_can_be_verified_without_editing_them(tmp_path: Path) ->
         "run_id": run.spec.run_id,
         "map_id": "test",
         "map_uid": "uid",
-        "training_seed": run.spec.seed,
+        "training_seed": 71,
+        "training_run_id": "a" * 32,
         "timeout_s": 40,
         "expected_trials": 1,
         "evaluation": artifact(run.run_dir / "evaluation.json"),

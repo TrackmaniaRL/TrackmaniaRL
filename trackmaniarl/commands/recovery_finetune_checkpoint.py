@@ -14,9 +14,7 @@ from trackmaniarl.commands.recovery_finetune_types import (
     _CheckpointRequest,
     _FineTuneSettings,
 )
-from trackmaniarl.core.checkpoints import validate_policy_checkpoint_v2
-
-_POLICY_LEARNER_FIELDS = ("schema_version", "architecture_fingerprint", "online")
+from trackmaniarl.core.checkpoints.schema import policy_checkpoint_state
 
 
 def _save_checkpoint(run: Any, request: _CheckpointRequest) -> Path:
@@ -25,7 +23,7 @@ def _save_checkpoint(run: Any, request: _CheckpointRequest) -> Path:
     provenance = _provenance(request)
     checkpoint = {
         "schema_version": "2.0",
-        "learner": _policy_only_learner_state(run.learner),
+        "learner": policy_checkpoint_state(run.learner.state_dict()),
         "recovery_finetune": provenance,
     }
     run.checkpoint_codec.save(checkpoint, target)
@@ -69,18 +67,6 @@ def _provenance(request: _CheckpointRequest) -> dict[str, Any]:
     }
 
 
-def _policy_only_learner_state(learner: Any) -> dict[str, Any]:
-    """Return an evaluation/warm-start state without stale optimizer metadata."""
-
-    source = learner.state_dict()
-    missing = set(_POLICY_LEARNER_FIELDS) - source.keys()
-    if missing:
-        raise ValueError(f"recovery learner state is missing policy fields: {sorted(missing)}")
-    policy = {name: source[name] for name in _POLICY_LEARNER_FIELDS}
-    validate_policy_checkpoint_v2(policy)
-    return policy
-
-
 def _provenance_settings(settings: _FineTuneSettings) -> dict[str, float | int]:
     return {
         "updates": settings.updates,
@@ -120,4 +106,4 @@ def _write_report(path: Path, payload: Mapping[str, Any]) -> None:
     os.replace(temporary, path)
 
 
-__all__ = ["_file_sha256", "_policy_only_learner_state", "_save_checkpoint"]
+__all__ = ["_file_sha256", "_save_checkpoint"]

@@ -1,66 +1,42 @@
+"""Check the published diagrams and optional Excalidraw exports against their specs."""
+
 from __future__ import annotations
 
 import json
-import runpy
-import sys
-from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
-from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[2]
-DIAGRAMS = ROOT / "docs" / "diagrams"
-EXPECTED_STEMS = (
-    "camera-policy",
-    "checkpoint-resume",
-    "demonstration-timing",
-    "distributed-security",
-    "imitation-learning",
-    "model-composition",
-    "replay-sequence",
-    "reward-decomposition",
-    "runtime-architecture",
-    "trackmania-integration",
-)
-with patch.object(sys, "path", [str(ROOT), *sys.path]):
-    RENDERER = runpy.run_module("docs.diagrams.render", run_name="diagram_renderer")
-BUILD_SCENE = cast(Callable[[dict[str, Any]], dict[str, Any]], RENDERER["build_scene"])
-RENDER_SVG = cast(Callable[[dict[str, Any]], str], RENDERER["render_svg"])
-PREVIEW_DOCUMENT = cast(
-    Callable[[dict[str, Any], str, dict[str, Any], str], object], RENDERER["PreviewDocument"]
-)
-RENDER_HTML = cast(Callable[[object], str], RENDERER["render_html"])
+import pytest
+
+from docs.diagrams.render import build_scene, render_diagrams
+
+DIAGRAMS = Path(__file__).resolve().parents[2] / "docs" / "diagrams"
+SPECS = DIAGRAMS / "specs"
+PREVIEWS = DIAGRAMS / "previews"
 
 
-def _spec(stem: str) -> dict[str, Any]:
-    return cast(
-        dict[str, Any],
-        json.loads((DIAGRAMS / f"{stem}.spec.json").read_text(encoding="utf-8")),
-    )
-
-
-def _assert_previews_match_spec(stem: str) -> None:
-    spec = _spec(stem)
-    scene = BUILD_SCENE(spec)
-    svg = RENDER_SVG(spec)
-
-    assert json.loads((DIAGRAMS / f"{stem}.excalidraw").read_text(encoding="utf-8")) == scene
-    assert (DIAGRAMS / f"{stem}-preview.svg").read_text(encoding="utf-8") == svg
-    preview = PREVIEW_DOCUMENT(spec, svg, scene, stem)
-    assert (DIAGRAMS / f"{stem}-preview.html").read_text(encoding="utf-8") == RENDER_HTML(preview)
-    element_ids = [element["id"] for element in scene["elements"]]
-    assert len(element_ids) == len(set(element_ids))
-
-
-def test_committed_editable_and_web_previews_match_specs() -> None:
-    for stem in EXPECTED_STEMS:
-        _assert_previews_match_spec(stem)
+def test_svg_previews_and_editable_exports_match_specs(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    generated = tmp_path / "previews"
+    editable = tmp_path / "editable"
+    render_diagrams(SPECS, generated, excalidraw_dir=editable)
+    stems = {p.name.removesuffix(".spec.json") for p in SPECS.glob("*.spec.json")}
+    assert stems
+    assert {p.stem for p in PREVIEWS.glob("*.svg")} == stems
+    for stem in sorted(stems):
+        with subtests.test(diagram=stem):
+            expected = (PREVIEWS / f"{stem}.svg").read_text(encoding="utf-8")
+            assert (generated / f"{stem}.svg").read_text(encoding="utf-8") == expected
+            scene = json.loads((editable / f"{stem}.excalidraw").read_text(encoding="utf-8"))
+            assert scene["type"] == "excalidraw"
+            element_ids = [element["id"] for element in scene["elements"]]
+            assert len(element_ids) == len(set(element_ids))
 
 
 def test_text_stays_inside_nodes_and_notes() -> None:
-    for stem in EXPECTED_STEMS:
-        spec = _spec(stem)
-        elements = {element["id"]: element for element in BUILD_SCENE(spec)["elements"]}
+    for path in sorted(SPECS.glob("*.spec.json")):
+        spec = json.loads(path.read_text(encoding="utf-8"))
+        elements = {element["id"]: element for element in build_scene(spec)["elements"]}
         for node in [*spec["nodes"], *spec.get("notes", [])]:
             for suffix in ("title", "formula", "detail", "text"):
                 text = elements.get(f"{node['id']}-{suffix}")
@@ -72,7 +48,7 @@ def test_text_stays_inside_nodes_and_notes() -> None:
                             assert (
                                 abs(x - node["x"] - node["w"] / 2) / (node["w"] / 2)
                                 + abs(y - node["y"] - node["h"] / 2) / (node["h"] / 2)
-                            ) <= 0.94, (stem, node["id"])
+                            ) <= 0.94, (path.name, node["id"])
                         else:
                             assert node["x"] + 7 <= x <= node["x"] + node["w"] - 7
                             assert node["y"] + 7 <= y <= node["y"] + node["h"] - 7

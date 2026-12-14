@@ -6,11 +6,19 @@ from threading import Barrier
 
 import pytest
 
-from trackmaniarl.distributed.journal import JournalPayloadConflictError, RolloutJournal
+from trackmaniarl.distributed.journal.store import JournalPayloadConflictError, RolloutJournal
 
 
-def test_independent_connections_can_initialize_the_same_new_journal(tmp_path: Path) -> None:
-    path = tmp_path / "new-journal.sqlite"
+def test_concurrent_append_keeps_one_durable_row_per_session_and_sequence(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(sessions="distinct", journal="new"):
+        _assert_concurrent_initialization(tmp_path / "new-journal.sqlite")
+    with subtests.test(sessions="same", journal="existing"):
+        _assert_concurrent_deduplication(tmp_path / "journal.sqlite")
+
+
+def _assert_concurrent_initialization(path: Path) -> None:
     barrier = Barrier(2)
 
     def open_and_append(index: int) -> str:
@@ -32,8 +40,7 @@ def test_independent_connections_can_initialize_the_same_new_journal(tmp_path: P
         journal.close()
 
 
-def test_independent_connections_deduplicate_concurrent_append_and_recover(tmp_path: Path) -> None:
-    path = tmp_path / "journal.sqlite"
+def _assert_concurrent_deduplication(path: Path) -> None:
     journals = [RolloutJournal(path), RolloutJournal(path)]
     barrier = Barrier(2)
 

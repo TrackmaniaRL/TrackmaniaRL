@@ -4,25 +4,27 @@
 
 ## Installation
 
-Install [uv](https://docs.astral.sh/uv/), then create a project. On Windows,
-the generated project's `vgamepad` dependency may install or repair the
-system-wide ViGEmBus driver during `uv sync`. Read the
-[driver warning](trackmania.md) before proceeding. Generated projects select
-CUDA PyTorch wheels on Windows and Linux. For a CPU-only project generated from
-the released CLI, after `init` and before `uv sync`, change
-`index = "pytorch-cuda"` to `index = "pytorch-cpu"` in the generated
-`pyproject.toml` under `[tool.uv.sources]`. A project generated from a local
-checkout can also inherit the checkout's Torch source and constraints, so that
-change alone may not resolve the build. See the
-[PyTorch installation guide](https://pytorch.org/get-started/locally/) for other
-builds.
+Choose controls and a PyTorch build **before** running `uv sync`.
+The game template defaults to CUDA and a virtual gamepad. On Windows the
+gamepad dependency may install or repair the system-wide ViGEmBus driver.
+Read the [driver warning](trackmania.md) before installing that dependency.
+
+For a Windows keyboard project without a gamepad dependency, use
+[uv](https://docs.astral.sh/uv/) and run
 
 ```powershell
 uv tool install trackmaniarl
-trackmaniarl init my-agent --template trackmania
+trackmaniarl init my-agent --template trackmania --control keyboard --device cpu
 cd my-agent
 uv sync
 ```
+
+Keyboard controls give you digital steering and pedals. Without rumble,
+the controller cannot detect collisions. Use a gamepad for analog
+demonstrations. If the driver is already installed, create
+the project with `trackmaniarl init my-agent --template trackmania --control gamepad --device cuda`
+instead. Choose `--device cpu` to use CPU PyTorch with either backend.
+For a first offline run, use the [CPU starter](python-quickstart.md).
 
 To install a locally built wheel instead:
 
@@ -170,5 +172,5 @@ delay observations and control decisions. `--reject-telemetry-skips` rejects the
 whole evaluation. It never removes individual slow attempts.
 
 More detail: [evaluation architecture](../docs/library-architecture.md#checkpoints-and-evaluation),
-[recording](../docs/recording.md) and [troubleshooting](../docs/troubleshooting.md).
+[recording](driving-workflows.md#record-a-benchmark) and [troubleshooting](../docs/troubleshooting.md).
 

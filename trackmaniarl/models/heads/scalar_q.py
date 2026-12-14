@@ -23,11 +23,12 @@ class ScalarQHead(nn.Module):
         self,
         feature_dim: int,
         action_count: int,
-        mode: ScalarQMode = ScalarQMode.STANDARD,
+        mode: ScalarQMode | str = ScalarQMode.STANDARD,
     ) -> None:
         super().__init__()
         if feature_dim < 1 or action_count < 1:
             raise ValueError("head dimensions must be positive")
+        mode = ScalarQMode(mode)
         self.feature_dim = feature_dim
         self.action_count = action_count
         self.advantage = nn.Linear(feature_dim, action_count)

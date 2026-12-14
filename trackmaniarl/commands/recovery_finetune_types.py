@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from trackmaniarl.core.pytree import PyTree
-from trackmaniarl.experiments.graph_iqn_v5 import BoundaryGraphFeaturePipelineV5
-from trackmaniarl.experiments.graph_iqn_v6 import (
+from trackmaniarl.experiments.graph_iqn import (
     IncidentRecoveryOnlyDiscreteValueLearner,
 )
 from trackmaniarl.trackmania.environment import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.features.graph.recovery import BoundaryGraphFeaturePipelineV5
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
 
 type _RecoveryStratum = tuple[int, int, int]

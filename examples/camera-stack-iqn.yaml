@@ -78,7 +78,7 @@ components:
           weight: 1.0
       diagnostics_interval_updates: 25
   environment:
-    class_path: trackmaniarl.trackmania.vision_environment:VisionEnvironmentFactory
+    class_path: trackmaniarl.trackmania.vision.environment:VisionEnvironmentFactory
     kwargs:
       include_telemetry: true
       capture:
@@ -109,7 +109,7 @@ components:
         velocity_to_mps_scale: 1.0
         max_projected_speed_mps: 200.0
   feature_pipeline:
-    class_path: trackmaniarl.trackmania.driving_vision:DrivingVisionFeaturePipeline
+    class_path: trackmaniarl.trackmania.vision.driving:DrivingVisionFeaturePipeline
     kwargs:
       config:
         width: 160

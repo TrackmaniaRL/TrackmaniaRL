@@ -8,7 +8,7 @@ from typing import cast
 import torch
 from torch import nn
 
-from trackmaniarl.trackmania.driving_vision import VEHICLE_FEATURE_DIM
+DEFAULT_VEHICLE_DIM = 23
 
 
 class _ResidualBlock(nn.Module):
@@ -28,10 +28,13 @@ class _ResidualBlock(nn.Module):
 class DrivingVisionEncoder(nn.Module):
     """One frame per recurrent step; normalize uint8 only on the model device."""
 
-    def __init__(self, channels: int = 1, output_dim: int = 256) -> None:
+    def __init__(
+        self, channels: int = 1, output_dim: int = 256, *, vehicle_dim: int = DEFAULT_VEHICLE_DIM
+    ) -> None:
         super().__init__()
-        if channels not in (1, 3) or output_dim < 1:
-            raise ValueError("channels must be 1 or 3 and output_dim must be positive")
+        if channels not in (1, 3) or min(output_dim, vehicle_dim) < 1:
+            raise ValueError("channels must be 1 or 3 and feature dimensions must be positive")
+        self.vehicle_dim = vehicle_dim
         self.channels, self.output_dim = channels, output_dim
         stages: list[nn.Module] = []
         current = channels
@@ -48,7 +51,7 @@ class DrivingVisionEncoder(nn.Module):
             nn.SiLU(),
         )
         self.vehicle = nn.Sequential(
-            nn.Linear(VEHICLE_FEATURE_DIM, 64),
+            nn.Linear(vehicle_dim, 64),
             nn.SiLU(),
             nn.Linear(64, 64),
             nn.SiLU(),
@@ -67,7 +70,7 @@ class DrivingVisionEncoder(nn.Module):
             raise ValueError("DrivingVisionEncoder requires 160x90 frames")
         if images.dtype != torch.uint8:
             raise ValueError("DrivingVisionEncoder expects uint8 images in [0, 255]")
-        if vehicle.shape != (images.shape[0], VEHICLE_FEATURE_DIM):
+        if vehicle.shape != (images.shape[0], self.vehicle_dim):
             raise ValueError("vehicle state must match image batch and vehicle feature count")
         visual = self.image_projection(self.convolution(images.float() / 255.0))
         state = self.vehicle(vehicle.float())

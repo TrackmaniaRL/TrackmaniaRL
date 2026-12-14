@@ -5,7 +5,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import ResolvedRun
 from trackmaniarl.trackmania.environment import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
 from trackmaniarl.trackmania.imitation_learning import RecoveryContract
@@ -45,21 +46,31 @@ def _compact_action_ids(spec: RunSpec) -> tuple[int, ...]:
     return tuple(int(action) for action in raw_ids)
 
 
-def _learner_context(run: Any) -> dict[str, Any]:
-    return {"seed": run.spec.seed, "run_dir": run.run_dir, "model_factory": run.model_factory}
+def _learner_context(run: ResolvedRun) -> dict[str, Any]:
+    return run.learner_context()
 
 
-def _training_learner_state(checkpoint: Mapping[str, Any]) -> Mapping[str, Any]:
-    required = {"schema_version", "learner"}
-    missing = required - checkpoint.keys()
-    if missing:
-        raise ValueError(f"training checkpoint is missing keys: {sorted(missing)}")
-    if checkpoint["schema_version"] != "2.0":
-        raise ValueError("unsupported training checkpoint schema")
-    learner = checkpoint["learner"]
-    if not isinstance(learner, Mapping):
-        raise TypeError("training checkpoint learner state must be a mapping")
-    return learner
+def behavior_policy_metadata(run: ResolvedRun) -> Mapping[str, Any]:
+    metadata = getattr(run.feature_pipeline, "warm_start_metadata", None)
+    if not callable(metadata):
+        raise ValueError("BC policies require a sensor contract from the feature pipeline")
+    contract = metadata(run.spec)
+    if not isinstance(contract, Mapping) or not isinstance(
+        contract.get("sensor_contract"), Mapping
+    ):
+        raise ValueError("BC policies require a sensor contract")
+    return contract
+
+
+def _load_behavior_policy(run: ResolvedRun, path: Path, action_ids: tuple[int, ...]) -> None:
+    """Check deployment semantics before loading a student or benchmark policy."""
+    checkpoint = run.checkpoint_codec.load(path)
+    state = _behavior_policy_state(checkpoint)
+    if tuple(state.get("policy_action_ids", ())) != action_ids:
+        raise ValueError("BC evaluation requires identical ordered action IDs")
+    if checkpoint.get("sensor_contract") != behavior_policy_metadata(run)["sensor_contract"]:
+        raise ValueError("BC evaluation sensor contract differs from the selected policy")
+    run.learner.load_state_dict(state)
 
 
 def _behavior_policy_state(checkpoint: Mapping[str, Any]) -> Mapping[str, Any]:

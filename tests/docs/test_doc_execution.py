@@ -42,9 +42,9 @@ def _run_python(code: str, cwd: Path, *args: str) -> subprocess.CompletedProcess
 def test_python_quickstart_trains_generated_starter_project(tmp_path: Path) -> None:
     project = create_project(tmp_path / "agent", "agent", template="starter")
     markdown = (ROOT / "readme/python-quickstart.md").read_text(encoding="utf-8")
-    result = _run_python(_python_block(markdown, "Trainer(run).train()"), project)
+    result = _run_python(_python_block(markdown, 'fit("run.yaml")'), project)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "Training finished: transitions=64" in result.stdout
+    assert "Training finished: transitions=192" in result.stdout
     assert list((project / "artifacts" / "starter").rglob("*.pt"))
 
 
@@ -85,18 +85,24 @@ np.testing.assert_array_equal(sample.next_observations, sample.observations + 1)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("name", ["game_free.py", "custom_model.py"])
-def test_documented_standalone_examples_run_without_game(name: str, tmp_path: Path) -> None:
-    script = ROOT / "examples" / name
-    args = ["--output", str(tmp_path / "artifacts")] if name == "game_free.py" else []
+def test_documented_standalone_examples_run_without_game(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     code = (
         "import runpy, sys; sys.argv = sys.argv[1:]; "
         "runpy.run_path(sys.argv[0], run_name='__main__')"
     )
-    result = _run_python(code, tmp_path, str(script), *args)
-    assert result.returncode == 0, result.stdout + result.stderr
-    if name == "game_free.py":
-        assert "Training finished: transitions=32, updates=28, episodes=4" in result.stdout
-        assert list((tmp_path / "artifacts" / "python-example").rglob("*.pt"))
-    else:
+    with subtests.test(example="game_free.py"):
+        artifacts = tmp_path / "artifacts"
+        script = ROOT / "examples" / "game_free.py"
+        result = _run_python(code, tmp_path, str(script), "--output", str(artifacts))
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "Training finished: transitions=192, updates=180, episodes=16" in result.stdout
+        assert list((artifacts / "artifacts" / "cpu-dqn-v1").rglob("*.pt"))
+
+    with subtests.test(example="custom_model.py"):
+        workdir = tmp_path / "custom"
+        workdir.mkdir()
+        result = _run_python(code, workdir, str(ROOT / "examples" / "custom_model.py"))
+        assert result.returncode == 0, result.stdout + result.stderr
         assert "(2, 3)" in result.stdout

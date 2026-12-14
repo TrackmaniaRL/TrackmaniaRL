@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 import torch
 
-from trackmaniarl.algorithms._torch import TorchLearnerBase
-from trackmaniarl.algorithms.torch_batches import transform_batch
+from trackmaniarl.algorithms.common.batches import transform_batch
+from trackmaniarl.algorithms.common.torch import TorchLearnerBase
 from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.core.pytree import tree_map
 

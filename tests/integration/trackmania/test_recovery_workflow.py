@@ -17,17 +17,17 @@ from tests.integration.trackmania.workflow_fixtures import (
 )
 from trackmaniarl.cli import entrypoint
 from trackmaniarl.commands.recovery_finetune_checkpoint import _file_sha256
-from trackmaniarl.core.builtins import TorchCheckpointCodec
-from trackmaniarl.core.checkpoints import validate_policy_checkpoint_v2
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.schema import validate_policy_checkpoint_v2
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.trackmania.actions import (
     build_brake_tap_action_table,
     continuous_control_to_discrete_indices_batch,
 )
 from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator
-from trackmaniarl.trackmania.human_recovery_data import (
+from trackmaniarl.trackmania.human_recovery.data import (
     RecoveryDemonstration,
     save_recovery_demonstration,
 )
@@ -38,11 +38,11 @@ def _config(directory: Path) -> dict:
     components = config["components"]
     components["learner"] = {
         "class_path": (
-            "trackmaniarl.experiments.graph_iqn_v6:IncidentRecoveryOnlyDiscreteValueLearner"
+            "trackmaniarl.experiments.graph_iqn:IncidentRecoveryOnlyDiscreteValueLearner"
         )
     }
     components["feature_pipeline"] = {
-        "class_path": "trackmaniarl.experiments.graph_iqn_v5:BoundaryGraphFeaturePipelineV5",
+        "class_path": "trackmaniarl.recipes.graph:BoundaryGraphFeaturePipelineV5",
         "kwargs": {
             "geometry_path": config["evaluation"]["maps"][0]["geometry_path"],
             "expected_map_uid": "trackmaniarl-test",
@@ -50,10 +50,12 @@ def _config(directory: Path) -> dict:
     }
     model = components["model_factory"]["kwargs"]
     model["encoder"] = {
-        "class_path": "trackmaniarl.experiments.graph_iqn_v6:IncidentGatedTrackGnnSimbaEncoderV6"
+        "class_path": "trackmaniarl.recipes.graph:IncidentGatedTrackGnnSimbaEncoderV6"
     }
     model["temporal"]["kwargs"]["input_dim"] = 192
-    model["head"] = {"class_path": "trackmaniarl.experiments.graph_iqn:DuelingImplicitQuantileHead"}
+    model["head"] = {
+        "class_path": ("trackmaniarl.trackmania.models.graph.encoders:DuelingImplicitQuantileHead")
+    }
     model["strategy"]["kwargs"] = {"train_quantile_count": 8, "target_quantile_count": 8}
     return config
 

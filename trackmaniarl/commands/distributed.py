@@ -7,9 +7,9 @@ import signal
 from typing import Any
 
 from trackmaniarl.commands.common import _configure_process_logging, _required_token
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.distributed.actor_requests import ActorProcessRequest
-from trackmaniarl.distributed.coordinator_types import (
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.distributed.actor.requests import ActorProcessRequest
+from trackmaniarl.distributed.coordinator.types import (
     LearnerProcessRequest,
     ReplayRestoreMode,
 )
@@ -25,7 +25,7 @@ def _learner(args: argparse.Namespace) -> None:
         args.bind or f"127.0.0.1:{spec.distributed.port}",
         _required_token(config),
         str(args.checkpoint) if args.checkpoint else None,
-        ReplayRestoreMode.LEARNER_ONLY if args.reset_replay else ReplayRestoreMode.FULL,
+        ReplayRestoreMode.FULL,
         demo_paths=tuple(str(path) for path in demos),
     )
     _learner_process(request)
@@ -40,7 +40,7 @@ def _actor(args: argparse.Namespace) -> None:
 def _learner_process(request: LearnerProcessRequest) -> None:
     _configure_child_process(request.external_stop)
     try:
-        from trackmaniarl.distributed.coordinator_runtime import learner_process_entry
+        from trackmaniarl.distributed.coordinator.runtime import learner_process_entry
     except ModuleNotFoundError as exc:
         raise RuntimeError("Install trackmaniarl[distributed] to use distributed training") from exc
     learner_process_entry(request)
@@ -49,7 +49,7 @@ def _learner_process(request: LearnerProcessRequest) -> None:
 def _actor_process(request: ActorProcessRequest) -> None:
     _configure_child_process(request.external_stop)
     try:
-        from trackmaniarl.distributed.actor import actor_process_entry
+        from trackmaniarl.distributed.actor.runtime import actor_process_entry
     except ModuleNotFoundError as exc:
         raise RuntimeError("Install trackmaniarl[distributed] to use distributed training") from exc
     actor_process_entry(request)

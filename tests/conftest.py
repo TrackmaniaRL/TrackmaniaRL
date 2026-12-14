@@ -31,6 +31,6 @@ def _isolate_test_hardware(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(torch.backends.mps, "is_built", lambda: False)
     monkeypatch.setattr(torch.backends.mps, "is_available", lambda: False)
     monkeypatch.setattr(
-        "trackmaniarl.algorithms.execution.visible_accelerators",
+        "trackmaniarl.algorithms.common.execution.visible_accelerators",
         lambda: set(),
     )

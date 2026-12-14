@@ -11,10 +11,11 @@ from tests.integration.runtime.distributed_runtime_support import (
     _Context,
     _ephemeral_port,
     _resolved_run,
+    tag_policy_generation,
 )
-from trackmaniarl.distributed.actor_metrics import summarize_episode
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.distributed.actor.metrics import summarize_episode
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.distributed.protocol import PROTOCOL_VERSION
 
 
@@ -45,6 +46,7 @@ def _base_payload(sequence: int) -> dict[str, Any]:
 
 
 def _request(coordinator: Coordinator, payload: dict[str, Any]) -> BytesValue:
+    tag_policy_generation(coordinator, payload)
     return BytesValue(value=coordinator.codec.encode(payload))
 
 
@@ -119,30 +121,41 @@ def test_reassigned_evaluation_is_counted_once_even_after_recovery(tmp_path: Pat
         _close(coordinator)
 
 
-def test_evaluation_admission_is_atomic_with_journal_append(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    coordinator = _coordinator(tmp_path, "evaluation-admission-atomic")
+def _assigned_result(coordinator: Coordinator) -> BytesValue:
     coordinator._evaluation_due.add("actor")
     coordinator.counters.policy_version = 1
     coordinator._policy_payload = coordinator.codec.encode({"model": {}})
+    first = coordinator.codec.decode(_submit(coordinator, _empty_request(coordinator, 0)).value)
+    payload = _base_payload(1)
+    summary = summarize_episode(
+        0.0,
+        {"policy_version": 1, "termination_reason": "finished", "race_time_ms": 36_000.0},
+        1,
+    )
+    summary["evaluation_assignment_id"] = first["evaluation_assignment_id"]
+    payload["evaluations"] = [summary]
+    payload["evaluation_snapshot"] = coordinator._policy_payload
+    return _request(coordinator, payload)
+
+
+def test_evaluation_retry_recovers_once_across_journal_commit(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(crash="before commit"):
+        _assert_atomic_admission(tmp_path)
+    with subtests.test(crash="after commit, before ACK"):
+        _assert_durable_admission(tmp_path)
+
+
+def _assert_atomic_admission(tmp_path: Path) -> None:
+    coordinator = _coordinator(tmp_path, "evaluation-admission-atomic")
     try:
-        first = coordinator.codec.decode(_submit(coordinator, _empty_request(coordinator, 0)).value)
-        payload = _base_payload(1)
-        summary = summarize_episode(
-            0.0,
-            {"policy_version": 1, "termination_reason": "finished", "race_time_ms": 36_000.0},
-            1,
-        )
-        summary["evaluation_assignment_id"] = first["evaluation_assignment_id"]
-        payload["evaluations"] = [summary]
-        payload["evaluation_snapshot"] = coordinator._policy_payload
-        request = _request(coordinator, payload)
+        request = _assigned_result(coordinator)
 
         def fail(*_: object) -> bool:
             raise RuntimeError("simulated admission failure")
 
-        with monkeypatch.context() as context:
+        with pytest.MonkeyPatch.context() as context:
             context.setattr(coordinator.journal, "_claim_canonical_evaluation", fail)
             with pytest.raises(RuntimeError, match="simulated admission failure"):
                 _submit(coordinator, request)
@@ -158,33 +171,18 @@ def test_evaluation_admission_is_atomic_with_journal_append(
         _close(coordinator)
 
 
-def test_evaluation_admission_survives_crash_before_ack(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from trackmaniarl.distributed import coordinator_submission
+def _assert_durable_admission(tmp_path: Path) -> None:
+    from trackmaniarl.distributed.coordinator.ingestion import submission
 
     coordinator = _coordinator(tmp_path, "evaluation-admission-crash")
-    coordinator._evaluation_due.add("actor")
-    coordinator.counters.policy_version = 1
-    coordinator._policy_payload = coordinator.codec.encode({"model": {}})
     try:
-        first = coordinator.codec.decode(_submit(coordinator, _empty_request(coordinator, 0)).value)
-        payload = _base_payload(1)
-        summary = summarize_episode(
-            0.0,
-            {"policy_version": 1, "termination_reason": "finished", "race_time_ms": 36_000.0},
-            1,
-        )
-        summary["evaluation_assignment_id"] = first["evaluation_assignment_id"]
-        payload["evaluations"] = [summary]
-        payload["evaluation_snapshot"] = coordinator._policy_payload
-        request = _request(coordinator, payload)
+        request = _assigned_result(coordinator)
 
         def fail(*_: object) -> None:
             raise RuntimeError("simulated crash after append")
 
-        with monkeypatch.context() as context:
-            context.setattr(coordinator_submission, "_assign_evaluation", fail)
+        with pytest.MonkeyPatch.context() as context:
+            context.setattr(submission, "_assign_evaluation", fail)
             with pytest.raises(RuntimeError, match="simulated crash after append"):
                 _submit(coordinator, request)
         assert coordinator.journal.has_receipt("session", 1, request.value)

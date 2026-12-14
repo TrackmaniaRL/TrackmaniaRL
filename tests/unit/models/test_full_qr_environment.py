@@ -7,13 +7,14 @@ import numpy as np
 import pytest
 import torch
 
-from tests.unit.experiments.test_graph_iqn_v5 import _geometry
+from tests.unit.experiments.test_graph_recovery import _geometry
 from trackmaniarl.algorithms import DiscreteValueLearner, StableDiscreteSoftActorCritic
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.models.factory import CompositeValueModelFactory
 from trackmaniarl.models.sensor_actor_critic import SensorActorCriticModelFactory
 from trackmaniarl.trackmania.native_headless import NativeTelemetryEnvironment
+from trackmaniarl.trackmania.native_headless.environments.protocols import NativeLifecycleError
 from trackmaniarl.trackmania.native_headless.full_qr.environment import (
     FullQrEnvironment,
     FullQrEnvironmentSettings,
@@ -28,8 +29,7 @@ from trackmaniarl.trackmania.native_headless.full_qr.reward_events import (
     EventStreamIdentity,
     RewardEventCollector,
 )
-from trackmaniarl.trackmania.native_headless.protocols import NativeLifecycleError
-from trackmaniarl.trackmania.reward_config import RewardConfig
+from trackmaniarl.trackmania.reward.config import RewardConfig
 
 
 def test_observations_own_reused_numpy_and_torch_buffers(
@@ -71,7 +71,7 @@ def _native_learner(algorithm: str, encoder: str) -> tuple[Any, torch.nn.Module]
     shapes = {"physics": [60], "track": [3, 88], "context": [29], "recovery": [8]}
     dimension = 192 if encoder == "graph" else 32
     component = (
-        {"class_path": "trackmaniarl.experiments.full_qr.components:BatchedIncidentEncoder"}
+        {"class_path": "trackmaniarl.trackmania.models.graph.recovery:BatchedIncidentEncoder"}
         if encoder == "graph"
         else {
             "class_path": "trackmaniarl.models.encoders:StructuredMlpSensorEncoder",
@@ -116,17 +116,25 @@ def _native_learner(algorithm: str, encoder: str) -> tuple[Any, torch.nn.Module]
     return learner, model
 
 
-@pytest.mark.parametrize(
-    ("algorithm", "encoder"),
-    [("dqn", "graph"), ("qr", "graph"), ("iqn", "mlp"), ("sd-sac", "graph")],
-)
 def test_native_observations_support_discrete_learners_and_encoders(
-    algorithm: str, encoder: str, tmp_path: Path
+    subtests: pytest.Subtests, tmp_path: Path
 ) -> None:
-    """Synthetic SDK transitions test model interchange, not native qualification."""
+    """Compare interchangeable models on identical synthetic SDK transitions."""
+    geometry = _geometry(tmp_path / "g.npz")
+    for algorithm, encoder in (
+        ("dqn", "graph"),
+        ("qr", "graph"),
+        ("iqn", "mlp"),
+        ("sd-sac", "graph"),
+    ):
+        with subtests.test(algorithm=algorithm, encoder=encoder):
+            _check_native_update(algorithm, encoder, geometry)
+
+
+def _check_native_update(algorithm: str, encoder: str, geometry: Path) -> None:
     environment, _, _ = setup()
     assert isinstance(environment, NativeTelemetryEnvironment)
-    environment.pipeline = NativeGraphFeaturePipeline(_geometry(tmp_path / "g.npz"), "test-map")
+    environment.pipeline = NativeGraphFeaturePipeline(geometry, "test-map")
     learner, model = _native_learner(algorithm, encoder)
     learner.setup({"seed": 17})
     try:
@@ -255,17 +263,18 @@ def test_sdk_mapping_collision_delivery_and_fresh_reset_history() -> None:
     assert provider.closed == 1
 
 
-@pytest.mark.parametrize("fault", ["coverage", "eof"])
-def test_missing_source_or_eof_is_fatal_without_transition(fault: str) -> None:
-    environment, provider, _ = setup()
-    environment.reset()
-    if fault == "coverage":
-        provider.coverage = False
-    else:
-        provider.eof = True
-    with pytest.raises(NativeLifecycleError, match="no transition returned"):
-        environment.step(0)
-    assert provider.closed == 1
-    assert provider.events.consumed_through_ms == 0
-    with pytest.raises(NativeLifecycleError):
-        environment.reset()
+def test_missing_source_or_eof_is_fatal_without_transition(subtests: pytest.Subtests) -> None:
+    for fault in ("coverage", "eof"):
+        with subtests.test(fault=fault):
+            environment, provider, _ = setup()
+            environment.reset()
+            if fault == "coverage":
+                provider.coverage = False
+            else:
+                provider.eof = True
+            with pytest.raises(NativeLifecycleError, match="no transition returned"):
+                environment.step(0)
+            assert provider.closed == 1
+            assert provider.events.consumed_through_ms == 0
+            with pytest.raises(NativeLifecycleError):
+                environment.reset()

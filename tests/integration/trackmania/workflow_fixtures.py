@@ -9,7 +9,7 @@ import numpy as np
 import yaml
 
 from tests.unit.trackmania._lidar_fixtures import _asset
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.project.scaffold_run_templates import _trackmania_config
 from trackmaniarl.trackmania.actions import (
     build_brake_tap_action_table,

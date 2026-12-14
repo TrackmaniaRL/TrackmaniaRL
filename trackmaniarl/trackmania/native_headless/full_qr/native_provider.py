@@ -9,14 +9,18 @@ from struct import pack, unpack
 from time import monotonic
 from typing import Any, Protocol, cast
 
-from trackmaniarl.trackmania.native_headless._runtime.immediate import (
-    ImmediateSession,
+from trackmaniarl.trackmania.native_headless._runtime.immediate import ImmediateSession
+from trackmaniarl.trackmania.native_headless._runtime.immediate_evidence import (
     physical_state,
     qualify_immediate,
 )
 from trackmaniarl.trackmania.native_headless._runtime.ownership import process_identity
 from trackmaniarl.trackmania.native_headless.assets import VerifiedAssets
 from trackmaniarl.trackmania.native_headless.config import NativeRuntimeConfig
+from trackmaniarl.trackmania.native_headless.environments.protocols import (
+    NativeInconclusiveError,
+    NativeLifecycleError,
+)
 from trackmaniarl.trackmania.native_headless.full_qr.adherence_capture import HeldAdherenceReader
 from trackmaniarl.trackmania.native_headless.full_qr.environment import (
     FullQrReset,
@@ -32,10 +36,6 @@ from trackmaniarl.trackmania.native_headless.full_qr.reward_events import (
 from trackmaniarl.trackmania.native_headless.full_qr.trace_retention import ClosedTraceRetention
 from trackmaniarl.trackmania.native_headless.full_qr.vehicle_capture import VehicleCaptureContext
 from trackmaniarl.trackmania.native_headless.full_qr.vehicle_reader import HeldVehicleReader
-from trackmaniarl.trackmania.native_headless.protocols import (
-    NativeInconclusiveError,
-    NativeLifecycleError,
-)
 
 
 def _action_for_tick(action: int, offset: int) -> int:
@@ -325,6 +325,12 @@ class NativeFullQrProvider:
         if self._session is not None and not self._can_reuse_driver():
             self.events.release_episode()
             self._finish_session("episode_complete")
+
+    def release_idle_session(self) -> None:
+        """A blocked actor cannot bound the wait by a driver's remaining lifetime."""
+        if self._session is not None:
+            self.events.release_episode()
+            self._finish_session("learner_wait")
 
     def close(self) -> None:
         if self._closed:

@@ -10,18 +10,18 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from trackmaniarl.trackmania import telemetry
 from trackmaniarl.trackmania.actions import build_brake_tap_action_table
 from trackmaniarl.trackmania.control import KeyboardController, RecordingController
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironment
-from trackmaniarl.trackmania.evaluation import TrackmaniaEvaluator, _EpisodeState
-from trackmaniarl.trackmania.reward import RewardResult
-from trackmaniarl.trackmania.reward_types import TransitionInput
-from trackmaniarl.trackmania.telemetry import (
+from trackmaniarl.trackmania.evaluation.evaluator import TrackmaniaEvaluator, _EpisodeState
+from trackmaniarl.trackmania.openplanet_client import telemetry
+from trackmaniarl.trackmania.openplanet_client.telemetry import (
     OpenPlanetClient,
     OpenPlanetClientConfig,
     TelemetryFrame,
 )
+from trackmaniarl.trackmania.reward import RewardResult
+from trackmaniarl.trackmania.reward.types import TransitionInput
 
 
 class _TimedClient:
@@ -115,7 +115,9 @@ def _step_environment(
     environment._last_race_time_ms = 100.0
     environment._action_count, environment._action_table = build_brake_tap_action_table()
     times = iter((1.0, 1.002, 1.002, 1.012))
-    monkeypatch.setattr("trackmaniarl.trackmania.environment.perf_counter", lambda: next(times))
+    monkeypatch.setattr(
+        "trackmaniarl.trackmania.environment.openplanet.perf_counter", lambda: next(times)
+    )
     return environment.step(3)[-1]
 
 
@@ -135,24 +137,20 @@ def _assert_timing_info(info: dict[str, object]) -> None:
     assert info["race_time_ms"] == pytest.approx(121.0)
 
 
-def test_environment_step_reports_applied_control_and_race_time_delta(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    info = _step_environment(monkeypatch)
-    _assert_control_info(info)
-    _assert_timing_info(info)
-    assert info["collision_signal_available"] is False
+def test_step_reports_control_timing_and_collision_availability(subtests: pytest.Subtests) -> None:
+    with subtests.test(controller="recording"), pytest.MonkeyPatch.context() as monkeypatch:
+        info = _step_environment(monkeypatch)
+        _assert_control_info(info)
+        _assert_timing_info(info)
+        assert info["collision_signal_available"] is False
 
-
-def test_keyboard_placeholder_does_not_count_as_collision_coverage(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    info = _step_environment(monkeypatch, KeyboardController(key_event=lambda event: None))
-    state = _EpisodeState(steps=1)
-    TrackmaniaEvaluator._record_outcome(state, info)
-    assert info["collision_detected"] is False
-    assert state.collision_signal_observed_steps == 0
-    assert not state.crashed
+    with subtests.test(controller="keyboard"), pytest.MonkeyPatch.context() as monkeypatch:
+        info = _step_environment(monkeypatch, KeyboardController(key_event=lambda event: None))
+        state = _EpisodeState(steps=1)
+        TrackmaniaEvaluator._record_outcome(state, info)
+        assert info["collision_detected"] is False
+        assert state.collision_signal_observed_steps == 0
+        assert not state.crashed
 
 
 def test_environment_recovers_reset_timeout_with_finish_confirmation(
@@ -164,7 +162,7 @@ def test_environment_recovers_reset_timeout_with_finish_confirmation(
     environment.controller = _RecoveryController(calls)
     environment.config = SimpleNamespace(confirm_finish_before_reset=True, countdown_throttle=False)
     environment._finish_confirmation_pending = True
-    monkeypatch.setattr("trackmaniarl.trackmania.environment.sleep", lambda _: None)
+    monkeypatch.setattr("trackmaniarl.trackmania.environment.openplanet.sleep", lambda _: None)
     environment._recover_reset_timeout()
     assert calls == ["close", "enter", "delete"]
 
@@ -183,33 +181,32 @@ def test_environment_closes_telemetry_when_controller_close_fails() -> None:
     assert calls == ["telemetry closed"]
 
 
-def test_openplanet_client_counts_only_complete_skipped_frames() -> None:
-    packets = [_telemetry_packet(value) for value in (1.0, 2.0, 3.0, 4.0)]
-    client = OpenPlanetClient()
-    client._socket = _BufferedSocket(packets)
-    newest, completed_fragment = client.read(), client.read()
-    assert np.array_equal(newest.values, np.full(33, 3.0, dtype=np.float32))
-    assert newest.skipped_frames == 2
-    assert np.array_equal(completed_fragment.values, np.full(33, 4.0, dtype=np.float32))
-    assert completed_fragment.skipped_frames == 0
-
-
-def test_openplanet_client_rejects_an_oversized_queued_telemetry_read(
-    monkeypatch: pytest.MonkeyPatch,
+def test_openplanet_drains_only_complete_frames_within_the_backlog_limit(
+    subtests: pytest.Subtests, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A socket-like peer cannot bypass the drain limit by ignoring ``recv``'s size."""
+    with subtests.test(backlog="partial trailing frame"):
+        packets = [_telemetry_packet(value) for value in (1.0, 2.0, 3.0, 4.0)]
+        client = OpenPlanetClient()
+        client._socket = _BufferedSocket(packets)
+        newest, completed_fragment = client.read(), client.read()
+        assert np.array_equal(newest.values, np.full(33, 3.0, dtype=np.float32))
+        assert newest.skipped_frames == 2
+        assert np.array_equal(completed_fragment.values, np.full(33, 4.0, dtype=np.float32))
+        assert completed_fragment.skipped_frames == 0
 
-    monkeypatch.setattr(telemetry, "MAX_QUEUED_TELEMETRY_BYTES", 8)
-    client = OpenPlanetClient()
-    socket = _BufferedSocket([_telemetry_packet(1.0)] * 4)
-    socket.chunks = [_telemetry_packet(1.0), b"more than eight bytes", BlockingIOError]
-    client._socket = socket
+    # A peer that ignores recv's size must not bypass the drain limit.
+    with subtests.test(backlog="oversized read"):
+        monkeypatch.setattr(telemetry, "MAX_QUEUED_TELEMETRY_BYTES", 8)
+        client = OpenPlanetClient()
+        socket = _BufferedSocket([_telemetry_packet(1.0)] * 4)
+        socket.chunks = [_telemetry_packet(1.0), b"more than eight bytes", BlockingIOError]
+        client._socket = socket
 
-    with pytest.raises(ConnectionError, match="backlog exceeded"):
-        client._read_latest_connected()
+        with pytest.raises(ConnectionError, match="backlog exceeded"):
+            client._read_latest_connected()
 
-    assert client._buffer == bytearray()
-    assert socket.timeout == 1.0
+        assert client._buffer == bytearray()
+        assert socket.timeout == 1.0
 
 
 def _serve_after_disconnect(server: socket.socket, payload: bytes) -> None:

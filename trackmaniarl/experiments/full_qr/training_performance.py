@@ -16,9 +16,9 @@ from trackmaniarl.algorithms.value_based.policy import DiscreteValuePolicy
 from trackmaniarl.algorithms.value_based.updater import ValueUpdater
 from trackmaniarl.core.data import BatchRequest, PriorityUpdate, TrainingBatch
 from trackmaniarl.core.replay import UniformSampler
-from trackmaniarl.experiments.full_qr.components import BatchedIncidentEncoder
 from trackmaniarl.models.composite import CompositeValueModel
 from trackmaniarl.models.heads import FixedQuantileHead
+from trackmaniarl.trackmania.models.graph.recovery import BatchedIncidentEncoder
 
 
 class CompiledEncoderQrLearner(DiscreteValueLearner):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -39,22 +39,57 @@ def _episode_code(store: InMemoryReplayStore, episode_id: str | None) -> int:
     store._next_episode_code += 1
     store._episode_names[code] = episode_id
     store._episode_codes_by_name[episode_id] = code
+    pace = store._pending_paces.pop(episode_id, None)
+    if pace is not None:
+        store._episode_sampling_paces[episode_id] = pace
     return code
+
+
+def validate_rollout_step(store: InMemoryReplayStore, row: Transition) -> None:
+    """A distributed episode has one endpoint, even across separate submissions."""
+    if row.episode_id is None:
+        return
+    code = store._episode_codes_by_name.get(row.episode_id)
+    if code is None:
+        return
+    _validate_step_identity(store, row, code)
+    endpoint = store._completed_prefixes.get(code, store._episode_terminal_steps.get(code))
+    validate_episode_endpoint(row, store._episode_steps.get(code), endpoint)
+
+
+def _validate_step_identity(store: InMemoryReplayStore, row: Transition, code: int) -> None:
+    if row.episode_id is None or code not in store._episode_refcounts:
+        return
+    numbered = code in store._episode_steps or code in store._completed_prefixes
+    if (row.step is not None) != numbered:
+        raise ValueError("Cannot mix numbered and unnumbered steps in a replay episode")
+    if row.step is not None and store.contains_episode_step(row.episode_id, row.step):
+        raise ValueError(
+            f"duplicate replay episode step: episode={row.episode_id!r}, step={row.step}"
+        )
+
+
+def validate_episode_endpoint(
+    row: Transition, steps: Collection[int] | None, endpoint: int | None
+) -> None:
+    if row.step is None:
+        return
+    if endpoint is not None and row.step > endpoint:
+        raise ValueError("Replay step follows the episode endpoint")
+    if row.terminated or row.truncated:
+        if endpoint is not None and row.step != endpoint:
+            raise ValueError("Replay episode already has a different endpoint")
+        if steps and max(steps) > row.step:
+            raise ValueError("Replay endpoint precedes an existing step")
 
 
 def _previous_transition(
     store: InMemoryReplayStore, transition: Transition, episode_code: int
 ) -> TransitionId:
+    _validate_step_identity(store, transition, episode_code)
     if episode_code < 0 or transition.step is None:
         return _previous_unindexed(store, episode_code)
-    steps = store._episode_steps.setdefault(episode_code, {})
-    existing = store._episode_step(steps, transition.step)
-    if existing >= 0:
-        episode_id = store._episode_names[episode_code]
-        raise ValueError(
-            f"duplicate replay episode step: episode={episode_id!r}, step={transition.step}"
-        )
-    return store._episode_step(steps, transition.step - 1)
+    return store._episode_step(store._episode_steps.get(episode_code, {}), int(transition.step) - 1)
 
 
 def _previous_unindexed(store: InMemoryReplayStore, episode_code: int) -> TransitionId:
@@ -83,7 +118,8 @@ def _register_episode_step(
     slot = registration.transition_id % store.capacity
     if store._terminated[slot] or store._truncated[slot]:
         store._episode_terminal_steps[registration.episode_code] = registration.step
-    store._release_completed_episode(registration.episode_code)
+    if not store._demo_flags[slot]:
+        store._release_completed_episode(registration.episode_code)
 
 
 def _episode_step(
@@ -96,16 +132,27 @@ def _episode_step(
     return transition_id
 
 
-def _release_completed_episode(store: InMemoryReplayStore, episode_code: int) -> None:
+def has_complete_prefix(store: InMemoryReplayStore, episode_code: int) -> bool:
+    """Only contiguous, unprotected steps can share one deduplication marker."""
     terminal_step = store._episode_terminal_steps.get(episode_code)
-    if terminal_step is None:
-        return
+    if terminal_step is None or episode_code in store._completed_prefixes:
+        return False
     steps = store._episode_steps[episode_code]
-    if len(steps) < terminal_step + 1:
-        return
-    if all(store._episode_step(steps, step) >= 0 for step in range(terminal_step + 1)):
+    if len(steps) != terminal_step + 1:
+        return False
+    # Protected steps may be moved independently of their neighbours on wrap.
+    return all(
+        step in steps and not store._demo_flags[steps[step] % store.capacity]
+        for step in range(terminal_step + 1)
+    )
+
+
+def _release_completed_episode(store: InMemoryReplayStore, episode_code: int) -> None:
+    if has_complete_prefix(store, episode_code):
+        # A local producer may later append a disconnected fragment. Keep
+        # the completed range independent of any new sparse step index.
+        store._completed_prefixes[episode_code] = store._episode_terminal_steps.pop(episode_code)
         store._episode_steps.pop(episode_code)
-        store._episode_terminal_steps.pop(episode_code)
 
 
 def _link_previous(store: InMemoryReplayStore, link: _TransitionLink) -> None:
@@ -127,8 +174,11 @@ def _link_previous(store: InMemoryReplayStore, link: _TransitionLink) -> None:
 
 
 def _can_link(store: InMemoryReplayStore, previous_slot: int, transition_slot: int) -> bool:
+    previous_step = int(store._steps[previous_slot])
+    current_step = int(store._steps[transition_slot])
     return not (
-        store._terminated[previous_slot]
+        (previous_step >= 0 and current_step >= 0 and current_step != previous_step + 1)
+        or store._terminated[previous_slot]
         or store._truncated[previous_slot]
         or store._episode_codes[previous_slot] != store._episode_codes[transition_slot]
     )
@@ -147,4 +197,9 @@ def _tree_equal(left: Any, right: Any) -> bool:
         left = left.detach().cpu().numpy()
     if isinstance(right, torch.Tensor):
         right = right.detach().cpu().numpy()
-    return bool(np.array_equal(np.asarray(left), np.asarray(right)))
+    left_array, right_array = np.asarray(left), np.asarray(right)
+    # Object equality can itself raise or return arrays. Keep the explicit
+    # next observation instead of failing after a slot has been replaced.
+    if left_array.dtype.hasobject or right_array.dtype.hasobject:
+        return False
+    return bool(np.array_equal(left_array, right_array))

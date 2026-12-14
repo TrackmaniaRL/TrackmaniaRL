@@ -6,7 +6,7 @@ import torch
 
 from tests.unit._composite_value_fixtures import _assert_nested_state_equal, _value_model
 from trackmaniarl.algorithms.value_based import DiscreteValueLearner
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.models.contracts import ValuePhase

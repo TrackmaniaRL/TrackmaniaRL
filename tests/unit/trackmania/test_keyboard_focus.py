@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from trackmaniarl.trackmania import keyboard_control as keyboard
+from trackmaniarl.trackmania.control import keyboard as keyboard
 
 
 class _WinFunction:
@@ -30,8 +30,7 @@ class _User32:
         self.SetForegroundWindow = _WinFunction(lambda *_: result)
 
 
-@pytest.fixture
-def fake_windows(monkeypatch: pytest.MonkeyPatch) -> list[keyboard.KeyboardKeyEvent]:
+def _fake_windows(monkeypatch: pytest.MonkeyPatch) -> list[keyboard.KeyboardKeyEvent]:
     events: list[keyboard.KeyboardKeyEvent] = []
     elapsed = [0.0]
 
@@ -45,48 +44,49 @@ def fake_windows(monkeypatch: pytest.MonkeyPatch) -> list[keyboard.KeyboardKeyEv
     return events
 
 
-def test_focus_lost_after_activation_never_sends_key_down_or_key_up(
-    monkeypatch: pytest.MonkeyPatch, fake_windows: list[keyboard.KeyboardKeyEvent]
+def test_reset_sends_keys_only_while_focused_and_releases_interrupted_holds(
+    subtests: pytest.Subtests,
 ) -> None:
-    user32 = _User32(42, iter([7, 42, 7]), 1)
-    monkeypatch.setattr(keyboard, "_windows_dll", lambda _: user32)
+    with subtests.test(focus="lost before reset"), pytest.MonkeyPatch.context() as monkeypatch:
+        events = _fake_windows(monkeypatch)
+        user32 = _User32(42, iter([7, 42, 7]), 1)
+        monkeypatch.setattr(keyboard, "_windows_dll", lambda _: user32)
 
-    with pytest.raises(RuntimeError, match="foreground changed before reset key"):
-        keyboard.restart_trackmania_race()
+        with pytest.raises(RuntimeError, match="foreground changed before reset key"):
+            keyboard.restart_trackmania_race()
 
-    assert not fake_windows
+        assert not events
 
+    with (
+        subtests.test(focus="lost before confirmation"),
+        pytest.MonkeyPatch.context() as monkeypatch,
+    ):
+        events = _fake_windows(monkeypatch)
+        user32 = _User32(42, iter([42, 42, 7, None]), 0)
+        monkeypatch.setattr(keyboard, "_windows_dll", lambda _: user32)
 
-def test_keyboard_controller_releases_delete_if_hold_is_interrupted(
-    monkeypatch: pytest.MonkeyPatch, fake_windows: list[keyboard.KeyboardKeyEvent]
-) -> None:
-    user32 = _User32(42, iter([42]), 0)
-    monkeypatch.setattr(keyboard, "_windows_dll", lambda _: user32)
-    controller = keyboard.KeyboardController()
+        with pytest.raises(RuntimeError, match="foreground=None"):
+            keyboard.restart_trackmania_editor_validation()
 
-    def interrupted_wait(_: float) -> None:
-        raise TimeoutError("interrupted key hold")
+        assert events == [
+            keyboard.KeyboardKeyEvent(0x2E, True),
+            keyboard.KeyboardKeyEvent(0x2E, False),
+        ]
 
-    monkeypatch.setattr(keyboard, "sleep", interrupted_wait)
-    with pytest.raises(TimeoutError, match="interrupted key hold"):
-        controller.reset()
+    with subtests.test(hold="interrupted"), pytest.MonkeyPatch.context() as monkeypatch:
+        events = _fake_windows(monkeypatch)
+        user32 = _User32(42, iter([42]), 0)
+        monkeypatch.setattr(keyboard, "_windows_dll", lambda _: user32)
+        controller = keyboard.KeyboardController()
 
-    assert fake_windows == [
-        keyboard.KeyboardKeyEvent(0x2E, True),
-        keyboard.KeyboardKeyEvent(0x2E, False),
-    ]
+        def interrupted_wait(_: float) -> None:
+            raise TimeoutError("interrupted key hold")
 
+        monkeypatch.setattr(keyboard, "sleep", interrupted_wait)
+        with pytest.raises(TimeoutError, match="interrupted key hold"):
+            controller.reset()
 
-def test_focus_loss_between_editor_restart_and_confirmation_stops_enter(
-    monkeypatch: pytest.MonkeyPatch, fake_windows: list[keyboard.KeyboardKeyEvent]
-) -> None:
-    user32 = _User32(42, iter([42, 42, 7, None]), 0)
-    monkeypatch.setattr(keyboard, "_windows_dll", lambda _: user32)
-
-    with pytest.raises(RuntimeError, match="foreground=None"):
-        keyboard.restart_trackmania_editor_validation()
-
-    assert fake_windows == [
-        keyboard.KeyboardKeyEvent(0x2E, True),
-        keyboard.KeyboardKeyEvent(0x2E, False),
-    ]
+        assert events == [
+            keyboard.KeyboardKeyEvent(0x2E, True),
+            keyboard.KeyboardKeyEvent(0x2E, False),
+        ]

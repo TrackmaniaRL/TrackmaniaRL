@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from pathlib import Path
 
+import numpy as np
 import torch
 
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.contracts import EvaluatorRuntimeRequest
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
+from trackmaniarl.core.runtime.validation import validate_resolved_run
+from trackmaniarl.core.training.trainer import Trainer
 
 
 class FakeEnvironment:
@@ -79,11 +84,11 @@ def runtime_spec(tmp_path: Path) -> RunSpec:
             "run_id": "smoke",
             "artifacts_dir": str(tmp_path / "artifacts"),
             "components": {
-                "learner": {"class_path": "trackmaniarl.core.builtins:SmokeLearner"},
+                "learner": {"class_path": "trackmaniarl.core.runtime.components:SmokeLearner"},
                 "replay_store": {"class_path": "trackmaniarl.core.replay:InMemoryReplayStore"},
                 "sampler": {"class_path": "trackmaniarl.core.replay:UniformSampler"},
                 "feature_pipeline": {
-                    "class_path": "trackmaniarl.core.builtins:IdentityFeaturePipeline"
+                    "class_path": "trackmaniarl.core.runtime.components:IdentityFeaturePipeline"
                 },
             },
         }
@@ -92,9 +97,7 @@ def runtime_spec(tmp_path: Path) -> RunSpec:
 
 _PPO_COMPONENTS = {
     "learner": {
-        "class_path": (
-            "trackmaniarl.algorithms.proximal_policy_optimization:ProximalPolicyOptimization"
-        ),
+        "class_path": ("trackmaniarl.algorithms.ppo.learner:ProximalPolicyOptimization"),
         "kwargs": {
             "update_epochs": 1,
             "minibatch_size": 2,
@@ -105,7 +108,7 @@ _PPO_COMPONENTS = {
         "class_path": ("tests.integration.runtime.core_runtime_support:PpoFakeEnvironmentFactory")
     },
     "model_factory": {
-        "class_path": "trackmaniarl.trackmania.baseline:TelemetryPpoModelFactory",
+        "class_path": "trackmaniarl.trackmania.models.baseline:TelemetryPpoModelFactory",
         "kwargs": {"input_dim": 33, "hidden_dim": 8},
     },
     "replay_store": {"class_path": "trackmaniarl.core.replay:InMemoryReplayStore"},
@@ -131,3 +134,39 @@ def ppo_spec(tmp_path: Path) -> RunSpec:
             "training": _PPO_TRAINING,
         }
     )
+
+
+def assert_sensor_training(spec: RunSpec, branches: tuple[str, ...]) -> Path:
+    """Check that validation leaves this learner fresh and resume spends pending credit."""
+    run = resolve_run(spec)
+    with closing(run.logger):
+        metrics = validate_resolved_run(run)
+        assert all(np.isfinite(v) for v in metrics.values())
+        assert len(run.replay_store) == 0
+        trainer = Trainer(run)
+        result = trainer.train()
+        assert result.transitions == 8
+        assert result.updates >= 2
+        model = getattr(run.learner, "model", None)
+        assert isinstance(model, torch.nn.Module)
+        gradients = {n: p.grad for n, p in model.named_parameters() if p.grad is not None}
+        assert gradients
+        assert all(torch.isfinite(g).all() for g in gradients.values())
+        for branch in branches:
+            assert any(branch in n and torch.count_nonzero(g) for n, g in gradients.items()), branch
+        first = result.checkpoints[0]
+        assert first != result.checkpoints[-1]
+    resumed = resolve_run(spec.model_copy(update={"run_id": "continued"}))
+    with closing(resumed.logger):
+        restored = Trainer(resumed, resume_checkpoint=first)
+        continued = restored.train()
+        assert restored.training_run_id == trainer.training_run_id
+        assert continued.transitions == result.transitions
+        assert continued.updates == result.updates
+        if not trainer.on_policy:
+            restored_model = getattr(resumed.learner, "model", None)
+            assert isinstance(restored_model, torch.nn.Module)
+            torch.testing.assert_close(
+                restored_model.state_dict(), model.state_dict(), rtol=0, atol=0
+            )
+    return run.run_dir

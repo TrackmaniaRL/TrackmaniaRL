@@ -19,6 +19,7 @@ from trackmaniarl.models.contracts import (
     ValueRepresentation,
     ValueSupport,
 )
+from trackmaniarl.models.strategies._common import inverse_rescale_value
 
 
 def _tensor_leaves(value: Any) -> list[torch.Tensor]:
@@ -194,6 +195,10 @@ class CompositeValueModel(nn.Module):
         risk: RiskSpec,
     ) -> torch.Tensor:
         values = self.head.evaluate_all(features, support)
+        if risk.value_rescaling:
+            # E[h(Z)] and E[Z] can prefer different actions. Decode each
+            # quantile before integrating it with neutral or tail weights.
+            values = inverse_rescale_value(values.float())
         return cast(torch.Tensor, self.strategy.expectation(values, support, risk))
 
     def distribution_for_actions(
@@ -229,16 +234,12 @@ class CompositeValueModel(nn.Module):
 
     def execution_manifest(self) -> dict[str, object]:
         manifest = getattr(self.temporal, "execution_manifest", None)
-        return dict(manifest()) if callable(manifest) else {}
+        result = dict(manifest()) if callable(manifest) else {}
+        if rule := getattr(self.strategy, "regression_rule", None):
+            result["regression_rule"] = rule
+        return result
 
     def architecture_fingerprint(self) -> str:
-        return self._fingerprint(include_configuration=True)
-
-    def legacy_architecture_fingerprint(self) -> str:
-        """Identity written before non-tensor component settings were included."""
-        return self._fingerprint(include_configuration=False)
-
-    def _fingerprint(self, *, include_configuration: bool) -> str:
         return self._architecture_fingerprint(
             (
                 "input_dim",
@@ -255,12 +256,9 @@ class CompositeValueModel(nn.Module):
                 "d_conv",
                 "inner_dim",
             ),
-            include_configuration=include_configuration,
         )
 
-    def _architecture_fingerprint(
-        self, dimensions: tuple[str, ...], *, include_configuration: bool
-    ) -> str:
+    def _architecture_fingerprint(self, dimensions: tuple[str, ...]) -> str:
         modules = ("encoder", "temporal", "head", "strategy")
         architecture: dict[str, object] = {}
         for name in modules:
@@ -275,14 +273,13 @@ class CompositeValueModel(nn.Module):
                     key: getattr(module, key) for key in dimensions if hasattr(module, key)
                 },
             }
-            if include_configuration:
-                configuration = {
-                    path: {key: getattr(child, key) for key in child.fingerprint_parameters}
-                    for path, child in module.named_modules()
-                    if getattr(child, "fingerprint_parameters", ())
-                }
-                if configuration:
-                    entry["configuration"] = configuration
+            configuration = {
+                path: {key: getattr(child, key) for key in child.fingerprint_parameters}
+                for path, child in module.named_modules()
+                if getattr(child, "fingerprint_parameters", ())
+            }
+            if configuration:
+                entry["configuration"] = configuration
             architecture[name] = entry
         encoded = json.dumps(architecture, sort_keys=True, separators=(",", ":"))
         return sha256(encoded.encode("utf-8")).hexdigest()

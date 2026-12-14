@@ -5,19 +5,20 @@ from __future__ import annotations
 import pytest
 import torch
 
+from tests.unit.core._replay_boundary_cases import assert_position_gradients
 from tests.unit.core._replay_sampler_support import (
     _EpisodeSpec,
     _paced_store,
     _ReplayOrigin,
     _store,
 )
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, PriorityUpdate, TrainingBatch
 from trackmaniarl.core.replay import (
     InMemoryReplayStore,
     OnPolicySequenceSampler,
     PrioritizedSampler,
 )
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
 
 
 def _assert_final_n_step_targets(store: InMemoryReplayStore, batch: TrainingBatch) -> None:
@@ -36,7 +37,7 @@ def _assert_final_n_step_targets(store: InMemoryReplayStore, batch: TrainingBatc
 
 def _assert_expert_sequences(store: InMemoryReplayStore, batch: TrainingBatch) -> None:
     priority_ids = batch.metadata["priority_transition_ids"]
-    for row, expert in enumerate(batch.metadata["expert_demo_flags"]):
+    for row, expert in enumerate(batch.metadata["anchor_expert_demo_flags"]):
         if expert:
             history = batch.transition_ids[row * 3 : (row + 1) * 3]
             assert all(store.demo_flags(list(history)))
@@ -132,32 +133,28 @@ def test_prioritized_sequence_builds_full_n_step_return_only_on_the_final_step()
     _assert_final_n_step_targets(store, batch)
 
 
-def test_prioritized_sequence_sampler_enforces_exact_expert_demo_fraction() -> None:
+def test_expert_quotas_draw_only_eligible_sequences_across_annealing(
+    subtests: pytest.Subtests,
+) -> None:
+    for flags in ((False, False, True), (True, True, False), (True,)):
+        for burn_in in (0, 1):
+            with subtests.test(flags=flags, burn_in=burn_in):
+                assert_position_gradients(flags, burn_in)
     store = _mixed_demo_store()
-    sampler = _expert_sampler(0.25)
-
-    batch = sampler.sample(
-        store,
-        BatchRequest(batch_size=8, sequence_length=3, n_step=1),
-    )
-
-    assert sum(batch.metadata["expert_demo_flags"]) == 2
-    assert batch.metadata["replay/expert_demo_sample_fraction"] == 0.25
-    assert batch.metadata["replay/demo_sample_fraction"] >= 0.25
-    assert batch.importance_weights is not None
-    assert max(batch.importance_weights) == pytest.approx(1.0)
-    _assert_expert_sequences(store, batch)
-
-
-def test_prioritized_sampler_linearly_removes_the_forced_expert_quota() -> None:
-    store = _mixed_demo_store()
-    sampler = _annealed_expert_sampler()
-    initial = _scheduled_batch(sampler, store, 0)
-    midpoint = _scheduled_batch(sampler, store, 8)
-    final = _scheduled_batch(sampler, store, 16)
-
-    assert initial.metadata["replay/expert_demo_target_fraction"] == 0.5
-    assert initial.metadata["replay/expert_demo_sample_fraction"] == 0.5
-    assert midpoint.metadata["replay/expert_demo_target_fraction"] == 0.25
-    assert midpoint.metadata["replay/expert_demo_sample_fraction"] == 0.25
-    assert final.metadata["replay/expert_demo_target_fraction"] == 0.0
+    annealed = _annealed_expert_sampler()
+    for sampler, step, fraction in (
+        (_expert_sampler(0.25), 0, 0.25),
+        (annealed, 0, 0.5),
+        (annealed, 8, 0.25),
+        (annealed, 16, 0.0),
+    ):
+        with subtests.test(step=step, target=fraction):
+            batch = _scheduled_batch(sampler, store, step)
+            assert batch.metadata["replay/expert_demo_target_fraction"] == fraction
+            if fraction:
+                assert sum(batch.metadata["anchor_expert_demo_flags"]) == 8 * fraction
+                assert batch.metadata["replay/expert_demo_sample_fraction"] == fraction
+                assert batch.metadata["replay/demo_sample_fraction"] >= fraction
+            assert batch.importance_weights is not None
+            assert max(batch.importance_weights) == pytest.approx(1.0)
+            _assert_expert_sequences(store, batch)

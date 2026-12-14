@@ -71,17 +71,19 @@ def test_recovery_validation_averages_episodes_equally() -> None:
     assert metrics["recovery/loss"] == pytest.approx(0.5)
 
 
-@pytest.mark.parametrize(
-    ("accuracy", "disagreement"),
-    [(0.80, 0.10), (0.81, 0.201)],
-)
-def test_recovery_candidate_rejects_no_gain_or_unsafe_policy_drift(
-    accuracy: float, disagreement: float
-) -> None:
-    metrics = {
-        "recovery/action_accuracy": accuracy,
-        "recovery/source_disagreement": disagreement,
-        "recovery/loss": 0.7,
-    }
-
-    assert training._candidate_score(metrics, 0.80, _default_settings()) is None
+def test_recovery_selection_requires_gain_within_drift_limits(subtests: pytest.Subtests) -> None:
+    settings = _default_settings()
+    for accuracy, disagreement, expected in (
+        (0.80, 0.10, None),
+        (0.81, 0.049, None),
+        (0.81, 0.05, (0.81, -0.7)),
+        (0.81, 0.20, (0.81, -0.7)),
+        (0.81, 0.201, None),
+    ):
+        with subtests.test(accuracy=accuracy, disagreement=disagreement):
+            metrics = {
+                "recovery/action_accuracy": accuracy,
+                "recovery/source_disagreement": disagreement,
+                "recovery/loss": 0.7,
+            }
+            assert training._candidate_score(metrics, 0.80, settings) == expected

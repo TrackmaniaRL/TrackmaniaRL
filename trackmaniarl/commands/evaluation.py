@@ -6,17 +6,25 @@ import argparse
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from math import ceil, isfinite, sqrt
+from decimal import Decimal
+from math import ceil, isfinite
 from pathlib import Path
-from statistics import NormalDist
+from statistics import mean, median
 from typing import Any, cast
 
 import numpy as np
 
-from trackmaniarl.commands.helpers import _training_learner_state
-from trackmaniarl.core.runtime import ResolvedRun, prepare_run, record_run_attempt, resolve_run
-from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
-from trackmaniarl.trackmania.recording import RecordingOptions, record_window
+from trackmaniarl.core.checkpoints.schema import training_learner_state
+from trackmaniarl.core.config.spec import EvaluationSuiteSpec, RunSpec
+from trackmaniarl.core.runtime.resolution import (
+    ResolvedRun,
+    prepare_run,
+    record_run_attempt,
+    resolve_run,
+)
+from trackmaniarl.evaluation.artifacts import TrainingEvidence
+from trackmaniarl.evaluation.statistics import wilson_interval
+from trackmaniarl.trackmania.vision.recording import RecordingOptions, record_window
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +41,7 @@ class _BenchmarkGate:
     completed: int
     finish_times_valid: bool
     required: int
-    median_s: float
+    median_s: float | None
     mean_s: float | None
     maximum_step_ms: float | None
     runtime_trials_valid: bool
@@ -111,8 +119,8 @@ def _evaluate_checkpoint(
     if run.evaluator is None:
         raise ValueError("benchmark requires components.evaluator")
     prepare_run(run)
-    _load_checkpoint(run, checkpoint_path)
-    record_run_attempt(run)
+    training_seed = _load_checkpoint(run, checkpoint_path)
+    record_run_attempt(run, training_seed=training_seed)
     bind = getattr(run.evaluator, "bind_benchmark_files", None)
     if callable(bind):
         bind()
@@ -121,25 +129,33 @@ def _evaluate_checkpoint(
     return _artifact_trials(artifact), metrics, _artifact_checkpoint(artifact)
 
 
-def _load_checkpoint(run: ResolvedRun, checkpoint_path: Path) -> None:
+def _load_checkpoint(run: ResolvedRun, checkpoint_path: Path) -> int | None:
     set_checkpoint = getattr(run.evaluator, "set_checkpoint", None)
     if callable(set_checkpoint):
         set_checkpoint(checkpoint_path)
-    run.learner.setup(
-        {
-            "seed": run.spec.seed,
-            "run_dir": run.run_dir,
-            "model_factory": run.model_factory,
-            "restoring_checkpoint": True,
-        }
-    )
+    run.learner.setup(run.learner_context(restoring_checkpoint=True))
     checkpoint = run.checkpoint_codec.load(checkpoint_path)
-    learner_state = _training_learner_state(checkpoint)
+    learner_state = training_learner_state(checkpoint)
+    bind_training = getattr(run.evaluator, "bind_training", None)
+    if callable(bind_training) and checkpoint.get("training_run_id") is not None:
+        counters = checkpoint.get("counters", checkpoint.get("distributed", {}))
+        bind_training(
+            TrainingEvidence(
+                training_run_id=checkpoint["training_run_id"],
+                training_seed=checkpoint["training_seed"],
+                updates=counters["updates"],
+                transitions=counters["transitions"],
+                evaluated_policy_version=checkpoint.get("evaluated_policy_version"),
+                run_fingerprint=checkpoint["run_fingerprint"],
+                training_completed=checkpoint.get("training_completed", False),
+            ).model_dump()
+        )
     load_policy_state = getattr(run.learner, "load_policy_state_dict", None)
     if callable(load_policy_state):
         load_policy_state(learner_state)
     else:
         run.learner.load_state_dict(learner_state)
+    return checkpoint.get("training_seed")
 
 
 def _load_evaluation_artifact(run_dir: Path) -> dict[str, Any]:
@@ -163,12 +179,27 @@ def _artifact_checkpoint(artifact: dict[str, Any]) -> str | None:
     return checkpoint
 
 
+def _checked_artifact_trials(
+    artifact: dict[str, Any], evaluation: EvaluationSuiteSpec, checkpoint: Path
+) -> list[dict[str, Any]]:
+    trials = _artifact_trials(artifact)
+    _validate_benchmark_artifact(
+        _BenchmarkArtifact(trials, _artifact_checkpoint(artifact), evaluation, checkpoint)
+    )
+    return trials
+
+
 def _validate_benchmark_artifact(artifact: _BenchmarkArtifact) -> None:
     if artifact.checkpoint != str(artifact.checkpoint_path):
         raise RuntimeError("benchmark artifact checkpoint does not match the evaluated checkpoint")
     trials = artifact.trials
     evaluation = artifact.evaluation
     expected_trials = evaluation.trials_per_map * len(evaluation.maps)
+    if any(
+        type(row.get("trial_index")) is not int or type(row.get("finished")) is not bool
+        for row in trials
+    ):
+        raise RuntimeError("benchmark artifact contains invalid trial index or finish flag")
     expected_maps = {item.id for item in evaluation.maps}
     observed_maps = {str(trial["map_id"]) for trial in trials}
     if len(trials) != expected_trials or observed_maps != expected_maps:
@@ -192,6 +223,10 @@ def _apply_benchmark_gate(
     metrics: dict[str, float],
     evaluation: EvaluationSuiteSpec,
 ) -> None:
+    if (evaluation.target_mean_s is not None or evaluation.target_median_s is not None) and any(
+        trial.get("finish_time_source") != "race_clock" for trial in _completed_trials(trials)
+    ):
+        raise RuntimeError("benchmark time thresholds require race_clock for every finish")
     gate = _benchmark_gate(trials, metrics, evaluation)
     if not _benchmark_gate_passed(gate) or _has_runtime_errors(trials):
         raise RuntimeError(_benchmark_gate_failure(gate))
@@ -203,9 +238,11 @@ def _benchmark_gate(
     metrics: dict[str, float],
     evaluation: EvaluationSuiteSpec,
 ) -> _BenchmarkGate:
+    del metrics  # Qualification uses the trial evidence, never a cached or fallback summary.
     trial_count = len(trials)
     maximum_step_ms, runtime_trials_valid = _runtime_trial_statistics(trials)
     completed = _completed_trials(trials)
+    times = _measured_times(completed)
     return _BenchmarkGate(
         trials=trial_count,
         completed=len(completed),
@@ -213,9 +250,9 @@ def _benchmark_gate(
         and all(
             _positive_finite_number(trial.get("finish_time_s")) is not None for trial in completed
         ),
-        required=ceil(evaluation.min_finish_rate * trial_count),
-        median_s=float(metrics["eval/median_finish_time_s"]),
-        mean_s=_gated_metric(metrics, "eval/finish_time_s", evaluation.target_mean_s),
+        required=ceil(Decimal(str(evaluation.min_finish_rate)) * trial_count),
+        median_s=median(times) if times else None,
+        mean_s=mean(times) if times and evaluation.target_mean_s is not None else None,
         maximum_step_ms=maximum_step_ms,
         runtime_trials_valid=runtime_trials_valid,
         skipped_telemetry_trials=len(_telemetry_skipped_trials(trials)),
@@ -223,9 +260,14 @@ def _benchmark_gate(
     )
 
 
-def _gated_metric(metrics: dict[str, float], key: str, target: float | None) -> float | None:
-    value = metrics.get(key)
-    return None if target is None or value is None else float(value)
+def _measured_times(completed: list[dict[str, Any]]) -> list[float]:
+    times = []
+    for trial in completed:
+        time = _positive_finite_number(trial.get("finish_time_s"))
+        if trial.get("finish_time_source") != "race_clock" or time is None:
+            return []
+        times.append(time)
+    return times
 
 
 def _runtime_trial_statistics(trials: list[dict[str, Any]]) -> tuple[float | None, bool]:
@@ -284,6 +326,7 @@ def _benchmark_gate_passed(gate: _BenchmarkGate) -> bool:
     median_ok = evaluation.target_median_s is None or (
         gate.finish_times_valid
         and _positive_finite_number(gate.median_s) is not None
+        and gate.median_s is not None
         and gate.median_s < evaluation.target_median_s
     )
     finishes_ok = (
@@ -308,8 +351,8 @@ def _benchmark_gate_failure(gate: _BenchmarkGate) -> str:
 
 
 def _benchmark_gate_success(gate: _BenchmarkGate) -> str:
-    summary = (
-        f"Benchmark passed: {gate.completed}/{gate.trials} finishes, median {gate.median_s:.3f}s"
+    summary = f"Benchmark passed: {gate.completed}/{gate.trials} finishes" + (
+        f", median {gate.median_s:.3f}s" if gate.median_s is not None else ""
     )
     if gate.mean_s is not None:
         summary += f", mean {gate.mean_s:.3f}s"
@@ -368,21 +411,26 @@ def _skipped_telemetry_frames(trial: dict[str, Any]) -> int:
 
 def _has_runtime_errors(trials: list[dict[str, Any]]) -> bool:
     return any(
-        trial["telemetry_error"] is not None or trial["controller_error"] is not None
+        trial.get("telemetry_error") is not None or trial.get("controller_error") is not None
         for trial in trials
     )
 
 
 def _print_benchmark_report(trials: list[dict[str, Any]], metrics: dict[str, float]) -> None:
+    del metrics
     completed = _completed_trials(trials)
     print("Benchmark trials:")
     for trial in trials:
         _print_benchmark_trial(trial)
-    print(
-        f"Benchmark summary: finishes={len(completed)}/{len(trials)}, "
-        f"mean_completed={float(metrics['eval/finish_time_s']):.3f}s, "
-        f"median_completed={float(metrics['eval/median_finish_time_s']):.3f}s"
+    times = _measured_times(completed)
+    timing = (
+        f"mean_completed={mean(times):.3f}s, median_completed={median(times):.3f}s"
+        if times
+        else "completed times unavailable"
     )
+    print(f"Benchmark summary: finishes={len(completed)}/{len(trials)}, {timing}")
+    if not trials:
+        return
     _print_benchmark_confidence(completed, len(trials))
 
 
@@ -391,7 +439,7 @@ def _print_benchmark_trial(trial: dict[str, Any]) -> None:
     time_text = "-" if finish_time is None else f"{float(finish_time):.3f}s"
     print(
         f"  trial={trial['trial_index']} map={trial['map_id']} "
-        f"finished={trial['finished']} time={time_text} "
+        f"finished={trial['finished']} time={time_text} clock={trial.get('finish_time_source')} "
         f"progress={float(trial['progress_pct']):.1f}% "
         f"telemetry_error={trial['telemetry_error'] or '-'} "
         f"controller_error={trial['controller_error'] or '-'}"
@@ -399,29 +447,14 @@ def _print_benchmark_trial(trial: dict[str, Any]) -> None:
 
 
 def _print_benchmark_confidence(completed: list[dict[str, Any]], trial_count: int) -> None:
-    finish_low, finish_high = _wilson_interval(len(completed), trial_count)
-    finish_times = [float(trial["finish_time_s"]) for trial in completed]
+    finish_low, finish_high = wilson_interval(len(completed), trial_count)
+    finish_times = _measured_times(completed)
     interval = _bootstrap_median_interval(finish_times)
     median_text = "n/a" if interval is None else f"[{interval[0]:.3f}s, {interval[1]:.3f}s]"
     print(
         f"Benchmark 95% CI: finish_rate Wilson=[{finish_low:.4f}, {finish_high:.4f}], "
         f"median_completed bootstrap={median_text}"
     )
-
-
-def _wilson_interval(successes: int, trials: int, confidence: float = 0.95) -> tuple[float, float]:
-    if trials < 1 or not 0 <= successes <= trials or not 0.0 < confidence < 1.0:
-        raise ValueError("Wilson interval requires valid successes, trials, and confidence")
-    probability = successes / trials
-    z = NormalDist().inv_cdf(0.5 + confidence / 2.0)
-    denominator = 1.0 + z * z / trials
-    center = (probability + z * z / (2.0 * trials)) / denominator
-    half_width = (
-        z
-        * sqrt(probability * (1.0 - probability) / trials + z * z / (4.0 * trials**2))
-        / denominator
-    )
-    return max(0.0, center - half_width), min(1.0, center + half_width)
 
 
 def _bootstrap_median_interval(

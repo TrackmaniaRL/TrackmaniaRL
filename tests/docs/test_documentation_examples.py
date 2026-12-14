@@ -2,16 +2,17 @@ from __future__ import annotations
 
 import html
 import re
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import pytest
 
-from trackmaniarl.core.runtime import resolve_run, validate_resolved_run
-from trackmaniarl.core.spec import (
+from trackmaniarl.core.config.spec import (
     RunSpec,
 )
+from trackmaniarl.core.runtime.resolution import resolve_run, validate_resolved_run
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "readme" / "examples"
@@ -22,7 +23,7 @@ ALL_MARKDOWN_FILES = (
     ROOT / "SECURITY.md",
     *sorted((ROOT / "readme").rglob("*.md")),
     *sorted((ROOT / "docs").rglob("*.md")),
-    *sorted((ROOT / "benchmarks").rglob("*.md")),
+    *sorted((ROOT / "scripts").rglob("*.md")),
     *sorted((ROOT / "examples").rglob("*.md")),
     *sorted((ROOT / "openplanet").rglob("*.md")),
 )
@@ -149,12 +150,12 @@ def test_repository_relative_markdown_links_and_anchors_resolve() -> None:
     assert not failures, "\n" + "\n".join(failures)
 
 
-def test_pypi_readme_uses_absolute_links_independent_of_release_tags() -> None:
+def test_pypi_readme_pins_absolute_links_to_release() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    # PyPI needs absolute URLs. Using main avoids 404s between a version bump
-    # and publication of its tag; local targets are checked before publication.
-    expected_blob_prefix = "/TrackmaniaRL/TrackmaniaRL/blob/main/"
-    expected_raw_prefix = "/TrackmaniaRL/TrackmaniaRL/main/"
+    with (ROOT / "pyproject.toml").open("rb") as source:
+        version = tomllib.load(source)["project"]["version"]
+    expected_blob_prefix = f"/TrackmaniaRL/TrackmaniaRL/blob/v{version}/"
+    expected_raw_prefix = f"/TrackmaniaRL/TrackmaniaRL/v{version}/"
     failures: list[str] = []
 
     for destination in _markdown_destinations(readme):
@@ -171,7 +172,7 @@ def test_pypi_readme_uses_absolute_links_independent_of_release_tags() -> None:
             }:
                 continue
             if not parsed.path.startswith(expected_blob_prefix):
-                failures.append(f"{label}: repository link depends on a tag: {destination.value}")
+                failures.append(f"{label}: repository link is unpinned: {destination.value}")
             else:
                 target = ROOT / unquote(parsed.path.removeprefix(expected_blob_prefix))
                 if not target.is_file():
@@ -180,7 +181,7 @@ def test_pypi_readme_uses_absolute_links_independent_of_release_tags() -> None:
             "/TrackmaniaRL/TrackmaniaRL/"
         ):
             if not parsed.path.startswith(expected_raw_prefix):
-                failures.append(f"{label}: raw media link depends on a tag: {destination.value}")
+                failures.append(f"{label}: raw media link is unpinned: {destination.value}")
             else:
                 target = ROOT / unquote(parsed.path.removeprefix(expected_raw_prefix))
                 if not target.is_file():
@@ -189,13 +190,11 @@ def test_pypi_readme_uses_absolute_links_independent_of_release_tags() -> None:
     assert not failures, "\n" + "\n".join(failures)
 
 
-def test_benchmark_documentation_does_not_expose_private_wandb_links() -> None:
-    benchmark = (ROOT / "docs/benchmarks/2026-09-05-v106b-policy199840-30-trial.md").read_text(
-        encoding="utf-8"
-    )
-
-    assert "wandb.ai/dsc-pjatk-warsaw/my-trackmania-agent/runs" not in benchmark
-    assert "`il7rr7dx`" in benchmark
-    assert "`66se3dlg`" in benchmark
-    assert "https://willdabney.com/publication/r2d2/" in benchmark
-    assert "https://doi.org/10.1038/s41586-021-04357-7" in benchmark
+def test_documentation_does_not_expose_private_wandb_run_links() -> None:
+    run_link = re.compile(r"(?<![.\w])wandb\.ai/[^/\s]+/[^/\s]+/runs/", re.IGNORECASE)
+    offenders = [
+        path.relative_to(ROOT)
+        for path in ALL_MARKDOWN_FILES
+        if run_link.search(path.read_text(encoding="utf-8"))
+    ]
+    assert not offenders, f"Remove account-specific run links from {offenders}"

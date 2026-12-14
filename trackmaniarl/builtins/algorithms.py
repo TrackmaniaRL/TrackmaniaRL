@@ -8,17 +8,13 @@ from typing import Any, cast
 _ALGORITHMS: dict[str, str] = {
     "discrete_value": "trackmaniarl.algorithms.value_based:DiscreteValueLearner",
     "proximal_policy_optimization": (
-        "trackmaniarl.algorithms.proximal_policy_optimization:ProximalPolicyOptimization"
+        "trackmaniarl.algorithms.ppo.learner:ProximalPolicyOptimization"
     ),
-    "soft_actor_critic": "trackmaniarl.algorithms.soft_actor_critic:SoftActorCritic",
-    "randomized_ensemble_sac": (
-        "trackmaniarl.algorithms.randomized_ensemble_sac:RandomizedEnsembleSAC"
-    ),
-    "truncated_quantile_critic": (
-        "trackmaniarl.algorithms.truncated_quantile_critic:TruncatedQuantileCritic"
-    ),
+    "soft_actor_critic": "trackmaniarl.algorithms.sac.learner:SoftActorCritic",
+    "randomized_ensemble_sac": ("trackmaniarl.algorithms.sac.redq:RandomizedEnsembleSAC"),
+    "truncated_quantile_critic": ("trackmaniarl.algorithms.sac.tqc:TruncatedQuantileCritic"),
     "stable_discrete_soft_actor_critic": (
-        "trackmaniarl.algorithms.stable_discrete_soft_actor_critic:StableDiscreteSoftActorCritic"
+        "trackmaniarl.algorithms.discrete_sac.learner:StableDiscreteSoftActorCritic"
     ),
 }
 

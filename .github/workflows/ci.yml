@@ -11,6 +11,10 @@ on:
     branches:
       - main
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -91,13 +95,14 @@ jobs:
         run: uv run --isolated --no-project --no-config --index "${{ env.TORCH_CPU_INDEX }}" --index-strategy unsafe-best-match --with "torch==${{ env.TORCH_CPU_VERSION }}" --with-requirements .ci-dev-requirements.txt python -c "import os, torch; assert torch.__version__ == os.environ['TORCH_CPU_VERSION'], torch.__version__; assert torch.version.cuda is None, torch.version.cuda"
 
       - name: Run tests
-        run: uv run --isolated --no-project --no-config --index "${{ env.TORCH_CPU_INDEX }}" --index-strategy unsafe-best-match --with "torch==${{ env.TORCH_CPU_VERSION }}" --with-requirements .ci-dev-requirements.txt pytest -v --tb=short
+        run: uv run --isolated --no-project --no-config --index "${{ env.TORCH_CPU_INDEX }}" --index-strategy unsafe-best-match --with "torch==${{ env.TORCH_CPU_VERSION }}" --with-requirements .ci-dev-requirements.txt pytest -v --tb=short --durations=10
 
       - name: Test optional native-vision accelerator
         run: uv run --isolated --no-project --no-config --index "${{ env.TORCH_CPU_INDEX }}" --index-strategy unsafe-best-match --with "torch==${{ env.TORCH_CPU_VERSION }}" --with "numba>=0.64,<0.69" --with-requirements .ci-dev-requirements.txt pytest tests/unit/trackmania/test_native_vision.py -q
 
   package:
     name: Build distributables
+    timeout-minutes: 20
     runs-on: ubuntu-latest
 
     steps:
@@ -115,13 +120,33 @@ jobs:
         run: uv build
 
       - name: Verify distribution contents
-        run: uv run --isolated --no-project python scripts/check_distribution.py --release-commit "${{ github.sha }}"
+        run: |
+          uv run --isolated --no-project python scripts/release/check_distribution.py --release-commit "${{ github.sha }}"
+          (cd dist && sha256sum -- *.whl > SHA256SUMS)
 
       - name: Verify wheel import and CLI
-        run: uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with ./dist/*.whl python scripts/smoke_installed.py
+        run: uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with ./dist/*.whl python scripts/release/smoke_installed.py
+
+      - name: Verify source distribution test parity
+        run: |
+          uv export --quiet --locked --group dev --prune torch --prune vgamepad --no-header --no-annotate --no-emit-project --output-file "$RUNNER_TEMP/dev.txt"
+          uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with-requirements "$RUNNER_TEMP/dev.txt" python scripts/release/check_sdist.py dist/*.tar.gz
+
+      - name: Smoke test a fresh consumer with the newest compatible CPU wheel
+        run: |
+          wheel="$(realpath dist/*.whl)"
+          cd "$RUNNER_TEMP"
+          uv venv --python 3.12 consumer
+          uv --no-config pip install --python consumer/bin/python --index-url "$TORCH_CPU_INDEX" --no-deps "torch>=2.13,!=2.14.*"
+          uv --no-config pip install --python consumer/bin/python "$wheel"
+          consumer/bin/python -I -c "import torch; assert torch.version.cuda is None"
+          consumer/bin/python -I "$GITHUB_WORKSPACE/scripts/release/smoke_installed.py"
 
       - name: Verify generated project resolves the released wheel
         run: |
-          agent_dir="$(mktemp -d)/agent"
-          uv run --isolated --no-project --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with ./dist/*.whl trackmaniarl init "$agent_dir"
+          wheel="$(realpath dist/*.whl)"
+          cd "$(mktemp -d)"
+          agent_dir="$PWD/agent"
+          uv run --isolated --no-project --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with "$wheel" trackmaniarl init "$agent_dir"
           uv lock --directory "$agent_dir" --find-links "$GITHUB_WORKSPACE/dist"
+          uv run --isolated --no-project --no-config python "$GITHUB_WORKSPACE/scripts/release/check_starter_lock.py" "$agent_dir" "$wheel"

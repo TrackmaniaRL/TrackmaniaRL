@@ -9,9 +9,8 @@ from typing import Any
 
 from trackmaniarl.commands.common import (
     _new_attempt_spec,
-    _with_model_initialization_checkpoint,
 )
-from trackmaniarl.commands.helpers import _learner_context, _training_learner_state
+from trackmaniarl.commands.helpers import _learner_context
 from trackmaniarl.commands.recovery_finetune_checkpoint import (
     _file_sha256,
     _save_checkpoint,
@@ -34,18 +33,20 @@ from trackmaniarl.commands.recovery_finetune_types import (
     _RecoveryBuildContext,
     _RecoveryEpisode,
 )
-from trackmaniarl.core.runtime import prepare_run, record_run_attempt, resolve_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.experiments.graph_iqn_v5 import BoundaryGraphFeaturePipelineV5
-from trackmaniarl.experiments.graph_iqn_v6 import (
-    IncidentGatedTrackGnnSimbaEncoderV6,
+from trackmaniarl.core.checkpoints.schema import training_learner_state
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.attempts import with_model_initialization
+from trackmaniarl.core.runtime.resolution import prepare_run, record_run_attempt, resolve_run
+from trackmaniarl.experiments.graph_iqn import (
     IncidentRecoveryOnlyDiscreteValueLearner,
 )
-from trackmaniarl.trackmania.environment import (
+from trackmaniarl.trackmania.environment.openplanet import (
     OpenPlanetEnvironmentFactory,
     TrackmaniaEnvironmentConfig,
 )
+from trackmaniarl.trackmania.features.graph.recovery import BoundaryGraphFeaturePipelineV5
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
+from trackmaniarl.trackmania.models.graph.recovery import IncidentGatedTrackGnnSimbaEncoderV6
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,12 +117,8 @@ def _require_source_architecture(
     """Validate and strictly restore the complete source policy."""
 
     outer = run.checkpoint_codec.load(checkpoint)
-    source = _training_learner_state(outer)
-    compatible = {
-        learner.model.architecture_fingerprint(),
-        learner.model.legacy_architecture_fingerprint(),
-    }
-    if source.get("architecture_fingerprint") not in compatible:
+    source = training_learner_state(outer)
+    if source.get("architecture_fingerprint") != learner.model.architecture_fingerprint():
         raise ValueError(
             "recovery source checkpoint architecture does not match the configured model"
         )
@@ -157,7 +154,7 @@ def _build_context(
 
 def _fine_tune_spec(config: Path, checkpoint: Path) -> RunSpec:
     source = RunSpec.from_yaml(config)
-    initialized = _with_model_initialization_checkpoint(source, checkpoint)
+    initialized = with_model_initialization(source, checkpoint)
     return _new_attempt_spec(config, initialized, argparse.Namespace())
 
 

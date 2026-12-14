@@ -10,7 +10,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.observability.provenance import validate_source_snapshot
 
 
@@ -32,6 +32,32 @@ class ArtifactRef(BaseModel):
         return path
 
 
+class TrainingEvidence(BaseModel):
+    """Checkpoint identity captured by the evaluator before its first trial."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    training_run_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    training_seed: int = Field(ge=0)
+    updates: int = Field(ge=0)
+    transitions: int = Field(ge=0)
+    evaluated_policy_version: int | None = Field(default=None, ge=0)
+    run_fingerprint: str = Field(min_length=1)
+    training_completed: StrictBool = False
+
+    @property
+    def policy_updates(self) -> int:
+        """Promoted policies can predate the trainer counters saved with them."""
+        return (
+            self.updates if self.evaluated_policy_version is None else self.evaluated_policy_version
+        )
+
+    @model_validator(mode="after")
+    def _check_policy_version(self) -> TrainingEvidence:
+        if self.policy_updates > self.updates:
+            raise ValueError("evaluated policy version exceeds trainer updates")
+        return self
+
+
 class BenchmarkRun(BaseModel):
     """Expected identity, trial budget, and artifacts for one evaluation."""
 
@@ -39,6 +65,8 @@ class BenchmarkRun(BaseModel):
     run_id: str = Field(min_length=1)
     map_id: str = Field(min_length=1)
     map_uid: str = Field(min_length=1)
+    training_run_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    planned_run_id: str | None = None
     training_seed: StrictInt | None = Field(ge=0)
     timeout_s: float = Field(gt=0, strict=True, allow_inf_nan=False)
     expected_trials: StrictInt = Field(gt=0)
@@ -60,6 +88,7 @@ class BenchmarkTrial(BaseModel):
     finished: StrictBool
     finish_time_s: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     progress_pct: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    peak_progress_pct: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
     crashed: StrictBool | None = None
     steps: int | None = Field(default=None, ge=0)
     collision_signal_observed_steps: int | None = Field(default=None, ge=0)
@@ -116,9 +145,21 @@ class BenchmarkTrial(BaseModel):
         return self
 
 
-def _verify_manifest(run: BenchmarkRun, paths: dict[str, Path], payload: dict[str, Any]) -> None:
+def evaluation_protocol_fingerprint(spec: RunSpec) -> str:
+    """Hash the planned policy, preprocessing, environment and measurement settings."""
+    config = spec.model_dump(mode="json", include={"components", "evaluation", "training"})
+    components = config["components"]
+    for key in ("logger", "additional_loggers", "sampler", "replay_store"):
+        components.pop(key)
+    # Evaluation RNG is independent of the checkpoint's training identity.
+    components["learner"]["kwargs"].pop("seed", None)
+    canonical = json.dumps(config, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def _verify_manifest(run: BenchmarkRun, paths: dict[str, Path], payload: dict[str, Any]) -> str:
     """Bind the registry to the benchmark's persisted configuration and reward asset."""
-    from trackmaniarl.trackmania.reward_points import load_reward_asset
+    from trackmaniarl.trackmania.reward.points import load_reward_asset
 
     manifest = json.loads(paths["config"].read_text("utf-8"))
     if not isinstance(manifest, dict) or not isinstance(manifest.get("config"), dict):
@@ -131,7 +172,6 @@ def _verify_manifest(run: BenchmarkRun, paths: dict[str, Path], payload: dict[st
     if (
         manifest.get("run_id") != spec.run_id
         or run.run_id != spec.run_id
-        or spec.seed != run.training_seed
         or (item.id, item.expected_map_uid) != (run.map_id, run.map_uid)
         or suite.trials_per_map != run.expected_trials
         or payload.get("suite") != {"name": suite.name, "version": suite.version}
@@ -156,12 +196,46 @@ def _verify_manifest(run: BenchmarkRun, paths: dict[str, Path], payload: dict[st
         and assets[0].get("plugin_protocol_version") == payload["plugin_protocol_version"]
     ):
         raise ValueError("benchmark evaluation asset or plugin protocol differs")
+    return evaluation_protocol_fingerprint(spec)
 
 
-def _check_provenance(run: BenchmarkRun, root: Path, payload: dict[str, Any]) -> list[str]:
+def _check_training(
+    run: BenchmarkRun, training: Any, requirements: tuple[int | None, str | None]
+) -> list[str]:
+    final_budget, planned_fingerprint = requirements
     missing: list[str] = []
     if run.training_seed is None:
         missing.append("training_seed")
+    if training is None and (final_budget is not None or planned_fingerprint is not None):
+        raise ValueError("final checkpoint requires training evidence")
+    if training is None or run.training_run_id is None:
+        missing.append("training_lineage")
+    if training is not None:
+        evidence = TrainingEvidence.model_validate(training)
+        if (
+            run.training_run_id is not None and evidence.training_run_id != run.training_run_id
+        ) or (run.training_seed is not None and evidence.training_seed != run.training_seed):
+            raise ValueError(
+                "registered training identity or seed differs from evaluated checkpoint"
+            )
+        if planned_fingerprint is not None and evidence.run_fingerprint != planned_fingerprint:
+            raise ValueError("training fingerprint differs from the planned condition")
+        if final_budget is not None and (
+            not evidence.training_completed
+            or evidence.transitions < final_budget
+            or evidence.policy_updates != evidence.updates
+        ):
+            raise ValueError("final checkpoint differs from planned training budget or policy")
+        if evidence.policy_updates == 0:
+            missing.append("optimizer_updates")
+    return missing
+
+
+def _check_provenance(
+    run: BenchmarkRun, root: Path, payload: dict[str, Any]
+) -> tuple[list[str], str | None]:
+    missing: list[str] = []
+    protocol = None
     paths: dict[str, Path] = {}
     for name in ("config", "checkpoint", "source_snapshot", "map_asset", "attempts"):
         artifact = getattr(run, name)
@@ -192,26 +266,38 @@ def _check_provenance(run: BenchmarkRun, root: Path, payload: dict[str, Any]) ->
             raise ValueError("registered configuration must be a mapping")
         config = document.get("config", document)
         if not isinstance(config, dict) or type(config.get("seed")) is not int:
-            raise ValueError("registered configuration must contain its integer training seed")
-        if run.training_seed is not None and config["seed"] != run.training_seed:
-            raise ValueError("declared training seed differs from registered configuration")
+            raise ValueError("registered configuration must contain its integer evaluation seed")
         if config is document:
             missing.append("benchmark_manifest")
         elif "map_asset" in paths:
-            _verify_manifest(run, paths, payload)
-    return missing
+            protocol = _verify_manifest(run, paths, payload)
+    return missing, protocol
 
 
-def load_benchmark_trials(run: BenchmarkRun, root: Path) -> tuple[list[BenchmarkTrial], list[str]]:
+def load_benchmark_trials(  # noqa: PLR0913 - independent optional checks on a public API
+    run: BenchmarkRun,
+    root: Path,
+    *,
+    final_budget: int | None = None,
+    planned_fingerprint: str | None = None,
+    planned_protocol: str | None = None,
+) -> tuple[list[BenchmarkTrial], list[str]]:
     """Return all trials and the names of missing provenance records.
 
     Artifact paths are resolved relative to root. Invalid or inconsistent records
-    raise ValueError. Require an empty list of gaps for a fully documented run.
+    raise ValueError. A final budget requires the latest policy and at least
+    that many training transitions. Require no gaps for a fully documented run.
     """
     path = run.evaluation.verify(root)
     payload = json.loads(path.read_text("utf-8"))
     missing = _check_evaluation_binding(run, payload)
-    missing.extend(_check_provenance(run, root, payload))
+    missing.extend(
+        _check_training(run, payload.get("training"), (final_budget, planned_fingerprint))
+    )
+    gaps, protocol = _check_provenance(run, root, payload)
+    if planned_protocol is not None and protocol != planned_protocol:
+        raise ValueError("evaluation protocol differs from the planned condition")
+    missing.extend(gaps)
     trials = [BenchmarkTrial.model_validate(row) for row in payload["trials"]]
     if len({(t.map_id, t.map_uid) for t in trials}) > 1:
         raise ValueError("mixed-map evaluation artifacts are unsupported; use a single-map suite")

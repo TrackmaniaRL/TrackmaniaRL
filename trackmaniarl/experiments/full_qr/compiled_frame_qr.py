@@ -21,7 +21,7 @@ from trackmaniarl.algorithms.value_based.updater import (
     _ForwardStep,
     _LossStep,
 )
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
 from trackmaniarl.core.data import PriorityUpdate, TrainingBatch
 from trackmaniarl.core.pytree import tree_map
 from trackmaniarl.models.composite import CompositeValueModel

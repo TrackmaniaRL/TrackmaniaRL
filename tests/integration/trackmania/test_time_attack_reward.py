@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from enum import Enum, auto
 
 import numpy as np
 import pytest
 
 from trackmaniarl.trackmania.reward import RewardResult, TrajectoryReward
-from trackmaniarl.trackmania.reward_config import RewardConfig
-from trackmaniarl.trackmania.reward_types import TransitionInput
+from trackmaniarl.trackmania.reward.config import RewardConfig
+from trackmaniarl.trackmania.reward.types import TransitionInput
 
 _ORIGIN = np.zeros(3, dtype=np.float32)
 _SHORT_TRAJECTORY = np.array([[0, 0, 0], [1, 0, 0]], dtype=np.float32)
@@ -53,6 +54,21 @@ def test_time_attack_reward_is_bounded_and_ranks_finish_times() -> None:
     assert target.time_attack_terminal_reward > slow.time_attack_terminal_reward
     assert (slow.reward, target.reward, fast.reward) == pytest.approx((6.6, 30.0, 31.0))
     assert slow.terminal_reward == target.terminal_reward == fast.terminal_reward == 1.0
+
+    # Isolate the finish terms of the 245k REDQ profile from dense step rewards.
+    profile = replace(
+        config, finish_reward=70.0, time_attack_target_s=35.0, time_attack_linear_scale=2.0
+    )
+    reward = _time_attack_reward(profile)
+    for seconds, expected in ((35, 70), (60, 20), (69.95, 0.1), (70, 0), (136.35, 0)):
+        result = _finish_at(reward, seconds * 1_000)
+        assert result.terminated
+        assert result.reason == "finished"
+        assert result.terminal_reward == 70.0
+        assert result.time_attack_terminal_reward == pytest.approx(expected - 70)
+        assert result.reward == pytest.approx(expected), seconds
+    untimed = _time_attack_reward(replace(profile, time_attack_linear_scale=0.0))
+    assert _finish_at(untimed, 136_350.0).reward == 70.0
 
 
 def test_race_time_limit_is_a_penalized_terminal_transition() -> None:

@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 import torch
 
+from tests.unit.core._replay_boundary_cases import assert_rejected_restore
 from trackmaniarl.core.data import BatchRequest, Transition
 from trackmaniarl.core.replay import InMemoryReplayStore, _n_step_transition
 from trackmaniarl.core.replay.n_step import _NStepInput
@@ -127,7 +128,16 @@ def test_columnar_n_step_randomized_parity_after_interleaved_ring_writes() -> No
         _assert_n_step_parity(store, request)
 
 
-def test_replay_snapshot_is_immutable_after_ring_overwrite() -> None:
+def test_replay_snapshot_is_immutable_after_ring_overwrite(subtests: pytest.Subtests) -> None:
+    with subtests.test("invalid state leaves ring unchanged"):
+        assert_rejected_restore()
+    with subtests.test("structured scalar columns are owned"):
+        records = InMemoryReplayStore(2)
+        value = np.array((3,), dtype=[("x", "i4")])
+        records.append(Transition(value, 0, 1.0, value, True, False))
+        for row in (records.get([0])[0], records.materialize_n_step([0], BatchRequest(1))[0][0]):
+            row.observation["x"] = 88
+            assert int(records.get([0])[0].observation["x"]) == 3
     store = InMemoryReplayStore(capacity=2)
     store.append(_transition(0))
     store.append(_transition(1))

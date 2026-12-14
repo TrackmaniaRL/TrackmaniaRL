@@ -5,13 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from trackmaniarl.core.checkpoint_milestones import CheckpointProgress, preserve_milestones
-from trackmaniarl.core.checkpoints import prune_checkpoint_family
-from trackmaniarl.core.evaluation_checkpoint import (
+from trackmaniarl.core.checkpoints.evaluation import (
     create_evaluation_snapshot,
     prune_evaluation_snapshots,
 )
-from trackmaniarl.core.spec import TrainingSpec
+from trackmaniarl.core.checkpoints.milestones import CheckpointProgress, preserve_milestones
+from trackmaniarl.core.checkpoints.schema import prune_checkpoint_family
+from trackmaniarl.core.config.spec import TrainingSpec
 
 
 def _snapshot(run_dir: Path, checkpoint: Path, keep: int | None) -> Path:

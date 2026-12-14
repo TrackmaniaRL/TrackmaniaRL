@@ -7,18 +7,19 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import numpy as np
 
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.trackmania.actions import BRAKE_TAP_TABLE_N_STEER
-from trackmaniarl.trackmania.assets import (
-    BoundaryRecordingRequest,
-    TrajectoryRecordingRequest,
-    record_boundary,
-    record_trajectory,
-)
 from trackmaniarl.trackmania.control import GamepadController
+from trackmaniarl.trackmania.control.steering import (
+    SteeringCurve,
+    SteeringMeasurement,
+    distinct_steering_levels,
+    measure_steering_curve,
+)
 from trackmaniarl.trackmania.demonstrations import (
     Demonstration,
     DemonstrationSessionConfig,
@@ -28,21 +29,21 @@ from trackmaniarl.trackmania.demonstrations import (
     save_demonstration,
     validate_recording_quality,
 )
-from trackmaniarl.trackmania.environment import (
+from trackmaniarl.trackmania.demonstrations.ghost import GhostAssetRequest, build_ghost_assets
+from trackmaniarl.trackmania.environment.openplanet import (
     OpenPlanetEnvironmentFactory,
     TrackmaniaEnvironmentConfig,
 )
 from trackmaniarl.trackmania.geometry import BoundaryGeometry, build_geometry_asset
-from trackmaniarl.trackmania.geometry_types import GeometryBuildRequest
-from trackmaniarl.trackmania.ghost_import import GhostAssetRequest, build_ghost_assets
-from trackmaniarl.trackmania.session import OpenPlanetSessionClient
-from trackmaniarl.trackmania.steering_curve import (
-    SteeringCurve,
-    SteeringMeasurement,
-    distinct_steering_levels,
-    measure_steering_curve,
+from trackmaniarl.trackmania.geometry.recording import (
+    BoundaryRecordingRequest,
+    TrajectoryRecordingRequest,
+    record_boundary,
+    record_trajectory,
 )
-from trackmaniarl.trackmania.telemetry import (
+from trackmaniarl.trackmania.geometry.types import GeometryBuildRequest
+from trackmaniarl.trackmania.openplanet_client.session import OpenPlanetSessionClient
+from trackmaniarl.trackmania.openplanet_client.telemetry import (
     OpenPlanetClient,
     OpenPlanetClientConfig,
 )
@@ -74,7 +75,7 @@ def _trackmania_factory(config_path: Path) -> OpenPlanetEnvironmentFactory:
     spec = RunSpec.from_yaml(config_path)
     component = spec.components.environment
     expected = "trackmaniarl.trackmania.environment:OpenPlanetEnvironmentFactory"
-    vision = "trackmaniarl.trackmania.vision_environment:VisionEnvironmentFactory"
+    vision = "trackmaniarl.trackmania.vision.environment:VisionEnvironmentFactory"
     if component is None or component.class_path not in {expected, vision}:
         raise ValueError("command requires the first-party TrackMania environment")
     kwargs = dict(component.kwargs)
@@ -164,9 +165,11 @@ def _save_session_demonstrations(
     output: Path, demonstrations: list[Demonstration], max_gap_s: float
 ) -> None:
     kept = reject_outliers(demonstrations, max_gap_s=max_gap_s)
+    session = uuid4().hex
     for rank, demonstration in enumerate(kept, start=1):
         path = save_demonstration(
-            output / f"demo-{rank:02d}-{demonstration.finish_time_s:.3f}s", demonstration
+            output / f"demo-{rank:02d}-{demonstration.finish_time_s:.3f}s-{session}.npz",
+            demonstration,
         )
         print(f"Saved demonstration: {path} ({len(demonstration.actions)} transitions)")
     discarded = len(demonstrations) - len(kept)

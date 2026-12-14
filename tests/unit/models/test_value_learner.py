@@ -15,8 +15,9 @@ from tests.unit._composite_value_fixtures import (
     _value_model,
 )
 from trackmaniarl.algorithms.value_based import DiscreteValueLearner
-from trackmaniarl.algorithms.value_based.update_helpers import PriorityInputs
-from trackmaniarl.experiments.graph_iqn_v6 import IncidentGatedTrackGnnSimbaEncoderV6
+from trackmaniarl.algorithms.value_based.diagnostics import PriorityInputs
+from trackmaniarl.algorithms.value_based.targets import rescale_value
+from trackmaniarl.algorithms.value_based.updater import ValueUpdater
 from trackmaniarl.models.composite import CompositeModules, CompositeValueModel
 from trackmaniarl.models.contracts import (
     RiskDistortion,
@@ -36,6 +37,7 @@ from trackmaniarl.models.strategies import (
     ScalarValueStrategy,
 )
 from trackmaniarl.models.temporal import IdentityTemporalCore
+from trackmaniarl.trackmania.models.graph.recovery import IncidentGatedTrackGnnSimbaEncoderV6
 
 
 @dataclass(frozen=True)
@@ -115,12 +117,53 @@ def _assert_selected_action_priorities_use_quantile_axis(kind: str) -> None:
     assert priorities == pytest.approx(_expected_priorities(case))
 
 
-def test_selected_action_priorities_use_the_quantile_axis_for_every_strategy() -> None:
+def _assert_mixed_bootstrap_priorities(kind: str, *, rescale: bool) -> None:
+    learner = DiscreteValueLearner(
+        _value_model(kind), value_rescaling=rescale, diagnostics_interval_updates=1
+    )
+    learner.setup({"seed": 7})
+    batch = replace(
+        _batch(2),
+        terminated=torch.tensor([True, False]),
+        truncated=torch.tensor([False, True]),
+        bootstrap_discounts=torch.tensor([0.0, 0.9]),
+    )
+    batch.next_observations[0] = torch.nan
+    invalid = replace(
+        batch,
+        terminated=batch.truncated,
+        truncated=batch.terminated,
+        bootstrap_discounts=batch.bootstrap_discounts.flip(0),
+    )
+    snapshot = _learner_snapshot(learner)
+    with pytest.raises(ValueError, match="priorities must be finite"):
+        learner.update(invalid)
+    _assert_learner_unchanged(learner, snapshot)
+
+    updater = ValueUpdater(learner)
+    step = updater._forward_step(updater._batch_step(batch))
+    expected = rescale_value(batch.rewards[0]) if rescale else batch.rewards[0]
+    torch.testing.assert_close(step.targets[0], expected.expand_as(step.targets[0]))
+    metrics, priorities = learner.update(batch)
+    assert torch.isfinite(
+        torch.tensor([*priorities.priorities, metrics["debug/q_target_mean"]])
+    ).all()
+
+
+def test_priorities_require_matching_ids_and_valid_bootstrap_values(
+    subtests: pytest.Subtests,
+) -> None:
+    with subtests.test(case="bad priority IDs abort before backward"):
+        _check_priority_id_guard()
     for kind in ("scalar", "qr", "iqn", "fqf"):
-        _assert_selected_action_priorities_use_quantile_axis(kind)
+        with subtests.test(head=kind, case="quantile axis"):
+            _assert_selected_action_priorities_use_quantile_axis(kind)
+        for rescale in (False, True):
+            with subtests.test(head=kind, case="terminal and truncated", rescale=rescale):
+                _assert_mixed_bootstrap_priorities(kind, rescale=rescale)
 
 
-def test_invalid_priority_ids_abort_before_backward_or_optimizer_step() -> None:
+def _check_priority_id_guard() -> None:
     learner = DiscreteValueLearner(_scalar_model())
     learner.setup({"seed": 7})
     batch = _sequence_batch()
@@ -145,14 +188,26 @@ def test_fqf_uses_dedicated_fraction_optimizer() -> None:
             LearnedFractionStrategy(6, fraction_count=4),
         )
     )
-    learner = DiscreteValueLearner(model, fraction_learning_rate=1e-4)
+    learner = DiscreteValueLearner(model, fraction_learning_rate=1e-4, execution={"device": "cpu"})
     learner.setup({"seed": 7})
+    learner.scaler = torch.amp.GradScaler("cpu", enabled=True)
     proposal_before = model.strategy.proposal.weight.detach().clone()
     encoder_before = model.encoder.network[0].weight.detach().clone()
     learner.update(_batch())
     assert learner.fraction_optimizer is not None
     assert not torch.equal(model.strategy.proposal.weight, proposal_before)
     assert not torch.equal(model.encoder.network[0].weight, encoder_before)
+    for parameter in (model.strategy.proposal.weight, model.encoder.network[0].weight):
+        before = deepcopy(model.state_dict())
+        with (
+            parameter.register_hook(lambda grad: torch.full_like(grad, torch.inf)),
+            pytest.raises(FloatingPointError, match="AMP gradient overflow"),
+        ):
+            learner.update(_batch())
+        assert learner.update_count == 1
+        torch.testing.assert_close(model.state_dict(), before, rtol=0, atol=0)
+        for optimizer in (learner.optimizer, learner.fraction_optimizer):
+            assert all(state["step"].item() == 1 for state in optimizer.state.values())
 
 
 def test_random_quantile_upper_cvar_uses_partial_interval_mass() -> None:
@@ -192,14 +247,11 @@ def _evaluated_checkpoint_case() -> _EvaluatedCheckpointCase:
 
 
 def _assert_checkpoint_models(case: _EvaluatedCheckpointCase) -> None:
-    expected_modules = case.learner._module_state_from_flat(case.evaluated)
-    for module_name, module_state in expected_modules.items():
-        for name, expected in module_state.items():
+    for key, expected in case.evaluated.items():
+        module_name, name = key.split(".", 1)
+        for network in ("online", "target"):
             torch.testing.assert_close(
-                case.checkpoint["online"][module_name][name], expected, rtol=0.0, atol=0.0
-            )
-            torch.testing.assert_close(
-                case.checkpoint["target"][module_name][name], expected, rtol=0.0, atol=0.0
+                case.checkpoint[network][module_name][name], expected, rtol=0.0, atol=0.0
             )
 
 
@@ -228,7 +280,7 @@ def test_iqn_builds_resumable_exact_evaluated_policy_checkpoint() -> None:
     _assert_restored_policy(restored, case.evaluated)
 
 
-def test_tensor_only_fingerprint_allows_policy_weights_but_not_exact_resume() -> None:
+def test_changed_encoder_settings_reject_policy_weights_and_exact_resume() -> None:
     model = CompositeValueModel(
         CompositeModules(
             IncidentGatedTrackGnnSimbaEncoderV6(),
@@ -240,12 +292,14 @@ def test_tensor_only_fingerprint_allows_policy_weights_but_not_exact_resume() ->
     learner = DiscreteValueLearner(model)
     learner.setup({"seed": 7})
     checkpoint = deepcopy(learner.state_dict())
-    checkpoint["architecture_fingerprint"] = model.legacy_architecture_fingerprint()
-    before = deepcopy(model.state_dict())
+    encoder = model.encoder
+    assert isinstance(encoder, IncidentGatedTrackGnnSimbaEncoderV6)
+    encoder.incident_memory_onset += 0.01
     with torch.no_grad():
         next(model.parameters()).add_(1)
+    before = deepcopy(model.state_dict())
     with pytest.raises(ValueError, match="architecture fingerprint"):
         learner.load_state_dict(checkpoint)
-    with pytest.warns(RuntimeWarning, match="cannot verify non-tensor"):
+    with pytest.raises(ValueError, match="architecture fingerprint"):
         learner.load_policy_state_dict(checkpoint)
     _assert_model_state_equal(model, before)

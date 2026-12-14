@@ -6,45 +6,53 @@ import numpy as np
 import pytest
 import torch
 
-from trackmaniarl.core.collector import EpisodeCollector
-from trackmaniarl.core.data import Transition
+from trackmaniarl.core.collection.collector import EpisodeCollector
+from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.replay.store import InMemoryReplayStore
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
 
 
 class ReusingEnvironment:
-    def __init__(self, *, tensor: bool) -> None:
-        self.buffer = torch.zeros(1) if tensor else np.zeros(1, dtype=np.float32)
+    def __init__(self, root: str) -> None:
+        self.root = root
+        self.buffer: dict[str, torch.Tensor | np.ndarray] = {
+            "numpy": np.zeros(1, dtype=np.float32),
+            "torch": torch.zeros(1),
+        }
 
     def reset(self, *, seed: int | None = None) -> tuple[Any, dict[str, Any]]:
-        self.buffer[...] = 0
-        return self.buffer, {}
+        for leaf in self.buffer.values():
+            leaf[...] = 0
+        return self.buffer.get(self.root, self.buffer), {}
 
     def step(self, action: Any) -> tuple[Any, float, bool, bool, dict[str, Any]]:
-        self.buffer[...] += 1
-        return self.buffer, 1.0, False, False, {}
-
-
-class IdentityPipeline:
-    def transform_observation(self, value: Any) -> Any:
-        return value
+        for leaf in self.buffer.values():
+            leaf += 1
+        return self.buffer.get(self.root, self.buffer), 1.0, False, False, {}
 
 
 class ZeroPolicy:
-    def act(self, observation: Any) -> int:
+    def act(self, observation: Any, mode: PolicyMode = PolicyMode.ONLINE) -> int:
         return 0
 
 
-def _assert_transition_values(transitions: list[Transition]) -> None:
-    assert len(transitions) == 2
-    for index, item in enumerate(transitions):
-        assert float(item.observation[0]) == index
-        assert float(item.next_observation[0]) == index + 1
-
-
-@pytest.mark.parametrize("kind", ["numpy", "torch"])
-def test_episode_collector_snapshots_before_environment_mutates_buffer(kind: str) -> None:
-    store = InMemoryReplayStore(10)
-    EpisodeCollector(store, IdentityPipeline(), ZeroPolicy()).collect(
-        ReusingEnvironment(tensor=kind == "torch"), "episode", 2
-    )
-    _assert_transition_values(store.get(store.available_ids()))
+def test_episode_collector_snapshots_before_environment_mutates_buffer(
+    subtests: pytest.Subtests,
+) -> None:
+    for root in ("numpy", "torch", "mapping"):
+        with subtests.test(root=root):
+            store = InMemoryReplayStore(2)
+            environment = ReusingEnvironment(root)
+            EpisodeCollector(store, IdentityFeaturePipeline(), ZeroPolicy()).collect(
+                environment, "episode", 2
+            )
+            environment.reset()
+            transitions = store.get(store.available_ids())
+            assert len(transitions) == 2
+            for index, item in enumerate(transitions):
+                for values, expected in (
+                    (item.observation, index),
+                    (item.next_observation, index + 1),
+                ):
+                    leaves = values.values() if isinstance(values, dict) else (values,)
+                    assert all(float(leaf[0]) == expected for leaf in leaves)

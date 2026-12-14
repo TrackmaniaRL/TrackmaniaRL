@@ -20,8 +20,8 @@ from tests.integration.runtime.test_distributed_submission import (
     _submit,
 )
 from trackmaniarl.core.replay import PrioritizedSampler
-from trackmaniarl.distributed.actor_metrics import summarize_episode
-from trackmaniarl.distributed.coordinator import Coordinator
+from trackmaniarl.distributed.actor.metrics import summarize_episode
+from trackmaniarl.distributed.coordinator.service import Coordinator
 from trackmaniarl.distributed.protocol import transition_to_wire
 
 _EPISODE_ID = "actor/session/episode"

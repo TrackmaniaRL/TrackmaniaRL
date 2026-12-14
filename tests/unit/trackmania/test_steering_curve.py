@@ -4,12 +4,15 @@ import numpy as np
 import pytest
 
 from trackmaniarl.trackmania.actions import BRAKE_TAP_TABLE_N_STEER
-from trackmaniarl.trackmania.steering_curve import (
+from trackmaniarl.trackmania.control.steering import (
     INPUT_STEER_INDEX,
     SteeringMeasurement,
     measure_steering_curve,
 )
-from trackmaniarl.trackmania.telemetry import DEFAULT_TELEMETRY_FIELD_COUNT, TelemetryFrame
+from trackmaniarl.trackmania.openplanet_client.telemetry import (
+    DEFAULT_TELEMETRY_FIELD_COUNT,
+    TelemetryFrame,
+)
 
 DEFAULT_LEVELS = np.linspace(-1.0, 1.0, BRAKE_TAP_TABLE_N_STEER)
 
