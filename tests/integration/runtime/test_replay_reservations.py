@@ -16,6 +16,7 @@ from tests.integration.runtime.distributed_runtime_support import (
     _DISTRIBUTED_TOKEN,
     _Context,
     _resolved_run,
+    tag_policy_generation,
 )
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.replay import InMemoryReplayStore
@@ -29,7 +30,15 @@ from trackmaniarl.distributed.protocol import PROTOCOL_VERSION, transition_to_wi
 
 def _row(i: int, *, terminal: bool = False, demo: bool = False) -> Transition:
     return Transition(
-        i, 0, 1.0, i + 1, terminal, False, {"is_demo": demo}, "demo" if demo else "A/s/0", i
+        i,
+        0,
+        1.0,
+        i + 1,
+        terminal,
+        False,
+        {"is_demo": demo, "policy_version": 0},
+        "demo" if demo else "A/s/0",
+        i,
     )
 
 
@@ -67,6 +76,7 @@ def _submit(coordinator: Coordinator, sequence: int, rows: list[Transition]) -> 
         "evaluations": [],
         "evaluation_snapshot": b"",
     }
+    tag_policy_generation(coordinator, data)
     context = cast(Any, _Context("Bearer " + _DISTRIBUTED_TOKEN))
     response = coordinator._submit(BytesValue(value=coordinator.codec.encode(data)), context)
     assert coordinator.codec.decode(response.value)["accepted"]
@@ -125,7 +135,7 @@ def test_pipeline_demo_flags_count_toward_capacity_before_ack(tmp_path: Path) ->
             c.run.feature_pipeline, "replay_info", create=True, return_value={"is_demo": True}
         ),
     ):
-        rows = [replace(_row(i), info={}) for i in range(2)]
+        rows = [replace(_row(i), info={"policy_version": 0}) for i in range(2)]
         with pytest.raises(RuntimeError, match=r"INVALID_ARGUMENT.*protect demonstration"):
             _submit(c, 0, rows)
         assert not c.journal.has_history()

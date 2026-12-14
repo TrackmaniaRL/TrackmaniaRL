@@ -123,23 +123,9 @@ def history_ids(
     if sequence_length < 1:
         raise ValueError("sequence_length must be positive")
     with store._lock:
-        if not store.contains(transition_id):
+        result = _predecessor_ids_locked(store, transition_id, sequence_length)
+        if not result:
             return []
-        result: list[TransitionId] = []
-        candidate = transition_id
-        for _ in range(sequence_length):
-            if not store.contains(candidate):
-                break
-            result.append(candidate)
-            slot = candidate % store.capacity
-            previous = int(store._previous_ids[slot])
-            # Old checkpoints may contain a rejected edge in one direction.
-            if (
-                not store.contains(previous)
-                or int(store._next_ids[previous % store.capacity]) != candidate
-            ):
-                break
-            candidate = previous
         result.reverse()
         return [result[0]] * (sequence_length - len(result)) + result
 

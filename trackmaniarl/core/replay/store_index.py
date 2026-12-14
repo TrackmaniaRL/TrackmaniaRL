@@ -132,19 +132,23 @@ def _episode_step(
     return transition_id
 
 
-def _release_completed_episode(store: InMemoryReplayStore, episode_code: int) -> None:
+def has_complete_prefix(store: InMemoryReplayStore, episode_code: int) -> bool:
+    """Only contiguous, unprotected steps can share one deduplication marker."""
     terminal_step = store._episode_terminal_steps.get(episode_code)
     if terminal_step is None or episode_code in store._completed_prefixes:
-        return
+        return False
     steps = store._episode_steps[episode_code]
     if len(steps) != terminal_step + 1:
-        return
+        return False
     # Protected steps may be moved independently of their neighbours on wrap.
-    # Completed ordinary episodes need only their terminal marker for deduplication.
-    if all(
+    return all(
         step in steps and not store._demo_flags[steps[step] % store.capacity]
         for step in range(terminal_step + 1)
-    ):
+    )
+
+
+def _release_completed_episode(store: InMemoryReplayStore, episode_code: int) -> None:
+    if has_complete_prefix(store, episode_code):
         # A local producer may later append a disconnected fragment. Keep
         # the completed range independent of any new sparse step index.
         store._completed_prefixes[episode_code] = store._episode_terminal_steps.pop(episode_code)

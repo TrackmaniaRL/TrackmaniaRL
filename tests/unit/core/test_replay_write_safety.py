@@ -118,16 +118,16 @@ def _check_evicted_step_lifetime(order: tuple[int, int]) -> None:
     assert not restored.contains_episode_step("run", order[0])
 
 
-def test_old_checkpoint_still_rebuilds_complete_episode_from_resident_steps() -> None:
-    store = InMemoryReplayStore(2)
-    store.append(replace(_row(0), terminated=True))
-    snapshot = store.state_dict()
-    snapshot.pop("completed_prefixes", None)
-    snapshot.pop("evicted_endpoints", None)
-    restored = InMemoryReplayStore(2)
-    restored.load_state_dict(snapshot)
-    with pytest.raises(ValueError, match="duplicate"):
-        restored.append(_row(0))
+def test_missing_completed_prefix_is_rejected_without_replacing_live_replay() -> None:
+    source = InMemoryReplayStore(2)
+    source.append(replace(_row(0), terminated=True))
+    snapshot = source.state_dict()
+    snapshot["completed_prefixes"] = {}
+    target = InMemoryReplayStore(2)
+    target.append(_row(7))
+    with pytest.raises(ValueError, match="missing a completed episode prefix"):
+        target.load_state_dict(snapshot)
+    assert target.get([0]) == [_row(7)]
 
 
 def test_rejected_override_and_mixed_numbering_restore_are_atomic() -> None:
@@ -192,6 +192,6 @@ def test_pending_paces_are_bounded_and_do_not_evict_resident_labels() -> None:
         assert active.sampling_pace_s(3) == 32.0
         _assert_roundtrip(active)
 
-    old = InMemoryReplayStore(3)
-    old.load_state_dict({**state, "episode_sampling_paces": {str(i): 1.0 for i in range(20)}})
-    assert list(old.state_dict()["episode_sampling_paces"]) == ["17", "18", "19"]
+    oversized = {**state, "episode_sampling_paces": {str(i): 1.0 for i in range(4)}}
+    with pytest.raises(ValueError, match="too many pending pace labels"):
+        InMemoryReplayStore(3).load_state_dict(oversized)

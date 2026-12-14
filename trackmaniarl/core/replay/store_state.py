@@ -10,7 +10,8 @@ import numpy as np
 
 from trackmaniarl.core.pytree import tree_snapshot
 from trackmaniarl.core.replay.store_checkpoint_validation import validate_links, validate_snapshot
-from trackmaniarl.core.replay.store_pace import remember_pace, validate_episode_sampling_paces
+from trackmaniarl.core.replay.store_index import has_complete_prefix
+from trackmaniarl.core.replay.store_pace import validate_episode_sampling_paces
 from trackmaniarl.core.replay.store_support import _is_demo, _TreeColumns
 from trackmaniarl.core.replay.store_validation import replay_index
 
@@ -26,6 +27,9 @@ _BASE_STATE_FIELDS = frozenset(
         "size",
         "next_index",
         "episode_names",
+        "episode_sampling_paces",
+        "completed_prefixes",
+        "evicted_endpoints",
         "next_overrides",
         "info",
     }
@@ -151,7 +155,6 @@ def _validate_state(state: Mapping[str, Any]) -> None:
     state_format = state["format"]
     if state_format != _STATE_FORMAT:
         raise ValueError(f"unsupported replay checkpoint format: {state['format']!r}")
-    _require_fields(state, frozenset({"episode_sampling_paces"}), "replay checkpoint")
     validate_episode_sampling_paces(state["episode_sampling_paces"])
     if int(state["size"]):
         _require_fields(state, _POPULATED_STATE_FIELDS, "populated replay checkpoint")
@@ -217,10 +220,13 @@ def _restore_metadata(store: InMemoryReplayStore, state: Mapping[str, Any]) -> N
     store._episode_names = {int(code): str(name) for code, name in names.items()}
     store._episode_codes_by_name = {name: code for code, name in store._episode_names.items()}
     store._next_episode_code = max(store._episode_names, default=-1) + 1
-    raw_paces = state["episode_sampling_paces"]
-    paces = cast(Mapping[str, float], raw_paces)
-    for episode_id, pace in paces.items():
-        remember_pace(store, episode_id, pace)
+    for episode_id, pace in state["episode_sampling_paces"].items():
+        if episode_id in store._episode_codes_by_name:
+            store._episode_sampling_paces[episode_id] = pace
+        else:
+            store._pending_paces[episode_id] = pace
+            if len(store._pending_paces) > state["capacity"]:
+                raise ValueError("Replay checkpoint has too many pending pace labels")
     # The caller may retain and mutate the checkpoint after restoration.
     store._next_overrides = tree_snapshot(state["next_overrides"])
     store._info = tree_snapshot(state["info"])
@@ -254,7 +260,7 @@ def _rebuild_row_indexes(store: InMemoryReplayStore) -> None:
 
 def _restore_episode_boundaries(store: InMemoryReplayStore, state: Mapping[str, Any]) -> None:
     """Rebuild completed ranges and sparse episodes whose endpoint left the ring."""
-    prefixes = state.get("completed_prefixes")
+    prefixes = state["completed_prefixes"]
     if not isinstance(prefixes, Mapping):
         raise ValueError("Replay completed_prefixes must be a mapping")
     available_evictions = store._next_index - store._size
@@ -266,9 +272,9 @@ def _restore_episode_boundaries(store: InMemoryReplayStore, state: Mapping[str, 
         available_evictions -= _restore_completed_episode(store, code, endpoint)
         if available_evictions < 0:
             raise ValueError("Completed replay episodes exceed the available history")
-    _restore_evicted_endpoints(store, state.get("evicted_endpoints"), available_evictions)
-    for code in tuple(store._episode_terminal_steps):
-        store._release_completed_episode(code)
+    _restore_evicted_endpoints(store, state["evicted_endpoints"], available_evictions)
+    if any(has_complete_prefix(store, code) for code in store._episode_terminal_steps):
+        raise ValueError("Replay checkpoint is missing a completed episode prefix")
 
 
 def _restore_evicted_endpoints(
