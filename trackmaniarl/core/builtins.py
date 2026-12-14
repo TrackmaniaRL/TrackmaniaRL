@@ -328,8 +328,10 @@ def _copy_checkpoint_limited(source: BinaryIO, destination: BinaryIO, limit: int
 
     frame = _CheckpointFrame(source)
     copied = 0
+    # zstandard 0.25 types readers as IO[bytes] but only calls read(size).
+    # Its 0.26 stubs accept this protocol directly.
     for chunk in zstandard.ZstdDecompressor().read_to_iter(
-        frame,
+        cast(BinaryIO, frame),
         read_size=_CHECKPOINT_COPY_CHUNK_BYTES,
         write_size=min(_CHECKPOINT_COPY_CHUNK_BYTES, limit + 1),
     ):
