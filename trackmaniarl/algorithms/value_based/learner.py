@@ -289,6 +289,7 @@ class DiscreteValueLearner(TorchLearnerBase):
         count = checkpoints.validate_training_state(
             self.model, state, value_rescaling=self.value_rescaling
         )
+        self._incomplete_cycle = True
         checkpoints.load_modules(self.model, state["online"])
         checkpoints.load_modules(self.target_model, state["target"])
         self._optimizers.load_state_dict(state["optimizers"])
@@ -301,5 +302,9 @@ class DiscreteValueLearner(TorchLearnerBase):
         self._incomplete_cycle = False
 
     def load_policy_state_dict(self, state: Mapping[str, Any]) -> None:
-        checkpoints.load_policy_state(self.model, state, value_rescaling=self.value_rescaling)
+        self._require_complete_cycle()
+        checkpoints.validate_policy_state(self.model, state, value_rescaling=self.value_rescaling)
+        self._incomplete_cycle = True
+        checkpoints.load_modules(self.model, state["online"])
         self._sync_target()
+        self._incomplete_cycle = False

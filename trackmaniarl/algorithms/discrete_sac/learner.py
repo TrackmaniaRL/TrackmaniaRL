@@ -402,6 +402,7 @@ class StableDiscreteSoftActorCritic(TorchLearnerBase):
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         assert self.model is not None
         self._validate_checkpoint_options(state)
+        self._incomplete_cycle = True
         self.model.load_state_dict(state["model"])
         self.target_model.load_state_dict(state["target_model"])
         # Optimizer loading may otherwise retain same-device checkpoint tensors.

@@ -243,6 +243,7 @@ class SoftActorCritic(TorchLearnerBase):
         assert self.model is not None
         validate_action_bounds(self.model.actor, state["model"])
         validate_action_bounds(self.model.actor, state["target_model"])
+        self._incomplete_cycle = True
         self.model.load_state_dict(state["model"])
         self.target_model.load_state_dict(state["target_model"])
         self.actor_optimizer.load_state_dict(deepcopy(state["actor_optimizer"]))

@@ -76,13 +76,12 @@ def restore_clipper(clipper: AdaptiveGradientClipper | None, training: Mapping[s
     clipper.load_state_dict(clipper_state, strict=True)
 
 
-def load_policy_state(
+def validate_policy_state(
     model: CompositeValueModel, state: Mapping[str, Any], *, value_rescaling: bool
 ) -> None:
     validate_policy_checkpoint_v2(state)
     _validate_rescaling(state, value_rescaling=value_rescaling)
     _validate_policy_architecture(model, state["architecture_fingerprint"])
-    load_modules(model, cast(Mapping[str, Any], state["online"]))
 
 
 def _validate_policy_architecture(model: CompositeValueModel, fingerprint: str) -> None:
