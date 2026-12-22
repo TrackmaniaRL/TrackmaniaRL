@@ -4,9 +4,8 @@
 
 ## Run without the game
 
-Use Python 3.12 and the 1.5.0 wheel. In a fresh environment with CPU PyTorch,
-install the wheel with `pip install ./trackmaniarl-1.5.0-py3-none-any.whl`.
-After publication, `pip install trackmaniarl==1.5.0` installs the same version.
+In a fresh Python 3.12 environment with CPU PyTorch, install TrackmaniaRL
+from PyPI with `python -m pip install trackmaniarl==1.5.0`.
 
 A DQN learns to select the lit position among three cues. A correct action earns
 two points and a miss costs one. Each evaluation episode has 12 decisions, so
@@ -59,7 +58,7 @@ resolved by a new process.
 ## Train from a configuration
 
 The [uv](https://docs.astral.sh/uv/) starter packages a custom encoder,
-CPU PyTorch and a complete `run.yaml`. After publication run
+CPU PyTorch and a complete `run.yaml`. Run these commands to create the project.
 
 ```bash
 trackmaniarl init my-agent --template starter --device cpu
@@ -67,7 +66,7 @@ cd my-agent
 uv sync
 ```
 
-For a draft wheel, add `--find-links /absolute/path/to/dist` to `uv sync`.
+For a locally built wheel, add `--find-links /absolute/path/to/dist` to `uv sync`.
 Save this as `train.py` in the generated project and run `uv run python train.py`.
 
 ```python

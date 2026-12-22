@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.0 (unreleased)
+## 1.5.0
 
 See the [support matrix](docs/support-status.md) for platform requirements
 and the [development guide](readme/development.md#release-checklist) for release checks.

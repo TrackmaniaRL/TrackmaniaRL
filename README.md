@@ -20,9 +20,11 @@ TrackmaniaRL 1.5.0 requires Python 3.12 and uses RunSpec 2.0 and checkpoint sche
 
 ## Learn a task on CPU
 
-With Python 3.12 and CPU PyTorch, install the draft wheel with
-`pip install ./trackmaniarl-1.5.0-py3-none-any.whl`. After publication use
-`pip install trackmaniarl==1.5.0`.
+In a Python 3.12 environment with CPU PyTorch, install TrackmaniaRL from PyPI.
+
+```bash
+python -m pip install trackmaniarl==1.5.0
+```
 
 ```python
 from trackmaniarl import cpu_dqn, evaluate, fit, initial_policy, load_policy
