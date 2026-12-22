@@ -244,11 +244,9 @@ def refresh_policy(runtime: BackgroundRuntime) -> None:
         "Policy",
         {**runtime._request_base(), "current_version": current, "policy_generation": generation},
     )
-    if runtime.spec.distributed.strict_update_budget:
-        if response["collect_allowed"]:
-            runtime.collect_allowed.set()
-        else:
-            runtime.collect_allowed.clear()
+    strict = runtime.spec.distributed.strict_update_budget
+    if strict and not response["collect_allowed"]:
+        runtime.collect_allowed.clear()
     if response["stop"]:
         runtime.stop_reason = "learner requested stop"
         runtime.stop.set()
@@ -263,6 +261,9 @@ def refresh_policy(runtime: BackgroundRuntime) -> None:
     if isinstance(policy, ExploratoryPolicy):
         policy.set_exploration_epsilon(epsilon)
     reference.replace(policy, epsilon, version, new_generation)
+    # A resumed actor keeps this snapshot for its entire next episode.
+    if strict and response["collect_allowed"]:
+        runtime.collect_allowed.set()
 
 
 def _refreshed_policy(runtime: BackgroundRuntime, snapshot: Any) -> ReplicablePolicy:

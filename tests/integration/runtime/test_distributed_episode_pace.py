@@ -89,6 +89,35 @@ def _submit_episode_chunks(coordinator: Coordinator, sequences: tuple[int, int])
         _submit(coordinator, _request(coordinator, payload))
 
 
+def test_episode_policy_versions_are_checked_before_ack(tmp_path: Path) -> None:
+    coordinator = _coordinator(tmp_path, "episode-policy")
+    try:
+        coordinator.counters.updates = 2
+        payload = _summary_payload(0, _EpisodeOutcome.FAILED, 0.0)
+        summary = payload["episodes"][0]
+        del summary["policy_version"]
+        with pytest.raises(RuntimeError, match="INVALID_ARGUMENT"):
+            _submit(coordinator, _request(coordinator, payload))
+
+        # The learner has updated twice but has yet to publish its weights.
+        summary["policy_version"] = payload["policy_version"] = 2
+        response = _submit(coordinator, _request(coordinator, payload))
+        assert coordinator.codec.decode(response.value)["reason"] == "future_policy_version"
+
+        coordinator.counters.policy_version = 2
+        payload["policy_version"] = 0
+        payload["transitions"] = [transition_to_wire(_transition(_TransitionSpec("actor", 0, 1.0)))]
+        with pytest.raises(RuntimeError, match="INVALID_ARGUMENT"):
+            _submit(coordinator, _request(coordinator, payload))
+        assert not coordinator.journal.has_history()
+
+        summary["policy_version"] = 0
+        response = _submit(coordinator, _request(coordinator, payload))
+        assert coordinator.codec.decode(response.value)["accepted"]
+    finally:
+        _close(coordinator)
+
+
 def test_finished_summary_relabels_transitions_from_earlier_chunks(tmp_path: Path) -> None:
     coordinator = _elite_coordinator(tmp_path, "completed-episode-pace")
     payload = _summary_payload(2, _EpisodeOutcome.FINISHED, 36.5)

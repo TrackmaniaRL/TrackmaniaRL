@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
+from itertools import chain
 from queue import Full
 from time import monotonic
 from typing import TYPE_CHECKING, Any
@@ -102,7 +103,9 @@ def _admit(
         rejection = _policy_rejection(submission)
         if rejection:
             return _reject_policy(submission, context, rejection)
-        _validate_version(submission, context)
+        if not _consistent_policy_versions(value, coordinator.counters.policy_version):
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "inconsistent rollout policy versions")
+            raise AssertionError("gRPC abort returned")
     evaluations = value["evaluations"]
     identified_result = bool(evaluations and evaluations[0].get("evaluation_assignment_id"))
     with coordinator._lock:
@@ -161,9 +164,6 @@ def _policy_rejection(submission: _Submission) -> str | None:
     if not transitions and not episodes:
         return None
     coordinator = submission.coordinator
-    future = int(submission.value["policy_version"]) > max(
-        coordinator.counters.updates, coordinator.counters.policy_version
-    )
     stale = any(
         item["info"].get("policy_generation") != coordinator._policy_generation
         for item in transitions
@@ -172,23 +172,25 @@ def _policy_rejection(submission: _Submission) -> str | None:
         item.get("policy_generation") != coordinator._policy_generation for item in episodes
     ):
         return "stale_policy_generation"
-    if future:
+    if submission.value["policy_version"] > coordinator.counters.policy_version:
         return "future_policy_version"
     return "hard_policy_lag" if transitions and submission.lag > maximum else None
 
 
-def _validate_version(submission: _Submission, context: grpc.ServicerContext[Any, Any]) -> None:
-    versions = [item["info"].get("policy_version") for item in submission.value["transitions"]]
-    if not versions:
-        return
-    coordinator = submission.coordinator
-    if (
-        any(type(version) is not int or version < 0 for version in versions)
-        or min(versions) != submission.value["policy_version"]
-        or max(versions) > max(coordinator.counters.updates, coordinator.counters.policy_version)
-    ):
-        context.abort(grpc.StatusCode.INVALID_ARGUMENT, "inconsistent rollout policy versions")
-        raise AssertionError("gRPC abort returned")
+def _consistent_policy_versions(value: Mapping[str, Any], published: int) -> bool:
+    """Every episode uses one policy, including its final or interruption summary."""
+    transitions = ((row["episode_id"], row["info"]) for row in value["transitions"])
+    summaries = ((summary["episode_id"], summary) for summary in value["episodes"])
+    versions: dict[str, int] = {}
+    for episode, info in chain(transitions, summaries):
+        version = info.get("policy_version")
+        if (
+            type(version) is not int
+            or not 0 <= version <= published
+            or versions.setdefault(episode, version) != version
+        ):
+            return False
+    return not versions or min(versions.values()) == value["policy_version"]
 
 
 def _previously_accepted(
