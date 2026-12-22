@@ -40,6 +40,7 @@ class _TrainingSession:
     rollout_environment: Any | None = None
     rollout_collector: FixedStepRolloutCollector | None = None
     checkpoint_safe: bool = True
+    final_checkpoint_saved: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -453,6 +454,7 @@ def _save_final_checkpoint(trainer: Trainer, session: _TrainingSession) -> None:
     checkpoint = trainer._write_checkpoint(
         session.counters, training_completed=trainer._training_completed(session.counters)
     )
+    session.final_checkpoint_saved = True
     if not session.checkpoints or session.checkpoints[-1] != checkpoint:
         session.checkpoints.append(checkpoint)
 
@@ -481,10 +483,10 @@ def _run_final_evaluation(trainer: Trainer, session: _TrainingSession) -> None:
 def _record_interruption(
     trainer: Trainer, session: _TrainingSession, exc: KeyboardInterrupt
 ) -> None:
-    if trainer.run.spec.training.save_final_checkpoint and session.checkpoint_safe:
-        checkpoint = trainer._write_checkpoint(session.counters)
-        if not session.checkpoints or session.checkpoints[-1] != checkpoint:
-            session.checkpoints.append(checkpoint)
+    if session.checkpoint_safe:
+        # A cancelled final evaluation must not replace the completed training state.
+        if not session.final_checkpoint_saved:
+            _save_final_checkpoint(trainer, session)
     elif trainer.run.spec.training.save_final_checkpoint:
         previous = any(path.is_file() for path in session.checkpoints) or (
             trainer.resume_checkpoint is not None and trainer.resume_checkpoint.is_file()

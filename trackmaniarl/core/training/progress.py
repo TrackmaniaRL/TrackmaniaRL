@@ -47,7 +47,7 @@ def validate_local_progress(spec: RunSpec, learner: object, state: Mapping[str, 
             raise ValueError("Training checkpoint updates do not match complete rollouts")
     else:
         _check_online_credit(spec, counters)
-    _check_learner_clock(learner, state.get("learner"), counters)
+    validate_learner_clock(learner, state.get("learner"), counters)
     return identifier
 
 
@@ -73,7 +73,8 @@ def _check_online_credit(spec: RunSpec, counters: Mapping[str, Any]) -> None:
         raise ValueError("Training checkpoint updates and fractional_updates exceed or lose credit")
 
 
-def _check_learner_clock(learner: object, state: object, counters: Mapping[str, Any]) -> None:
+def validate_learner_clock(learner: object, state: object, counters: Mapping[str, Any]) -> None:
+    """Verify local learner progress independently of the evaluation configuration."""
     # Plugins opt in by declaring the trainer counter and matching state path.
     # A field named update_count alone need not mean trainer iterations.
     progress = getattr(learner, "checkpoint_progress", None)
@@ -82,5 +83,5 @@ def _check_learner_clock(learner: object, state: object, counters: Mapping[str, 
     counter, *path = progress
     for name in path:
         state = state.get(name) if isinstance(state, Mapping) else None
-    if type(state) is not int or state != counters[counter]:
+    if type(state) is not int or state != counters.get(counter):
         raise ValueError(f"Training checkpoint {counter} differs from learner {'.'.join(path)}")

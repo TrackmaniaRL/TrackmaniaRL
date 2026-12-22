@@ -120,6 +120,9 @@ def _check_trial_coverage(suite: EvaluationSuiteSpec) -> None:
     ]
     artifact = {"checkpoint": "best.pt", "trials": trials}
     assert _checked_artifact_trials(artifact, suite, Path("best.pt")) == trials
+    for metadata in ({"status": "cancelled"}, {"expected_trials": 11}):
+        with pytest.raises(RuntimeError, match="benchmark artifact"):
+            _checked_artifact_trials({**artifact, **metadata}, suite, Path("best.pt"))
     for changes in (
         {"trial_index": 1},
         {"trial_index": False},

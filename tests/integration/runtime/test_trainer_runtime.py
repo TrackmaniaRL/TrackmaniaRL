@@ -83,6 +83,22 @@ def test_local_resume_after_interrupt_during_episode(tmp_path: Path) -> None:
     assert result.transitions == 4
 
 
+def test_interrupt_during_final_evaluation_keeps_completed_checkpoint(tmp_path: Path) -> None:
+    run = resolve_run(_trainer_spec(tmp_path))
+    checkpoint = run.run_dir / "checkpoints" / "update-00000003.pt"
+
+    class InterruptedEvaluation:
+        def evaluate(self, policy: object) -> dict[str, float]:
+            self.before = checkpoint.read_bytes()
+            raise KeyboardInterrupt
+
+    evaluator = InterruptedEvaluation()
+    with pytest.raises(KeyboardInterrupt):
+        _train_and_close(replace(run, evaluator=evaluator))
+    assert run.checkpoint_codec.load(checkpoint)["training_completed"] is True
+    assert checkpoint.read_bytes() == evaluator.before
+
+
 def test_interrupt_during_update_preserves_previous_checkpoint(
     tmp_path: Path, subtests: pytest.Subtests
 ) -> None:

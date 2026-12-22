@@ -22,6 +22,7 @@ from trackmaniarl.core.runtime.resolution import (
     record_run_attempt,
     resolve_run,
 )
+from trackmaniarl.core.training.progress import validate_learner_clock
 from trackmaniarl.evaluation.artifacts import TrainingEvidence
 from trackmaniarl.evaluation.statistics import wilson_interval
 from trackmaniarl.trackmania.vision.recording import RecordingOptions, record_window
@@ -64,11 +65,9 @@ def _benchmark(args: argparse.Namespace) -> None:
         if stop_file is not None:
             _configure_evaluation_stop(run, stop_file.resolve())
         with record_window(recording):
-            trials, metrics, checkpoint = _evaluate_checkpoint(run, args.checkpoint)
+            trials, metrics = _evaluate_checkpoint(run, args.checkpoint)
     finally:
         run.logger.close()
-    artifact = _BenchmarkArtifact(trials, checkpoint, evaluation, args.checkpoint)
-    _validate_benchmark_artifact(artifact)
     _print_benchmark_report(trials, metrics)
     _apply_benchmark_gate(trials, metrics, evaluation)
 
@@ -115,8 +114,8 @@ def _require_evaluation(spec: RunSpec, command: str) -> EvaluationSuiteSpec:
 
 def _evaluate_checkpoint(
     run: ResolvedRun, checkpoint_path: Path
-) -> tuple[list[dict[str, Any]], dict[str, float], str | None]:
-    if run.evaluator is None:
+) -> tuple[list[dict[str, Any]], dict[str, float]]:
+    if run.evaluator is None or run.spec.evaluation is None:
         raise ValueError("benchmark requires components.evaluator")
     prepare_run(run)
     training_seed = _load_checkpoint(run, checkpoint_path)
@@ -126,7 +125,7 @@ def _evaluate_checkpoint(
         bind()
     metrics = dict(run.evaluator.evaluate(run.learner.policy()))
     artifact = _load_evaluation_artifact(run.run_dir)
-    return _artifact_trials(artifact), metrics, _artifact_checkpoint(artifact)
+    return _checked_artifact_trials(artifact, run.spec.evaluation, checkpoint_path), metrics
 
 
 def _load_checkpoint(run: ResolvedRun, checkpoint_path: Path) -> int | None:
@@ -136,6 +135,8 @@ def _load_checkpoint(run: ResolvedRun, checkpoint_path: Path) -> int | None:
     run.learner.setup(run.learner_context(restoring_checkpoint=True))
     checkpoint = run.checkpoint_codec.load(checkpoint_path)
     learner_state = training_learner_state(checkpoint)
+    if "counters" in checkpoint:
+        validate_learner_clock(run.learner, learner_state, checkpoint["counters"])
     bind_training = getattr(run.evaluator, "bind_training", None)
     if callable(bind_training) and checkpoint.get("training_run_id") is not None:
         counters = checkpoint.get("counters", checkpoint.get("distributed", {}))
@@ -182,6 +183,12 @@ def _artifact_checkpoint(artifact: dict[str, Any]) -> str | None:
 def _checked_artifact_trials(
     artifact: dict[str, Any], evaluation: EvaluationSuiteSpec, checkpoint: Path
 ) -> list[dict[str, Any]]:
+    if artifact.get("status", "complete") != "complete":
+        raise RuntimeError("benchmark artifact contains an incomplete evaluation")
+    expected = evaluation.trials_per_map * len(evaluation.maps)
+    declared = artifact.get("expected_trials", expected)
+    if type(declared) is not int or declared != expected:
+        raise RuntimeError("benchmark artifact declares a different trial budget")
     trials = _artifact_trials(artifact)
     _validate_benchmark_artifact(
         _BenchmarkArtifact(trials, _artifact_checkpoint(artifact), evaluation, checkpoint)

@@ -253,10 +253,12 @@ def stale_progress(saved_progress: Mapping[str, Any]) -> dict[str, Any]:
     return {**saved_progress, "learner": stale}
 
 
-def test_stale_learner_is_rejected_before_resume_or_export(
+def test_stale_learner_is_rejected_before_resume_export_or_benchmark(
     tmp_path: Path, stale_progress: dict[str, Any], subtests: pytest.Subtests
 ) -> None:
     error = r"learner training\.update_count"
+    bad_path = tmp_path / "stale.pt"
+    TorchCheckpointCodec().save(stale_progress, bad_path)
     with subtests.test(operation="resume"):
         run = resolve_run(tm.cpu_dqn(), base_dir=tmp_path / "resume")
         with closing(run.logger):
@@ -267,9 +269,14 @@ def test_stale_learner_is_rejected_before_resume_or_export(
             assert (trainer.training_run_id, len(run.replay_store)) == (before, 0)
 
     with subtests.test(operation="export"):
-        bad_path = tmp_path / "stale.pt"
-        TorchCheckpointCodec().save(stale_progress, bad_path)
         output = tmp_path / "invalid.pt"
         with pytest.raises(ValueError, match=error):
             tm.export_policy(tm.cpu_dqn(), bad_path, output, directory=tmp_path)
         assert not output.exists()
+
+    with subtests.test(operation="benchmark"):
+        from trackmaniarl.commands.evaluation import _load_checkpoint
+
+        run = resolve_run(tm.cpu_dqn(), base_dir=tmp_path / "benchmark")
+        with closing(run.logger), pytest.raises(ValueError, match=error):
+            _load_checkpoint(run, bad_path)
