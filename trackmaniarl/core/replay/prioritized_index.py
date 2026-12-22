@@ -63,7 +63,7 @@ def _requires_index_reset(request: _SynchronizationRequest) -> bool:
 
 def _initialize_index(request: _SynchronizationRequest) -> None:
     sampler = request.sampler
-    _resize_slot_arrays(sampler, request.store.capacity)
+    _resize_slot_arrays(sampler, request.store)
     _reset_counts(sampler)
     sampler._replay_revision = None
     sampler._n_step = request.n_step
@@ -90,12 +90,19 @@ def validate_mass(sampler: PrioritizedSampler, value: float, size: int) -> None:
         raise ValueError("PER priority must yield a positive finite sampling weight")
 
 
-def _resize_slot_arrays(sampler: PrioritizedSampler, capacity: int) -> None:
+def _resize_slot_arrays(sampler: PrioritizedSampler, store: _IncrementalReplayStore) -> None:
+    capacity = store.capacity
     if sampler._slot_ids.shape != (capacity,):
         validate_mass(sampler, sampler._maximum_priority, capacity)
         if sampler._slot_ids.size > capacity:
             raise ValueError("PER checkpoint exceeds configured replay capacity")
-        active = sampler._slot_ids >= 0
+        # An ineligible replacement can leave an evicted ID in the old slot.
+        # Only resident IDs can be remapped into a larger replay ring.
+        active = np.fromiter(
+            (item >= 0 and store.contains(int(item)) for item in sampler._slot_ids),
+            dtype=np.bool_,
+            count=sampler._slot_ids.size,
+        )
         ids = sampler._slot_ids[active]
         positions = ids % capacity
         if len(np.unique(positions)) != len(positions):

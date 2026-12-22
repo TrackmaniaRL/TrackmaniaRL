@@ -23,8 +23,22 @@ def restore_numpy_array(tensor: Any) -> Any:
     return tensor.numpy()
 
 
+def restore_numpy_scalar(dtype: np.dtype[Any], data: bytes) -> Any:
+    """Reconstruct only fixed-size numbers, without NumPy's generic scalar unpickler."""
+    if (
+        not isinstance(dtype, np.dtype)
+        or dtype.kind not in "biufc"
+        or not isinstance(data, bytes)
+        or len(data) != dtype.itemsize
+    ):
+        raise ValueError("Invalid numeric checkpoint scalar")
+    return np.frombuffer(data, dtype=dtype)[0]
+
+
 class Pickler(pickle.Pickler):
     def reducer_override(self, value: Any) -> Any:
+        if isinstance(value, np.generic) and value.dtype.kind in "biufc":
+            return restore_numpy_scalar, (value.dtype, value.tobytes())
         if type(value) is not np.ndarray or not value.dtype.isnative:
             return NotImplemented
         # Unsupported structured/object/string dtypes keep their original

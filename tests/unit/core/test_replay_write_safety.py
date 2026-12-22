@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.replay import InMemoryReplayStore
 
@@ -60,7 +62,7 @@ def test_object_array_equality_cannot_interrupt_a_link_on_wrap() -> None:
         np.testing.assert_array_equal(active.get([1])[0].next_observation[0], [2, 2])
 
 
-def test_protected_demo_keeps_numpy_scalar_dtypes_when_reinserted() -> None:
+def test_protected_demo_keeps_numpy_scalar_dtypes_when_reinserted(tmp_path: Path) -> None:
     store = InMemoryReplayStore(4)
     for i in range(5):
         store.append(
@@ -69,12 +71,19 @@ def test_protected_demo_keeps_numpy_scalar_dtypes_when_reinserted() -> None:
                 observation=np.float32(i),
                 next_observation=np.float32(i + 1),
                 action=np.int32(i),
-                info={"is_demo": i == 0},
+                info={"is_demo": np.bool_(i == 0)},
             )
         )
-    restored = _assert_roundtrip(store)
+    codec = TorchCheckpointCodec()
+    path = tmp_path / "replay.pt"
+    codec.save(store.state_dict(), path)
+    restored = InMemoryReplayStore(store.capacity)
+    restored.load_state_dict(codec.load(path))
     (demo,) = [row for row in restored.get(restored.available_ids()) if row.info["is_demo"]]
     assert (demo.step, demo.observation.dtype, demo.action.dtype) == (0, np.float32, np.int32)
+    assert type(demo.next_observation) is np.float32
+    assert demo.next_observation == 1
+    assert type(demo.info["is_demo"]) is np.bool_
 
 
 def test_restore_remembers_evicted_steps_until_the_episode_leaves_replay(
@@ -83,6 +92,14 @@ def test_restore_remembers_evicted_steps_until_the_episode_leaves_replay(
     for order in ((0, 1), (1, 0)):
         with subtests.test(order=order):
             _check_evicted_step_lifetime(order)
+    with subtests.test(endpoint="out-of-order fragment evicted after completion"):
+        store = InMemoryReplayStore(2)
+        store.append(_row(2))
+        store.append(replace(_row(0), terminated=True))
+        store.append(_row(0, "other"))
+        restored = _assert_roundtrip(store)
+        assert restored.contains_episode_step("run", 0)
+        assert not restored.contains_episode_step("run", 2)
     with subtests.test(endpoint="protected demonstration"):
         store = InMemoryReplayStore(3)
         store.append(replace(_row(2), terminated=True, info={"is_demo": True}))

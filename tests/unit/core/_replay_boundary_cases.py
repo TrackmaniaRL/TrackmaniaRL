@@ -188,6 +188,24 @@ def assert_atomic_priorities() -> None:
     )
 
 
+def assert_wrapped_priority_resize() -> None:
+    store = InMemoryReplayStore(3)
+    sampler = PrioritizedSampler(IdentityFeaturePipeline())
+    request = BatchRequest(1, n_step=2)
+    for i in range(5):
+        store.append(replace(_row(0, end=i in (0, 4)), episode_id=str(i)))
+        sampler.can_sample(store, request)
+    # ID 3 is ineligible, so its slot can still contain the old priority for ID 0.
+    # Both ID 0 and the live ID 4 map to slot zero after growing the ring.
+    sampler.update_priorities(PriorityUpdate([4], [0.25]))
+    larger = InMemoryReplayStore(4)
+    larger.load_state_dict(store.state_dict())
+    restored = PrioritizedSampler(IdentityFeaturePipeline())
+    restored.load_state_dict(sampler.state_dict())
+    assert tuple(restored.sample(larger, request).transition_ids) == (4,)
+    assert restored.state_dict()["priorities"][0] == pytest.approx(0.25 + sampler.priority_epsilon)
+
+
 def assert_demo_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     store = InMemoryReplayStore(17)
     for i in range(14):

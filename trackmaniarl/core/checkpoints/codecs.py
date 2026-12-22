@@ -25,9 +25,20 @@ def _checkpoint_safe_globals() -> list[Any]:
 
     reconstruct = cast(Any, numpy)._core.multiarray._reconstruct
     dtype_classes = [value for value in vars(numpy.dtypes).values() if isinstance(value, type)]
-    from trackmaniarl.core.checkpoints.serialization import restore_numpy_array
+    from trackmaniarl.core.checkpoints.serialization import (
+        restore_numpy_array,
+        restore_numpy_scalar,
+    )
 
-    return [bytes, reconstruct, numpy.ndarray, numpy.dtype, restore_numpy_array, *dtype_classes]
+    return [
+        bytes,
+        reconstruct,
+        numpy.ndarray,
+        numpy.dtype,
+        restore_numpy_array,
+        restore_numpy_scalar,
+        *dtype_classes,
+    ]
 
 
 def _load_torch_checkpoint(path: Path) -> Mapping[str, Any]:

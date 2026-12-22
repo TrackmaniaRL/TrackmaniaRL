@@ -93,6 +93,8 @@ def test_demo_minimum_and_maximum_gate_sampling_without_advancing_rng(
 def test_per_mass_and_next_draw_survive_large_priority_decay(subtests: pytest.Subtests) -> None:
     with subtests.test("atomic feedback and resize"):
         cases.assert_atomic_priorities()
+    with subtests.test("resize after eviction into an ineligible slot"):
+        cases.assert_wrapped_priority_resize()
     store = InMemoryReplayStore(2)
     for index in range(4):
         store.append(_step(index))

@@ -154,6 +154,10 @@ class InMemoryReplayStore:
             # immediately reinserted and must be able to reclaim its own step.
             if resurrected is not None and self._episode_terminal_steps.get(episode) == step:
                 del self._episode_terminal_steps[episode]
+            elif step > self._episode_terminal_steps.get(episode, step):
+                # Evicting a disconnected fragment can leave just the complete
+                # prefix, even when the new row belongs to another episode.
+                self._release_completed_episode(episode)
         self._release_episode_reference(episode, retained_episode_code)
         return _EvictedSlot(evicted, previous_id, next_id, resurrected)
 
