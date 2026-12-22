@@ -8,8 +8,8 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 from torch import nn
 
+from trackmaniarl.core.config.spec import ComponentSpec
 from trackmaniarl.core.contracts import ModelContract
-from trackmaniarl.core.spec import ComponentSpec
 from trackmaniarl.models.actors import (
     CategoricalActor,
     GaussianActor,

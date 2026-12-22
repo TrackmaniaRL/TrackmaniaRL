@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "TrackmaniaRL"
-version = "1.4.1"
+version = "1.5.0"
 description = "Reinforcement-learning library for training agents in Trackmania 2020"
 readme = "README.md"
 license = "MIT"
@@ -35,9 +35,8 @@ dependencies = [
     "pydantic>=2.4",
     "numpy>=1.24",
     "packaging>=23.0",
-    "torch>=2.13,!=2.14.*",
     "setuptools>=84.1.0",
-    "tensordict>=0.6",
+    "torch>=2.13,!=2.14.*",
     "gymnasium>=0.29",
     "PyYAML>=6.0",
     "zstandard>=0.23",
@@ -120,7 +119,7 @@ dev = [
     "mypy>=1.8",
     "poethepoet>=0.36",
     "ruff>=0.4",
-    "pytest>=7.0",
+    "pytest>=9.0",
     "types-PyYAML",
     "grpcio>=1.84.1",
     "protobuf>=5.29.6,!=6.30.*,!=6.31.*,!=6.32.*,!=6.33.0.*,!=6.33.1.*,!=6.33.2.*,!=6.33.3.*,!=6.33.4.*",
@@ -140,10 +139,10 @@ trackmaniarl = "trackmaniarl.__main__:entrypoint"
 [project.urls]
 Homepage = "https://github.com/TrackmaniaRL/TrackmaniaRL"
 Repository = "https://github.com/TrackmaniaRL/TrackmaniaRL"
-Documentation = "https://github.com/TrackmaniaRL/TrackmaniaRL/tree/main/readme"
+Documentation = "https://github.com/TrackmaniaRL/TrackmaniaRL/tree/v1.5.0/readme"
 Issues = "https://github.com/TrackmaniaRL/TrackmaniaRL/issues"
-Changelog = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/main/CHANGELOG.md"
-Security = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/main/SECURITY.md"
+Changelog = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/CHANGELOG.md"
+Security = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/SECURITY.md"
 
 [tool.setuptools.packages.find]
 where = ["."]
@@ -151,26 +150,20 @@ include = ["trackmaniarl*"]
 exclude = ["tests*"]
 
 [tool.setuptools.package-data]
-trackmaniarl = ["py.typed",
+trackmaniarl = ["py.typed", "recipes/*.yaml",
                "trackmania/native_headless/_runtime/portable_profile.json",
                "trackmania/native_headless/_runtime/immediate_profile.json",
-               "trackmania/native_headless/_runtime/native_input_v7/*.patch",
-               "trackmania/native_headless/_runtime/native_input_v7/README.md"]
+               "trackmania/native_headless/_runtime/immediate_source/*.patch",
+               "trackmania/native_headless/_runtime/immediate_source/README.md"]
 
 [tool.setuptools.exclude-package-data]
-trackmaniarl = ["trackmania/native_headless/_runtime/native_input_v7/build-receipt.json"]
+trackmaniarl = ["trackmania/native_headless/_runtime/immediate_source/build-receipt.json"]
 
 [tool.ruff]
 target-version = "py312"
 line-length = 100
 src = ["."]
-extend-exclude = [
-    ".pytest-*",
-    # Byte-pinned source snapshots: changing formatting changes provenance.
-    "tools/tmrl_native1164/environment.py",
-    "tools/tmrl_native1164/multi_goal.py",
-    "tools/tmrl_native1164/orientation.py",
-]
+extend-exclude = [".pytest-*"]
 
 [tool.ruff.lint]
 select = [
@@ -199,11 +192,6 @@ ignore = [
 # RUF022 (__all__ sort) defaults to "unsafe"; allow it under `ruff check --fix` / `uv run poe fmt`.
 extend-safe-fixes = ["RUF022"]
 
-[tool.ruff.lint.per-file-ignores]
-# Historical, repository-only experiment scripts are not the typed library API.
-"tools/record_rl1168/*.py" = ["ANN", "PLR0913", "PT009", "PT011", "E501", "RUF001", "N818"]
-"tools/vision_qr1167/*.py" = ["ANN", "PLR0913"]
-
 [tool.ruff.lint.pylint]
 max-args = 3
 
@@ -214,7 +202,7 @@ addopts = [
     "--strict-markers",
 ]
 cache_dir = ".pytest-cache/cache"
-testpaths = ["tests", "tools/record_rl1168", "tools/tmrl_native1164/test_contract.py"]
+testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
@@ -244,8 +232,6 @@ module = [
     "grpc.*",
     "optuna",
     "optuna.*",
-    "tensordict",
-    "tensordict.*",
     "causal_conv1d",
     "causal_conv1d.*",
     "mamba_ssm",

@@ -12,26 +12,29 @@ import yaml
 
 from tests.integration.trackmania.workflow_fixtures import base_config, save_config
 from trackmaniarl.cli import entrypoint
-from trackmaniarl.core.builtins import TorchCheckpointCodec
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.project.scaffold_run_templates import _trackmania_bc_vision_config
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
-from trackmaniarl.trackmania.imitation_learning import RecoveryContract
-from trackmaniarl.trackmania.imitation_learning.vision import VisionBehaviorCloningPipeline
-from trackmaniarl.trackmania.imitation_learning.vision_data import (
+from trackmaniarl.trackmania.imitation_learning import BehaviorCloningLearner, RecoveryContract
+from trackmaniarl.trackmania.imitation_learning.vision.dataset import (
     VisionDemonstration,
     VisionLapLoadRequest,
     load_vision_behavior_cloning_laps,
     load_vision_demonstration,
     save_vision_demonstration,
 )
-from trackmaniarl.trackmania.vision_environment import VisionEnvironmentFactory
+from trackmaniarl.trackmania.imitation_learning.vision.model import (
+    VisionBehaviorCloningModel,
+    VisionBehaviorCloningPipeline,
+)
+from trackmaniarl.trackmania.vision.environment import VisionEnvironmentFactory
 
 
 def _config(tmp_path: Path, *, previous_action: bool) -> dict[str, Any]:
     base = base_config(tmp_path)
-    config = yaml.safe_load(_trackmania_bc_vision_config())
+    config: dict[str, Any] = yaml.safe_load(_trackmania_bc_vision_config())
     config["artifacts_dir"] = str(tmp_path / "artifacts")
     config["evaluation"] = base["evaluation"]
     components = config["components"]
@@ -44,7 +47,9 @@ def _config(tmp_path: Path, *, previous_action: bool) -> dict[str, Any]:
         config={"hidden_dim": 8, "previous_action_conditioning": previous_action},
     )
     components["feature_pipeline"]["kwargs"] = {"config": {"width": 8, "height": 8}}
-    components["learner"]["kwargs"].update(max_steps=2, validation_interval=1)
+    components["learner"]["kwargs"].update(
+        max_steps=2, validation_interval=1, execution={"device": "cpu"}
+    )
     config["training"].update(batch_size=2, max_episode_steps=4)
     return config
 
@@ -96,15 +101,21 @@ class _ImageRollout:
         self.closed = True
 
 
-@pytest.mark.parametrize(("previous_action", "fusion"), [(False, False), (True, True)])
-def test_camera_bc_cli_train_resume_and_benchmark(  # noqa: PLR0913 - two fixtures and two input modes
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    previous_action: bool,
-    fusion: bool,
+def test_camera_bc_cli_train_resume_and_benchmark(
+    tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
-    config = _config(tmp_path, previous_action=previous_action)
+    for mode, previous_action in (("camera", False), ("fusion", True)):
+        with subtests.test(mode=mode, previous_action=previous_action):
+            root = tmp_path / mode
+            root.mkdir()
+            config = _config(root, previous_action=previous_action)
+            with pytest.MonkeyPatch.context() as patch:
+                _check_camera_bc_cli(root, patch, config, fusion=mode == "fusion")
+
+
+def _check_camera_bc_cli(  # noqa: PLR0913 - isolated test resources and input mode
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, config: dict[str, Any], *, fusion: bool
+) -> None:
     if fusion:
         components = config["components"]
         components["environment"]["kwargs"]["include_telemetry"] = True
@@ -114,7 +125,7 @@ def test_camera_bc_cli_train_resume_and_benchmark(  # noqa: PLR0913 - two fixtur
         }
         components["feature_pipeline"] = {
             "class_path": (
-                "trackmaniarl.trackmania.imitation_learning.vision:"
+                "trackmaniarl.trackmania.imitation_learning.vision.model:"
                 "LidarVisionBehaviorCloningPipeline"
             ),
             "kwargs": {
@@ -141,6 +152,8 @@ def test_camera_bc_cli_train_resume_and_benchmark(  # noqa: PLR0913 - two fixtur
     run = resolve_run(RunSpec.from_yaml(path), base_dir=tmp_path)
     try:
         run.learner.setup({"seed": 0, "model_factory": run.model_factory})
+        assert isinstance(run.learner, BehaviorCloningLearner)
+        assert isinstance(run.learner.model, VisionBehaviorCloningModel)
         initial = {
             name: p.detach().clone() for name, p in run.learner.model.encoder.named_parameters()
         }
@@ -188,7 +201,22 @@ def test_camera_bc_cli_train_resume_and_benchmark(  # noqa: PLR0913 - two fixtur
     environment = _ImageRollout(fusion=fusion)
     monkeypatch.setattr(VisionEnvironmentFactory, "create", lambda *a, **kw: environment)
     selected = checkpoint.with_name("bc-best-validation.pt")
-    entrypoint(["bc-benchmark", str(path), str(selected), "--trials", "2", "--report-only"])
+    benchmark = ["bc-benchmark", str(path), str(selected), "--trials", "2", "--report-only"]
+    saved = TorchCheckpointCodec().load(selected)
+    for field, reason in (("sensor_contract", "sensor contract"), ("actions", "action IDs")):
+        bad = TorchCheckpointCodec().load(selected)
+        if field == "actions":
+            bad["learner"]["policy_action_ids"] = list(
+                reversed(saved["learner"]["policy_action_ids"])
+            )
+        else:
+            bad[field] = {}
+        invalid = tmp_path / f"bad-{field}.pt"
+        TorchCheckpointCodec().save(bad, invalid)
+        with pytest.raises(ValueError, match=reason):
+            entrypoint([*benchmark[:2], str(invalid), *benchmark[3:]])
+        assert environment.steps == 0
+    entrypoint(benchmark)
     assert environment.closed
 
 
@@ -209,6 +237,7 @@ def test_vision_archives_validate_contracts_and_reset_stacks(tmp_path: Path) -> 
         assert lap.labels.tolist() == [0, 1, 2, 1]
     with pytest.raises(FileExistsError):
         save_vision_demonstration(paths[0], _episode(geometry, 0))
+    _assert_vision_archive_types(paths[0])
     duplicate = tmp_path / "duplicate.npz"
     save_vision_demonstration(duplicate, load_vision_demonstration(paths[0]))
     with pytest.raises(ValueError, match="duplicate"):
@@ -227,3 +256,50 @@ def test_vision_archives_validate_contracts_and_reset_stacks(tmp_path: Path) -> 
         load_vision_behavior_cloning_laps(
             VisionLapLoadRequest(paths, pipeline, (0,), request.contract)
         )
+
+
+def _assert_vision_archive_types(path: Path) -> None:
+    with np.load(path, allow_pickle=False) as archive:
+        data = dict(archive)
+    malformed = path.with_name("malformed.npz")
+    metadata = json.loads(str(data["metadata"].item()))
+    for field, value, message in (
+        ("actions", data["actions"].astype(np.float32) + 0.25, "integer"),
+        ("timestamps_ms", np.array([0, 10, 9, 30], dtype=np.uint64), "increasing"),
+        ("timestamps_ms", np.array([0, 1, 2, float("nan")]), "finite"),
+        ("metadata", json.dumps({**metadata, "finish_time_s": True}), "finish time"),
+        ("metadata", json.dumps({**metadata, "extra": True}), "metadata"),
+    ):
+        np.savez(malformed, **{**data, field: value})
+        with pytest.raises(ValueError, match=message):
+            load_vision_demonstration(malformed)
+
+
+def test_bc_resume_restores_selected_policy_at_exhausted_budget(tmp_path: Path) -> None:
+    config = _config(tmp_path, previous_action=False)
+    path = save_config(tmp_path, config)
+    geometry = BoundaryGeometry(config["evaluation"]["maps"][0]["geometry_path"])
+    demos = tmp_path / "demos"
+    demos.mkdir()
+    for seed in range(3):
+        save_vision_demonstration(demos / f"{seed}.npz", _episode(geometry, seed))
+    args = ["bc-train", str(path), "--demo", str(demos)]
+    entrypoint(args)
+    latest = next((tmp_path / "artifacts").rglob("bc-latest.pt"))
+    best = latest.with_name("bc-best-validation.pt")
+    codec = TorchCheckpointCodec()
+    original = codec.load(best)
+    selected = codec.load(latest)["training"]["selection"]["checkpoint_state"]
+    for damage in ("swapped", "truncated", "missing"):
+        if damage == "swapped":
+            changed = codec.load(best)
+            changed["learner"]["model"]["head.bias"].add_(100.0)
+            codec.save(changed, best)
+        elif damage == "truncated":
+            best.write_bytes(b"broken")
+        else:
+            best.unlink()
+        entrypoint([*args, "--resume", str(latest)])
+        repaired = codec.load(best)
+        assert repaired["sensor_contract"] == original["sensor_contract"]
+        torch.testing.assert_close(repaired["learner"]["model"], selected["model"], rtol=0, atol=0)

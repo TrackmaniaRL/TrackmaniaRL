@@ -5,23 +5,24 @@ from __future__ import annotations
 import random
 from collections.abc import Mapping
 from dataclasses import dataclass
+from math import isfinite
 from threading import RLock
 from typing import Any, NotRequired, TypedDict, Unpack
 
 import numpy as np
 
 import trackmaniarl.core.replay.prioritized_fallback as prioritized_fallback
-import trackmaniarl.core.replay.prioritized_incremental as prioritized_incremental
 import trackmaniarl.core.replay.prioritized_state as prioritized_state
 from trackmaniarl.core.contracts import ReplayStore
-from trackmaniarl.core.data import BatchRequest, PriorityUpdate, TrainingBatch, TransitionId
+from trackmaniarl.core.data import BatchRequest, PriorityUpdate, TrainingBatch
+from trackmaniarl.core.replay import prioritized_index, prioritized_sampling
 from trackmaniarl.core.replay.batches import (
     _BatchBuild,
     _eligible_n_step_ids,
     _make_batch,
 )
-from trackmaniarl.core.replay.store import _IncrementalReplayStore, _is_incremental_store
-from trackmaniarl.core.replay.structures import _FenwickTree
+from trackmaniarl.core.replay.store import _is_incremental_store
+from trackmaniarl.core.replay.structures import _SumTree
 
 
 class _PrioritizedOptions(TypedDict):
@@ -36,7 +37,6 @@ class _PrioritizedOptions(TypedDict):
     expert_fraction_anneal_transitions: NotRequired[int | None]
     uniform_mix: NotRequired[float]
     allow_padded_history: NotRequired[bool]
-    seed: NotRequired[int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +52,6 @@ class _PrioritizedConfig:
     expert_fraction_anneal_transitions: int | None = None
     uniform_mix: float = 0.0
     allow_padded_history: bool = False
-    seed: int = 0
 
     @classmethod
     def from_options(cls, options: _PrioritizedOptions) -> _PrioritizedConfig:
@@ -80,9 +79,12 @@ def _invalid_expert_config(config: _PrioritizedConfig) -> bool:
 
 def _invalid_prioritized_config(config: _PrioritizedConfig) -> bool:
     return (
-        config.alpha < 0.0
-        or config.beta < 0.0
+        not isfinite(config.alpha)
+        or config.alpha < 0.0
+        or not 0.0 <= config.beta <= 1.0
+        or not isfinite(config.priority_epsilon)
         or config.priority_epsilon <= 0.0
+        or not isfinite(config.elite_priority_boost)
         or (config.elite_time_s is not None and config.elite_time_s <= 0.0)
         or config.elite_priority_boost < 1.0
         or (config.expert_demo_time_s is not None and config.expert_demo_time_s <= 0.0)
@@ -108,14 +110,16 @@ class PrioritizedSampler:
     thread_safe_prefetch = True
     supports_sequence_sampling = True
 
-    def __init__(self, pipeline: Any, **options: Unpack[_PrioritizedOptions]) -> None:
+    def __init__(
+        self, pipeline: Any, seed: int = 0, **options: Unpack[_PrioritizedOptions]
+    ) -> None:
         config = _PrioritizedConfig.from_options(options)
         _validate_prioritized_config(config)
         self.pipeline = pipeline
         self._apply_config(config)
         self._initialize_arrays()
         self._initialize_trees()
-        self._initialize_tracking(config.seed)
+        self._initialize_tracking(seed)
 
     def _apply_config(self, config: _PrioritizedConfig) -> None:
         self.alpha = config.alpha
@@ -139,18 +143,18 @@ class PrioritizedSampler:
 
     def _initialize_arrays(self) -> None:
         self._fallback_priorities: dict[int, float] = {}
-        self._priorities = np.empty(0, dtype=np.float32)
+        self._priorities = np.empty(0, dtype=np.float64)
         self._slot_ids = np.empty(0, dtype=np.int64)
         self._elite_slots = np.empty(0, dtype=np.bool_)
         self._expert_slots = np.empty(0, dtype=np.bool_)
 
     def _initialize_trees(self) -> None:
-        self._tree: _FenwickTree | None = None
-        self._uniform_tree: _FenwickTree | None = None
-        self._expert_tree: _FenwickTree | None = None
-        self._expert_uniform_tree: _FenwickTree | None = None
-        self._non_expert_tree: _FenwickTree | None = None
-        self._non_expert_uniform_tree: _FenwickTree | None = None
+        self._tree: _SumTree | None = None
+        self._uniform_tree: _SumTree | None = None
+        self._expert_tree: _SumTree | None = None
+        self._expert_uniform_tree: _SumTree | None = None
+        self._non_expert_tree: _SumTree | None = None
+        self._non_expert_uniform_tree: _SumTree | None = None
 
     def _initialize_tracking(self, seed: int) -> None:
         self._rng = random.Random(seed)
@@ -180,7 +184,7 @@ class PrioritizedSampler:
             return len(ids), sum(flags.expert.values())
         with store.sampling_transaction(), self._lock:
             self._bind_store(store)
-            self._synchronize_incremental_store(store, request.n_step, request.sequence_length)
+            prioritized_index.synchronize(self, store, request)
             return self._active_count, self._expert_active_count
 
     def validate_expert_pool(self, store: ReplayStore, request: BatchRequest) -> None:
@@ -190,19 +194,26 @@ class PrioritizedSampler:
         if round(request.batch_size * fraction) and not self._eligible_counts(store, request)[1]:
             raise ValueError("expert_fraction requires eligible demonstrations before training")
 
+    def eligible_count(self, store: ReplayStore, request: BatchRequest) -> int:
+        return self._eligible_counts(store, request)[0]
+
     def can_sample(self, store: ReplayStore, request: BatchRequest) -> bool:
-        return self._eligible_counts(store, request)[0] >= request.batch_size
+        if request.sequence_length != 1 and not _is_incremental_store(store):
+            return False
+        total, experts = self._eligible_counts(store, request)
+        quota = round(request.batch_size * self._expert_fraction_at(request.transition_count))
+        return total >= request.batch_size and (quota == 0 or experts > 0)
 
     def sample(self, store: ReplayStore, request: BatchRequest) -> TrainingBatch:
         if _is_incremental_store(store):
-            return self._sample_incrementally(store, request)
+            return prioritized_sampling._sample_incremental_snapshot(self, store, request)
         if request.sequence_length != 1:
             raise ValueError("sequence PER requires InMemoryReplayStore")
         return self._sample_fallback_batch(store, request)
 
     def _sample_fallback_batch(self, store: ReplayStore, request: BatchRequest) -> TrainingBatch:
-        chosen, normalized, beta, sampling, demo_flags, expert_flags = self._sample_fallback(
-            store, request
+        chosen, normalized, beta, sampling, demo_flags, expert_flags = (
+            prioritized_fallback._sample_fallback(self, store, request)
         )
         metadata = _fallback_metadata(beta, sampling, demo_flags)
         if self.expert_demo_time_s is not None:
@@ -218,68 +229,11 @@ class PrioritizedSampler:
             )
         )
 
-    def _sample_fallback(
-        self, store: ReplayStore, request: BatchRequest
-    ) -> tuple[
-        list[TransitionId],
-        tuple[float, ...],
-        float,
-        dict[str, float],
-        tuple[bool, ...],
-        tuple[bool, ...],
-    ]:
-        return prioritized_fallback._sample_fallback(self, store, request)
-
     def update_priorities(self, update: PriorityUpdate) -> None:
         prioritized_state.update_priorities(self, update)
-
-    def _synchronize_fallback(self, transition_ids: list[TransitionId]) -> None:
-        prioritized_state._synchronize_fallback(self, transition_ids)
 
     def state_dict(self) -> dict[str, Any]:
         return prioritized_state.state_dict(self)
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         prioritized_state.load_state_dict(self, state)
-
-    def _sample_incrementally(
-        self, store: _IncrementalReplayStore, request: BatchRequest
-    ) -> TrainingBatch:
-        return prioritized_incremental._sample_incrementally(self, store, request)
-
-    def _sample_incremental_snapshot(
-        self, store: _IncrementalReplayStore, request: BatchRequest
-    ) -> TrainingBatch:
-        return prioritized_incremental._sample_incremental_snapshot(self, store, request)
-
-    def _sample_incremental_ids(
-        self, store: _IncrementalReplayStore, request: BatchRequest
-    ) -> tuple[list[TransitionId], tuple[float, ...], float, dict[str, float]]:
-        return prioritized_incremental._sample_incremental_ids(self, store, request)
-
-    def _incremental_choices(self, request: BatchRequest) -> tuple[list[TransitionId], list[float]]:
-        return prioritized_incremental._incremental_choices(self, request)
-
-    def _synchronize_incremental_store(
-        self,
-        store: _IncrementalReplayStore,
-        n_step: int,
-        sequence_length: int = 1,
-    ) -> None:
-        request = prioritized_incremental._SynchronizationRequest(
-            self, store, n_step, sequence_length
-        )
-        prioritized_incremental._synchronize_incremental_store(request)
-
-    def _activate(
-        self,
-        store: _IncrementalReplayStore,
-        transition_id: TransitionId,
-    ) -> None:
-        prioritized_incremental._activate(self, store, transition_id)
-
-    def _set_slot_weight(self, slot: int) -> None:
-        prioritized_incremental._set_slot_weight(self, slot)
-
-    def _deactivate(self, transition_id: TransitionId) -> None:
-        prioritized_incremental._deactivate(self, transition_id)

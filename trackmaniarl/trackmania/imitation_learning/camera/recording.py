@@ -7,19 +7,24 @@ from contextlib import closing
 from pathlib import Path
 from time import monotonic, time_ns
 from typing import Any
+from uuid import uuid4
 
 import numpy as np
 import torch
-from torch.nn import functional as F
 
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.trackmania.actions import select_brake_tap_actions
-from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.imitation_learning.camera.config import require_canonical_actions
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import validate_lap
-from trackmaniarl.trackmania.reward_points import RewardPoints
-from trackmaniarl.trackmania.session import OpenPlanetSessionClient
-from trackmaniarl.trackmania.telemetry import OpenPlanetClient, OpenPlanetClientConfig
-from trackmaniarl.trackmania.vision_environment import (
+from trackmaniarl.trackmania.imitation_learning.camera.labels import LABEL_VERSION, window_label
+from trackmaniarl.trackmania.openplanet_client.session import OpenPlanetSessionClient
+from trackmaniarl.trackmania.openplanet_client.telemetry import (
+    OpenPlanetClient,
+    OpenPlanetClientConfig,
+)
+from trackmaniarl.trackmania.reward.points import RewardPoints
+from trackmaniarl.trackmania.vision.driving import FRAME_HEIGHT, FRAME_WIDTH, resized_rgb_frame
+from trackmaniarl.trackmania.vision.environment import (
     CaptureRegion,
     ScreenFrameSource,
     VisionEnvironmentFactory,
@@ -48,8 +53,9 @@ def _recording_setup(config_path: Path) -> tuple[dict[str, Any], TrackmaniaEnvir
 def build_recording_contract(
     config: TrackmaniaEnvironmentConfig, capture: dict[str, Any]
 ) -> tuple[dict[str, Any], RewardPoints]:
-    if config.reward_points_path is None or config.compact_action_ids is not None:
-        raise ValueError("camera demonstrations require reward points and the full action space")
+    require_canonical_actions(config.compact_action_ids)
+    if config.reward_points_path is None:
+        raise ValueError("camera demonstrations require reward points")
     if config.decision_interval_ms is None:
         raise ValueError("driving demonstrations require decision_interval_ms")
     points = RewardPoints(config.reward_points_path, expected_map_uid=config.expected_map_uid)
@@ -59,7 +65,7 @@ def build_recording_contract(
         "reward_sha256": points.sha256,
         "interval_ms": config.decision_interval_ms,
         "capture": capture,
-        "image_size": [160, 90],
+        "image_size": [FRAME_WIDTH, FRAME_HEIGHT],
         "alignment": "image_before_control_window",
     }, points
 
@@ -112,33 +118,40 @@ def _record_episode(client: OpenPlanetClient, source: Any, interval_ms: float) -
             raise TimeoutError("restart the map within ten minutes")
         frame = client.read().values
     print("Recording active; drive to the finish.", flush=True)
+    start_clock = monotonic()
+    start_race_ms = float(frame[3])
     images, telemetry, actions, timestamps = [], [], [], []
-    _, action_table = select_brake_tap_actions(None)
-    table = np.asarray(action_table)
-    allowed = np.flatnonzero(table[:, 1] >= 0)
+    packets, coverage, offsets = [], [], [0]
     while monotonic() < deadline:
         state = frame.copy()
         started = float(state[3])
         rgb = _resize_rgb(source.capture())
-        # Drain the live stream after capture. This does not measure renderer latency.
-        frame = client.read().values
-        controls = []
+        # Reject a growing capture backlog. This checks elapsed host time against
+        # the race clock, without assuming that we can timestamp rendered pixels.
+        elapsed_ms = (monotonic() - start_clock) * 1000
+        if elapsed_ms >= started - start_race_ms + interval_ms:
+            raise ValueError("capture fell behind the race clock; reduce capture size")
+        # read() drains the socket, losing any controls queued during capture.
+        # Keep every packet inside the label window, including short reversals.
+        frame = client.read_next().values
+        controls = [state[[3, 31, 32, 30]]]
         while float(frame[3]) < started + interval_ms and not bool(frame[2]):
             if monotonic() >= deadline:
                 raise TimeoutError("telemetry race clock stopped during capture")
             if float(frame[3]) < started:
                 raise ValueError("lap restarted; no partial demo was saved")
-            controls.append(frame[[31, 32, 30]].copy())
+            controls.append(frame[[3, 31, 32, 30]])
             frame = client.read_next().values
         if bool(frame[2]):
             if float(frame[3]) <= started:
                 raise ValueError("lap ended without a valid finish time")
             break
-        if not controls or float(frame[3]) - started > interval_ms * 2:
+        if float(frame[3]) - started > interval_ms * 2:
             raise ValueError("capture/telemetry missed the decision cadence; reduce capture size")
-        label_controls = np.mean(controls, axis=0)
-        distances = np.square(table[allowed] - label_controls).sum(axis=1)
-        action = int(allowed[np.argmin(distances)])
+        action, fraction = window_label(np.asarray(controls), interval_ms)
+        packets.extend(controls)
+        offsets.append(len(packets))
+        coverage.append(fraction)
         # Keep the decision packet intact. Only the label uses later controls.
         images.append(rgb)
         telemetry.append(state)
@@ -149,6 +162,11 @@ def _record_episode(client: OpenPlanetClient, source: Any, interval_ms: float) -
     validate_lap(np.asarray(timestamps), float(frame[3]) / 1000, interval_ms)
     return {
         "frames": np.stack(images),
+        "label_estimator": LABEL_VERSION,
+        "source_lap_id": uuid4().hex,
+        "control_packets": np.stack(packets),
+        "packet_offsets": np.asarray(offsets, dtype=np.int64),
+        "coverage": np.asarray(coverage),
         "telemetry": np.stack(telemetry),
         "actions": np.asarray(actions, dtype=np.int64),
         "timestamps_ms": np.asarray(timestamps, dtype=np.float64),
@@ -157,8 +175,4 @@ def _record_episode(client: OpenPlanetClient, source: Any, interval_ms: float) -
 
 
 def _resize_rgb(image: np.ndarray) -> np.ndarray:
-    tensor = torch.from_numpy(image).permute(2, 0, 1).float().unsqueeze(0)
-    resized = F.interpolate(
-        tensor, size=(90, 160), mode="bilinear", align_corners=False, antialias=True
-    )
-    return resized[0].round().clamp(0, 255).to(torch.uint8).permute(1, 2, 0).numpy()
+    return resized_rgb_frame(image).to(torch.uint8).permute(1, 2, 0).numpy()

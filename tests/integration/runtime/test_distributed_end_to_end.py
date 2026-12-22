@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import grpc
 import pytest
@@ -16,14 +18,14 @@ from tests.integration.runtime.distributed_runtime_support import (
     _TransitionSpec,
     _TransitionState,
 )
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.replay import InMemoryReplayStore, UniformSampler
-from trackmaniarl.core.runtime import ResolvedRun
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.distributed.actor_transport import Client
+from trackmaniarl.core.runtime.resolution import ResolvedRun
+from trackmaniarl.distributed.actor.transport import Client
 from trackmaniarl.distributed.codec import WireCodec
-from trackmaniarl.distributed.coordinator import Coordinator
-from trackmaniarl.distributed.coordinator_types import CoordinatorConfig
+from trackmaniarl.distributed.coordinator.service import Coordinator
+from trackmaniarl.distributed.coordinator.types import CoordinatorConfig
 from trackmaniarl.distributed.protocol import PROTOCOL_VERSION, transition_to_wire
 
 
@@ -103,7 +105,7 @@ def _clients(port: int, spec: RunSpec) -> list[Client]:
     return clients
 
 
-def _actor_transitions(actor_id: str, session_id: str) -> list[dict[str, object]]:
+def _actor_transitions(actor_id: str, session_id: str) -> list[dict[str, Any]]:
     return [
         transition_to_wire(
             _transition(
@@ -130,9 +132,14 @@ def _send_actor(client: Client, actor_index: int) -> None:
         "session_id": session_id,
     }
     client.call("Register", base)
-    payload = {**base, "sequence": 0, "policy_version": 0}
+    policy = client.call("Policy", {**base, "current_version": -1, "policy_generation": ""})
+    transitions = _actor_transitions(actor_id, session_id)
+    for row in transitions:
+        row["info"]["policy_generation"] = policy["policy_generation"]
+        row["info"]["policy_version"] = policy["policy_version"]
+    payload = {**base, "sequence": 0, "policy_version": policy["policy_version"]}
     payload.update(
-        transitions=_actor_transitions(actor_id, session_id),
+        transitions=transitions,
         episodes=[],
         evaluations=[],
         evaluation_snapshot=b"",
@@ -141,14 +148,10 @@ def _send_actor(client: Client, actor_index: int) -> None:
 
 
 def _run_senders(clients: list[Client]) -> None:
-    senders = [
-        threading.Thread(target=_send_actor, args=(client, index))
-        for index, client in enumerate(clients)
-    ]
-    for sender in senders:
-        sender.start()
-    for sender in senders:
-        sender.join(timeout=10)
+    with ThreadPoolExecutor(max_workers=len(clients)) as pool:
+        senders = [pool.submit(_send_actor, client, index) for index, client in enumerate(clients)]
+        for sender in senders:
+            sender.result(timeout=10)
 
 
 def _assert_result(coordinator: Coordinator, run: ResolvedRun, logger: _Logger) -> None:
@@ -165,18 +168,22 @@ def _assert_result(coordinator: Coordinator, run: ResolvedRun, logger: _Logger) 
 
 def test_two_fake_actors_feed_slow_learner_without_data_loss(tmp_path: Path) -> None:
     run, logger = _async_run(tmp_path)
-    config = CoordinatorConfig("127.0.0.1:0", _DISTRIBUTED_TOKEN, "fingerprint")
+    stop = threading.Event()
+    config = CoordinatorConfig("127.0.0.1:0", _DISTRIBUTED_TOKEN, "fingerprint", external_stop=stop)
     coordinator = Coordinator(run, config)
     failures: list[BaseException] = []
     server = threading.Thread(target=_serve, args=(coordinator, failures))
     server.start()
-    clients = _clients(_await_port(coordinator, server), run.spec)
-
-    _run_senders(clients)
-    server.join(timeout=10)
-    for client in clients:
-        client.close()
-
-    assert not server.is_alive()
+    clients: list[Client] = []
+    try:
+        clients = _clients(_await_port(coordinator, server), run.spec)
+        _run_senders(clients)
+        server.join(timeout=10)
+        assert not server.is_alive()
+    finally:
+        stop.set()
+        for client in clients:
+            client.close()
+        server.join(timeout=10)
     assert not failures
     _assert_result(coordinator, run, logger)

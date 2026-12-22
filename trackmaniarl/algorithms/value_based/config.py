@@ -5,8 +5,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypedDict
 
-from trackmaniarl.algorithms.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.common.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.common.optimization import is_positive_float32
 from trackmaniarl.algorithms.value_based.objectives import ValueObjective
+from trackmaniarl.core.runtime.resolution import import_symbol
 
 
 class DiscreteValueOptions(TypedDict, total=False):
@@ -31,6 +33,7 @@ class DiscreteValueOptions(TypedDict, total=False):
     model_initialization_checkpoint: str | Path | None
     warm_start_submodules: tuple[str, ...]
     warm_start_required_tensors: tuple[str, ...]
+    warm_start_action_prior: bool
     freeze_warm_start_during_offline_pretraining: bool
     base_dir: str | Path
     execution: TorchExecutionConfig | Mapping[str, Any] | None
@@ -60,24 +63,35 @@ class DiscreteValueConfig:
     model_initialization_checkpoint: str | Path | None = None
     warm_start_submodules: tuple[str, ...] = ("encoder", "temporal")
     warm_start_required_tensors: tuple[str, ...] = ()
+    warm_start_action_prior: bool = False
     freeze_warm_start_during_offline_pretraining: bool = False
     base_dir: str | Path = "."
     execution: TorchExecutionConfig | Mapping[str, Any] | None = None
     seed: int = 0
 
     def validate(self) -> None:
-        if min(self.learning_rate, self.fraction_learning_rate) <= 0.0:
-            raise ValueError("optimizer learning rates must be positive")
-        if self.target_update_interval < 1 or not 0.0 <= self.target_tau <= 1.0:
-            raise ValueError("target update configuration is invalid")
-        if self.diagnostics_interval_updates < 1:
-            raise ValueError("diagnostics interval must be positive")
-        if min(self.gradient_clip_norm, self.fraction_gradient_clip_norm) <= 0.0:
-            raise ValueError("gradient clips must be positive")
-        if self.burn_in < 0:
-            raise ValueError("burn_in must be non-negative")
-        if not 0.0 <= self.exploration_epsilon <= 1.0:
-            raise ValueError("exploration epsilon must be between zero and one")
+        for name in (
+            "learning_rate",
+            "fraction_learning_rate",
+            "gradient_clip_norm",
+            "fraction_gradient_clip_norm",
+        ):
+            if not is_positive_float32(getattr(self, name)):
+                raise ValueError(f"{name} must be finite and positive in float32")
+        for name in ("target_update_interval", "diagnostics_interval_updates"):
+            value = getattr(self, name)
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if type(self.burn_in) is not int or self.burn_in < 0:
+            raise ValueError("burn_in must be a non-negative integer")
+        for name in ("target_tau", "exploration_epsilon"):
+            value = getattr(self, name)
+            if type(value) not in (int, float) or (
+                value != 0 and not (is_positive_float32(value) and value <= 1.0)
+            ):
+                raise ValueError(f"{name} must be zero or a positive float32 at most one")
+        if type(self.value_rescaling) is not bool:
+            raise ValueError("value_rescaling must be a boolean")
         self._validate_actions()
 
     def _validate_actions(self) -> None:
@@ -86,3 +100,13 @@ class DiscreteValueConfig:
             return
         if not action_ids or len(set(action_ids)) != len(action_ids) or min(action_ids) < 0:
             raise ValueError("policy_action_ids must contain unique non-negative actions")
+
+
+def configured(value: Any) -> Any:
+    if value is None or not isinstance(value, Mapping):
+        return value
+    class_path = value.get("class_path")
+    kwargs = value.get("kwargs", {})
+    if not isinstance(class_path, str) or not isinstance(kwargs, Mapping):
+        raise TypeError("nested components require class_path and kwargs")
+    return import_symbol(class_path)(**dict(kwargs))

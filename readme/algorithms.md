@@ -1,9 +1,10 @@
 # Algorithms
 
-This page describes the algorithm implementations in TrackmaniaRL 1.4.1 with
-RunSpec 2.0. It is a support contract, not a claim that a class reproduces every
-detail, hyperparameter, benchmark, or result from the paper whose name it uses.
-The paper links identify the closest primary reference.
+TrackmaniaRL 1.5.0 supports DQN, QR-DQN, IQN, FQF, PPO, SAC, TQC and base
+SD-SAC with RunSpec 2.0. REDQ remains experimental. See the
+[support guide](../docs/support-status.md) for validation requirements.
+Performance can change with the training seed, sensor or backend.
+Each algorithm links to its closest published reference.
 
 For new discrete-value work, use
 `trackmaniarl.algorithms.value_based:DiscreteValueLearner`. Scalar Q, QR-DQN,
@@ -13,14 +14,15 @@ The YAML blocks below are deliberately labelled **fragments**. Merge the shown
 keys into a complete RunSpec 2.0 file. Keep the environment, evaluator, map,
 geometry, logging and distributed sections from the generated project unless
 the fragment replaces them. See the [configuration guide](configuration.md),
-[replay guide](replay-and-sequences.md), [reward guide](rewards.md) and
+[replay guide](replay-and-sequences.md), [reward guide](../docs/reward-function.md) and
 [imitation-learning guide](imitation-learning.md) for those shared contracts.
 
 ## Generated Trackmania configurations
 
 `trackmaniarl init my-agent --template trackmania` writes `run.yaml` (IQN),
 `run-sac.yaml`, `run-redq.yaml`, `run-tqc.yaml`, `run-sd-sac.yaml`,
-`run-ppo.yaml` and `run-ppo-vision.yaml`. Each is a complete RunSpec, not a fragment.
+`run-ppo.yaml` and `run-ppo-vision.yaml`. The two [graph recipes](graph-recipes.md)
+are `run-graph-qr.yaml` and `run-graph-iqn.yaml`. Each is a complete RunSpec.
 Configure your own map and geometry in the file you use. Validate that file,
 then pass the same filename to `train`, `resume` and `benchmark`.
 
@@ -37,15 +39,15 @@ The default IQN project continues to use lidar features.
 | Algorithm | Current status and public entry point | Action and training contract | Replay and sequences | Execution | Checkpoint and warm start |
 | --- | --- | --- | --- | --- | --- |
 | Standard Q / DQN | Supported scalar composition of `DiscreteValueLearner`, built-in key `discrete_value` | Discrete indices, off-policy online RL, the learner still uses a Double-DQN target | Uniform or prioritized replay, single-step or contiguous sequences | Local and distributed | Exact v2 learner/replay/sampler resume, named composite submodule warm start |
-| Double + Dueling | Supported behavior of the unified learner plus `ScalarQHead(mode: dueling)`, not a separate class | Discrete indices, online network selects and target network evaluates | Same as scalar Q | Local and distributed | Same as unified scalar Q |
+| Double + Dueling | Supported DQN option via `ScalarQHead(mode="dueling")` | Discrete indices, online network selects and target network evaluates | Same as scalar Q | Local and distributed | Same as unified scalar Q |
 | QR-DQN | Supported composition of `DiscreteValueLearner` | Discrete distributional value learning with fixed quantile locations | Uniform or prioritized replay, single-step or sequences | Local and distributed | Exact v2 resume and composite warm start |
 | IQN | Supported composition of `DiscreteValueLearner`, generated Trackmania default | Discrete implicit quantile value learning, optional upper-CVaR action evaluation | Uniform or prioritized replay, single-step or sequences | Local and distributed | Exact v2 resume and composite warm start |
-| FQF | Supported composition of `DiscreteValueLearner` | Discrete learned-fraction distributional value learning | Uniform or prioritized replay, single-step or sequences | Local and distributed | Exact v2 resume, fraction optimizer state and composite warm start |
-| SAC | Supported `SoftActorCritic`, built-in key `soft_actor_critic`, first-party telemetry factory | Continuous off-policy actor-critic | Uniform or PER, `sequence_length: 1` only | Local and distributed | Exact resume, no built-in partial warm start |
-| REDQ / randomized-ensemble SAC | Supported `RandomizedEnsembleSAC`, built-in key `randomized_ensemble_sac`, first-party telemetry factory | Continuous off-policy ensemble actor-critic | Uniform or PER, `sequence_length: 1` only | Local and distributed | Exact resume including target RNG/update count, no built-in partial warm start |
-| TQC | Public learner `TruncatedQuantileCritic`, built-in key `truncated_quantile_critic`, first-party telemetry factory | Continuous off-policy distributional actor-critic | Uniform or PER, `sequence_length: 1` only | Local and distributed | Exact resume including alpha, no built-in partial warm start |
-| PPO | Supported learner `ProximalPolicyOptimization`, built-in key `proximal_policy_optimization`, first-party telemetry and vision factories | Continuous on-policy GAE/PPO | Latest contiguous rollout through `OnPolicySequenceSampler` | Local `trackmaniarl train` only, distributed learner/actor rejects it | Exact local resume at restart-safe episode boundaries, no partial warm start |
-| Stable discrete SAC — **experimental** | SD-SAC-inspired `StableDiscreteSoftActorCritic`, retained for isolated research; excluded from the standard campaign | Discrete off-policy categorical actor with twin all-action critics | Uniform or PER, `sequence_length: 1` only | Local and distributed | Exact resume including alpha, no built-in partial warm start |
+| FQF | Supported composition of `DiscreteValueLearner` with uniform pair regression | Discrete learned-fraction distributional value learning | Uniform or prioritized replay, single-step or sequences | Local and distributed | Exact v2 resume, fraction optimizer state and composite warm start |
+| SAC | Supported `SoftActorCritic`, built-in key `soft_actor_critic` | Continuous off-policy actor-critic | Uniform or PER, `sequence_length: 1`, `n_step: 1` | Local and distributed | Resume with optimizers, [BC encoder initialization](bc-transfer.md) |
+| REDQ / randomized-ensemble SAC | **Research, map finishes reported.** `RandomizedEnsembleSAC`, built-in key `randomized_ensemble_sac` | Continuous off-policy ensemble actor-critic | Uniform or PER, `sequence_length: 1`, `n_step: 1` | Local and distributed | Resume including target RNG/update count, [BC encoder initialization](bc-transfer.md) |
+| TQC | Supported `TruncatedQuantileCritic`, built-in key `truncated_quantile_critic` | Continuous off-policy distributional actor-critic | Uniform or PER, `sequence_length: 1`, `n_step: 1` | Local and distributed | Resume including alpha, [BC encoder initialization](bc-transfer.md) |
+| PPO | Supported learner `ProximalPolicyOptimization`, built-in key `proximal_policy_optimization`, first-party telemetry and vision factories | Continuous on-policy GAE/PPO | Latest contiguous rollout through `OnPolicySequenceSampler` | Local `trackmaniarl train` only, distributed learner/actor rejects it | Exact local resume at restart-safe episode boundaries, [BC encoder initialization](bc-transfer.md) |
+| Stable discrete SAC (SD-SAC) | Supported `StableDiscreteSoftActorCritic`, built-in key `stable_discrete_soft_actor_critic`. Experimental forward-KL and entropy-matched variants | Discrete off-policy categorical actor with twin all-action critics | Uniform or PER, `sequence_length: 1`, `n_step: 1` | Local and distributed | Resume including alpha, [BC encoder initialization](bc-transfer.md) |
 | Behavior cloning (BC) | Public Trackmania offline-supervised lifecycle, `BehaviorCloningLearner` | Compact discrete categorical policy, offline demonstrations/recovery data | No RL replay or WAL, deterministic lap/episode split and contiguous feature histories | Local `bc-train`, closed-loop `bc-benchmark` | `bc-latest.pt` exact resume, `bc-best-validation.pt` promotion candidate, compatible encoder/temporal tensors can warm-start unified RL |
 | DAgger | Public `dagger-collect` data-collection workflow, not a learner | Student compact discrete BC policy plus trajectory-tracking teacher | Writes weighted recovery `.npz`, feed it back to BC with `--recovery` | Local live Trackmania only | Starts from a BC checkpoint, output is a dataset, not a resumable optimizer checkpoint |
 | DQfD-style objectives | Opt-in `DemonstrationMarginObjective` and `DemonstrationCrossEntropyObjective` inside `DiscreteValueLearner`, **not full DQfD** | Discrete off-policy TD plus demo-only auxiliary losses, offline pretraining is available | Demo-aware replay flags, PER supports sequences, `DemoMixSampler` is single-step | Offline pretrain, then local or distributed off-policy RL | Unified v2 exact resume, objectives are part of the checkpoint contract |
@@ -63,18 +65,41 @@ same RunSpec fingerprint and action/feature contracts.
 - `training.gamma`, `training.n_step`, `training.sequence_length` and
   `training.beta` are replay request settings. They are not learner constructor
   arguments.
-- `UniformSampler` is single-step. `SequenceSampler` and `PrioritizedSampler`
-  can return contiguous sequences. `DemoMixSampler` is single-step.
+- `UniformSampler` and `DemoMixSampler` return single transitions. For discrete
+  value learners these can contain multi-step returns. `SequenceSampler` and
+  `PrioritizedSampler` can also return contiguous sequences.
+- SAC, TQC, REDQ and SD-SAC require `training.n_step: 1` and
+  `training.sequence_length: 1`. Generic multi-step returns omit intermediate
+  entropy terms. Update old profiles before starting a new run.
+- Execution manifests record the PER priority rule. SAC, SD-SAC and REDQ use
+  `mean-absolute-td-v1`, the mean absolute TD error across critics. TQC uses
+  `mean-quantile-huber-v1`, the mean of the per-critic quantile Huber losses.
+  Opposite errors can cancel if averaged before measuring their magnitudes.
+  Importance weights are self-normalized within the minibatch. Even at
+  `beta: 1`, a finite minibatch can yield a biased estimate.
 - The unified value learner masks invalid sequence positions, applies burn-in
   through the temporal core and gives PER one priority per sampled sequence.
-  `training.n_step` must be smaller than `training.sequence_length`.
+  For sequences, `training.n_step` must be smaller than
+  `training.sequence_length`. GRU, residual GRU and Mamba need at least two
+  frames for recurrent learning. Use an identity core for single frames.
+  For Mamba, inspect `initial_scan` and `stateful_scan` in the execution
+  manifest. A native initial scan still uses PyTorch to carry state, and
+  scans with existing state use PyTorch.
 - The unified discrete policy returns a model action index. With the standard
   78-action Trackmania head, `policy_action_ids` masks a subset of those global
-  indices. It does not remap a compact head.
+  indices. It does not remap a compact head. Each policy snapshot has its
+  own action selector. Evaluation clears held exploration actions.
 - Continuous action bounds belong to the actor. The first-party TQC and PPO
   telemetry factories use `[accelerator, brake, steer]` bounds
   `[0, 0, -1]` to `[1, 1, 1]`. The SAC and REDQ learners do not clamp an
-  incorrectly configured custom actor.
+  incorrectly configured custom actor. Checkpoint and policy loads compare
+  the action scale and bias of built-in Gaussian actors with the configured
+  bounds before replacing weights.
+- An actor or temperature update can fail after a critic has stepped. A
+  fraction update in FQF can also fail after the main step. If an update
+  fails after an optimizer starts, restore a complete checkpoint before
+  updating, exporting learner state or constructing a new policy. The same
+  restriction applies to PPO after an interrupted minibatch cycle.
 - A complete local or distributed resume restores replay and sampler state for
   off-policy runs. `--model-initialization-checkpoint` is a warm start, not a
   resume and is implemented by the unified value learner.
@@ -85,7 +110,20 @@ All five configurations in this section use quantile/scalar regression on the
 chosen action, n-step bootstrap discounts, online-network action selection,
 target-network evaluation, importance weights and PER priority feedback.
 `target_tau > 0` performs a Polyak update every learner update. `target_tau: 0`
-uses a hard copy every `target_update_interval` updates.
+uses a hard copy every `target_update_interval` updates. Both update intervals
+and `burn_in` must be integers. Rates, gradient limits and positive `target_tau`
+must stay positive and finite in float32.
+
+With `value_rescaling: true`, targets and regression stay in the transformed
+space. For policy decisions and Double DQN selection, each prediction is
+decoded before computing the expectation. This preserves the ordering by
+expected return when distributions have different spreads. Upper-CVaR uses
+the same decoded returns and accepts a positive normal float32
+`upper_cvar_alpha` up to one. Replay priorities retain the regression scale.
+
+Value-based learner checkpoints must record the active `value_rescaling`
+setting. A missing or mismatched setting makes the action values ambiguous
+and the loader rejects the checkpoint.
 
 Common metrics are `loss/value`, `loss/total`, `loss/objectives`,
 `gradients/norm`, `debug/trained_positions`,
@@ -95,10 +133,8 @@ fraction and action entropy.
 
 ### Standard Q / DQN
 
-**Status and intuition.** This is the supported scalar-Q baseline: one value
-per action and Smooth L1 TD regression. It is called “DQN” as a model family,
-but its bootstrap is always Double-DQN-style, so this is not the original DQN
-target from the paper.
+**Status and intuition.** The supported scalar-Q baseline predicts one value
+per action, trains with Smooth L1 TD regression and uses a Double-DQN bootstrap.
 
 **Contract.** `ModelContract.DISCRETE_VALUE`. Discrete global action indices.
 online off-policy training. Uniform replay and PER are valid. Identity, GRU,
@@ -128,7 +164,7 @@ components:
     class_path: trackmaniarl.models.factory:CompositeValueModelFactory
     kwargs:
       encoder:
-        class_path: trackmaniarl.trackmania.encoders:LidarSensorEncoder
+        class_path: trackmaniarl.trackmania.models.lidar:LidarSensorEncoder
         kwargs:
           config: {output_dim: 256}
       temporal:
@@ -158,12 +194,13 @@ training:
 
 ### Double DQN with a dueling head
 
-**Status and intuition.** Double action selection is mandatory in the unified
-learner: the online model chooses `argmax_a Q(s', a)` and the target model
+**Status and intuition.** The unified learner always uses Double action
+selection. The online model chooses `argmax_a Q(s', a)` and the target model
 evaluates that action. Dueling is an independent head option that decomposes
 value and advantage and subtracts mean advantage. It is supported for scalar,
-fixed-quantile and implicit-quantile heads. It is not a separate learner and
-does not imply Rainbow.
+fixed-quantile and implicit-quantile heads. Scalar heads accept `standard`
+or `dueling`. Older YAML runs that silently used a standard head for
+`mode: dueling` need the matching architecture to read their weights.
 
 **Contract, replay, execution and state.** These are identical to the selected
 unified scalar/quantile composition: discrete off-policy, uniform/PER,
@@ -289,6 +326,11 @@ Quantile regression receives detached fraction points. A separate analytical
 fraction loss receives detached quantile values. This prevents either optimizer
 from updating the other path through an unintended gradient.
 
+The shipped strategy records `uniform-pairs-v1`. Learned masses weight the
+expected action values, while pairwise regression gives target samples equal
+weight. The historical FQF* track result used modified target weighting.
+Keep that variant separate when reporting results with this strategy.
+
 **Contract, replay, execution and state.** Discrete off-policy
 `DISCRETE_VALUE`. Uniform/PER. Single-step or sequences. Local/distributed.
 Exact v2 checkpoints include both main and fraction optimizer states. Key knobs
@@ -343,8 +385,7 @@ or PER works. The replicable actor policy supports local and distributed runs
 when the factory is installed everywhere.
 
 **State, parameters, metrics and failures.** Exact resume stores online/target
-models, actor/critic/alpha optimizers, log-alpha, scaler and RNG. There is no
-partial warm-start loader. Key parameters are `learning_rate`, `target_tau`,
+models, actor/critic/alpha optimizers, log-alpha, scaler and RNG. Compatible BC encoders support [initialization](bc-transfer.md). Key parameters are `learning_rate`, `target_tau`,
 `entropy_coefficient`, `target_entropy` and
 `learn_entropy_coefficient`. Metrics are `loss/actor`, `loss/critic`,
 `loss/entropy` and `state/alpha`. Missing model members, a sequence length above
@@ -356,14 +397,14 @@ reward scale/target entropy commonly drives alpha or Q values out of range.
 ```yaml
 components:
   learner:
-    class_path: trackmaniarl.algorithms.soft_actor_critic:SoftActorCritic
+    class_path: trackmaniarl.algorithms.sac.learner:SoftActorCritic
     kwargs:
       learning_rate: 3.0e-4
       target_tau: 0.005
       entropy_coefficient: 0.2
       learn_entropy_coefficient: true
   model_factory:
-    class_path: trackmaniarl.trackmania.actor_critic:TelemetrySacModelFactory
+    class_path: trackmaniarl.trackmania.models.actor_critic:TelemetrySacModelFactory
   replay_store:
     class_path: trackmaniarl.core.replay:InMemoryReplayStore
   sampler:
@@ -372,7 +413,7 @@ components:
     class_path: trackmaniarl.trackmania.features:TelemetryFeaturePipeline
 training:
   sequence_length: 1
-  n_step: 3
+  n_step: 1
   gamma: 0.995
   beta: 0.4
 ```
@@ -385,36 +426,60 @@ training:
 
 ### REDQ / RandomizedEnsembleSAC
 
-**Status and intuition.** `RandomizedEnsembleSAC` is a public REDQ-style SAC
-learner. It trains every critic against the minimum of a randomly selected
+**Status and intuition.** `RandomizedEnsembleSAC` is an experimental
+REDQ-style SAC learner.
+The learner trains every critic against the minimum of a randomly selected
 target subset and updates the actor on the ensemble mean at a configurable
-interval. It uses a fixed entropy coefficient. `TelemetryRedqModelFactory`
+interval. It uses a fixed scalar or one temperature per action. `TelemetryRedqModelFactory`
 provides the `ENSEMBLE_ACTOR_CRITIC` contract with ten independent critics by
 default. Use the generated `run-redq.yaml` for the complete configuration.
 
 **Contract.** A custom model exposes `actor` and an `nn.ModuleList`-like
 `critics`. Every critic accepts continuous observation/action batches. It is
 online off-policy, single-step only, uniform/PER and local/distributed.
-`training.updates_per_transition` controls the runtime update-to-data ratio.
-that setting is separate from `policy_update_interval`.
+`training.updates_per_transition` controls the runtime budget. The separate
+`policy_update_interval` schedules actor steps on the learner update clock.
+For example, the generated profile budgets 0.25 updates per transition and
+schedules an actor update every 20 updates. After warm-up, fully spending the
+budget gives about one actor step per 80 transitions. This estimate describes
+the template. Check actual run settings and update counts before comparing
+training progress.
 
 **State, parameters, metrics and failures.** Resume includes models,
-optimizers, `update_count`, target-subset RNG, scaler and learner RNG. No
-partial warm start. Key knobs are ensemble size in the custom factory,
+optimizers, `update_count`, target-subset RNG, scaler and learner RNG. Compatible BC encoders support [initialization](bc-transfer.md). Key knobs are ensemble size in the custom factory,
 `target_subset_size`, `policy_update_interval`, `target_tau`, fixed
-`entropy_coefficient`, learning rate and runtime update ratio. Metrics are
-`loss/critic` and `loss/actor`. Actor loss is zero on skipped actor updates.
-Setup rejects a subset larger than the ensemble. A high update ratio, correlated
-critics, or an unsuitable fixed entropy coefficient can erase REDQ's intended
-benefit. This class does not by itself reproduce the paper's benchmark
-configuration.
+`entropy_coefficient`, learning rate and runtime update ratio. Setup rejects
+a subset larger than the ensemble.
+
+For the optional [pedal experiment](redq-diagnostics.md), set
+`components.learner.kwargs.entropy_coefficient` to `[0.002, 0.002, 0.2]`
+in a new run. Order is gas, brake, steering. Keep the same learner class,
+critic count, strict budget and update interval. The scalar default is 0.2.
+Each entry must be finite and positive in float32. Vectors require a
+`GaussianActor` with one weight per output. The two objectives use the
+same weighted sum of per-axis log densities, including the tanh Jacobian
+and action scale. Equal entries follow the scalar reduction order.
+
+The checkpoint records the ordered temperatures. Scalar and vector runs
+have distinct identities even for equal entries. REDQ requires a matching
+entropy marker for both scalar and per-axis temperatures.
+Full resume still requires the original training fingerprint.
+
+Monitor `actor_updates` and `critic_updates` for completed optimizer steps.
+One joint ensemble step counts once. The distributed logger sums both counters
+over its reporting window. It averages `loss/actor` and
+`loss/actor_per_update` over completed actor updates only. A window with no
+actor update omits both measurements. Use `loss/actor_per_update` to separate
+the new series from older logs that included zeros on skipped updates.
+Compare `loss/critic`, progress and finish rate against the actual budget.
+A higher update ratio also increases compute demands on a live actor.
 
 **YAML fragment — first-party telemetry REDQ:**
 
 ```yaml
 components:
   learner:
-    class_path: trackmaniarl.algorithms.randomized_ensemble_sac:RandomizedEnsembleSAC
+    class_path: trackmaniarl.algorithms.sac.redq:RandomizedEnsembleSAC
     kwargs:
       learning_rate: 3.0e-4
       target_tau: 0.005
@@ -422,7 +487,7 @@ components:
       target_subset_size: 2
       policy_update_interval: 20
   model_factory:
-    class_path: trackmaniarl.trackmania.actor_critic:TelemetryRedqModelFactory
+    class_path: trackmaniarl.trackmania.models.actor_critic:TelemetryRedqModelFactory
   feature_pipeline:
     class_path: trackmaniarl.trackmania.features:TelemetryFeaturePipeline
   sampler:
@@ -430,7 +495,8 @@ components:
 training:
   sequence_length: 1
   n_step: 1
-  updates_per_transition: 4.0
+  gamma: 0.995
+  updates_per_transition: 0.25
   beta: 0.4
 ```
 
@@ -454,7 +520,7 @@ three control bounds. Training is online off-policy, `sequence_length: 1`,
 uniform/PER, local/distributed.
 
 **State, parameters, metrics and failures.** Resume includes models, actor,
-critic and alpha optimizers, log-alpha, scaler and RNG. No partial warm start.
+critic and alpha optimizers, log-alpha, scaler and RNG. Compatible BC encoders support [initialization](bc-transfer.md).
 Key knobs are factory `critics`/`quantiles`, learner
 `top_quantiles_to_drop_per_critic`, `target_tau`, learning rate, entropy
 coefficient and target entropy. Metrics are `loss/actor`, `loss/critic`,
@@ -467,14 +533,14 @@ Large truncation can create severe underestimation.
 ```yaml
 components:
   learner:
-    class_path: trackmaniarl.algorithms.truncated_quantile_critic:TruncatedQuantileCritic
+    class_path: trackmaniarl.algorithms.sac.tqc:TruncatedQuantileCritic
     kwargs:
       learning_rate: 3.0e-4
       target_tau: 0.005
       top_quantiles_to_drop_per_critic: 2
       learn_entropy_coefficient: true
   model_factory:
-    class_path: trackmaniarl.trackmania.baseline:TelemetryTqcModelFactory
+    class_path: trackmaniarl.trackmania.models.baseline:TelemetryTqcModelFactory
     kwargs:
       config: {input_dim: 33, action_dim: 3, hidden_dim: 256, quantiles: 25, critics: 5}
   feature_pipeline:
@@ -483,7 +549,7 @@ components:
     class_path: trackmaniarl.core.replay:PrioritizedSampler
 training:
   sequence_length: 1
-  n_step: 3
+  n_step: 1
   gamma: 0.995
   beta: 0.4
 ```
@@ -509,15 +575,32 @@ annealing, minibatch epochs and optional KL early stopping.
 
 **Contract.** `CONTINUOUS_ACTOR_VALUE`. Bounded continuous actions. The actor
 must expose `sample_with_latent` and `evaluate_latent_actions`. PPO is routed by
-`trackmaniarl train` to the in-process `Trainer`, not the asynchronous
-coordinator. Use `OnPolicySequenceSampler`, `n_step: 1` and a fixed rollout
+`trackmaniarl train` to the in-process `Trainer`. Use
+`OnPolicySequenceSampler`, `n_step: 1` and a fixed rollout
 `sequence_length`. `total_transitions` must be divisible by it. Distributed
 learner/actor commands reject on-policy learners.
+
+**Live rollout boundaries.** The generated Trackmania PPO profiles set
+`training.reset_after_on_policy_rollout: true`. Enable this option in older
+live configurations too. The collector truncates an unfinished episode at
+the rollout boundary, bootstraps from its final frame, releases controls
+before optimization and starts with a fresh observation after reset. This
+avoids attributing time spent optimizing to the next action. Frequent resets
+can overrepresent early sections of the track. A simulator that pauses
+between steps can keep the default `false` for continuous rollouts.
+
+**Custom batches.** A flat `[batch]` contains independent transitions.
+Use `[batch, time]` for GAE over time and `[1, time]` for one trajectory.
+Reward normalization requires the explicit discount in
+`batch.metadata["gamma"]`, including for all-terminal batches. KL and other
+minibatch means account for the actual sample count in a short last minibatch.
 
 **State, parameters, metrics and failures.** Resume stores model, optimizer,
 observation and reward normalizers, processed-transition count, scaler, RNG,
 and trainer counters. On-policy replay/sampler state is intentionally absent.
-resume restarts at a recorded episode boundary. There is no partial warm start.
+Resume restarts at a recorded episode boundary. It checks normalizer counts,
+finite moments, non-negative variances and observation paths and shapes.
+Compatible BC encoders support [initialization](bc-transfer.md).
 Key knobs are clip epsilons, `gae_lambda`, entropy/value coefficients, update
 epochs, minibatch size, `target_kl`, normalization clips and gradient norm.
 Monitor `loss/policy`, `loss/value`, `state/entropy`, `state/approx_kl`,
@@ -530,7 +613,7 @@ rollouts, or non-divisible transition budgets fail explicitly.
 ```yaml
 components:
   learner:
-    class_path: trackmaniarl.algorithms.proximal_policy_optimization:ProximalPolicyOptimization
+    class_path: trackmaniarl.algorithms.ppo.learner:ProximalPolicyOptimization
     kwargs:
       learning_rate: 3.0e-4
       clip_epsilon: 0.2
@@ -539,7 +622,7 @@ components:
       minibatch_size: 256
       target_kl: 0.02
   model_factory:
-    class_path: trackmaniarl.trackmania.baseline:TelemetryPpoModelFactory
+    class_path: trackmaniarl.trackmania.models.baseline:TelemetryPpoModelFactory
     kwargs: {input_dim: 33, hidden_dim: 256}
   replay_store:
     class_path: trackmaniarl.core.replay:InMemoryReplayStore
@@ -551,6 +634,7 @@ training:
   total_transitions: 8192
   batch_size: 1
   sequence_length: 2048
+  reset_after_on_policy_rollout: true
   n_step: 1
   gamma: 0.995
   warmup_transitions: 0
@@ -565,17 +649,19 @@ training:
 
 ### StableDiscreteSoftActorCritic
 
-**Status and intuition.** This is an **experimental SD-SAC-inspired**
-learner, not a claim of full SD-SAC paper compliance. It uses a categorical
-actor, two all-action critics, double-average target Q, Q-clipped critic losses,
+**Status and intuition.** The base SD-SAC learner is **supported** with
+`actor_objective: sac` and `entropy_penalty_reference: target_policy`.
+It uses a categorical actor, two all-action critics, double-average target Q,
+Q-clipped critic losses,
 an entropy-change penalty against the target actor, optional temperature
 learning and Polyak targets. It is publicly exported and registered under
 `stable_discrete_soft_actor_critic`. `TelemetryDiscreteSacModelFactory` provides
 the `DISCRETE_ACTOR_CRITIC` contract. `run-sd-sac.yaml` supplies the complete
 Trackmania baseline with the full 78-action environment table.
 
-Successful synthetic tests do not establish driving quality or readiness for
-long training. Treat this learner as a research option.
+The historical headless result covers a specific discrete policy on one map
+and seed. It gives no separate estimate for camera observations or other
+actor objectives. Some older charts label this method `DSAC`.
 
 For target `y`, prioritized replay uses `(|Q1-y| + |Q2-y|)/2`. Taking the
 absolute values first prevents opposite critic errors from cancelling. SD-SAC
@@ -589,8 +675,6 @@ Existing `critic/td_rmse` remains the mean-value residual for continuity.
 baseline before comparing action preferences. `critic/mean_greedy_twin_agreement`
 reports how often both critics select the mean critic's best action. High actor
 agreement with the mean critic alone does not establish correct action values.
-See [the October 21 follow-up](../docs/reviews/2026-10-21-sd-sac-followup.md) for
-the held-episode diagnostic and its limitations.
 
 **Contract.** The custom model exposes `actor`, `q1` and `q2`. The actor must
 provide `probabilities(observation)` and categorical sampling, while each critic
@@ -600,40 +684,41 @@ must align its output with the environment contract. Training is online
 off-policy, single-step only, uniform/PER and local/distributed.
 
 **State, parameters, metrics and failures.** Resume stores online/target
-models, three optimizers when alpha is learned, alpha, scaler and RNG. No
-partial warm start. Key knobs are `q_clip_epsilon`,
+models, three optimizers when alpha is learned, alpha, scaler and RNG. Compatible BC encoders support [initialization](bc-transfer.md). Key knobs are `q_clip_epsilon`,
 `entropy_penalty_coefficient`, `target_entropy`, `entropy_coefficient`,
 `target_tau` and learning rate. Metrics are `loss/actor`, `loss/critic`,
 `loss/entropy` and `state/alpha`. Missing probability/all-action interfaces,
 bad action mapping, sequence replay, or incompatible state fails. Paper-level
-claims require a separate baseline-controlled experiment. The current tree
-provides unit/runtime support, not the paper's Atari/MOBA evidence.
+claims require a separate baseline-controlled experiment.
 
 SD-SAC requires disjoint actor/critic parameters, integer action indices and
 finite, non-negative importance weights with positive total mass. Terminal
-transitions with zero discount do not bootstrap; truncations do. Only
+transitions with zero discount do not bootstrap. Truncations do. Only
 `training.n_step: 1` is supported because reward-only multi-step replay omits
 intermediate entropy terms.
 
 Optional `actor_learning_rate` and `entropy_learning_rate` inherit the critic's
-`learning_rate`. Temperature bounds and `actor_objective: soft_q_forward_kl`
-are research options, not part of the standard campaign. New checkpoints bind
-these options; mismatches are rejected before loading weights.
+`learning_rate`. Checkpoints bind these options and reject mismatches before
+loading weights.
+
+**Experimental variants.** Temperature bounds and the forward-KL objective
+`actor_objective: soft_q_forward_kl` are research options.
 
 `actor_temperature: entropy_matched` is a further research option for the
 forward-KL objective. It solves each state's temperature so that the detached
 `softmax((Q - max(Q))/alpha_s)` target has exactly `target_entropy`, which makes
 the target invariant to Q scale and offset and removes the learned alpha from the
 actor target. The learned actor's entropy can still differ from the target's.
-Exact ties at the maximum keep `log(ties)` nats at any temperature; such states
-are reported in `policy/matched_unreachable_fraction` and receive the tie-uniform
-target. `policy/matched_alpha_mean` and `policy/matched_entropy_error_max` report
+Exact ties at the maximum keep at least `log(ties)` nats at any temperature.
+States with an unreachable entropy target contribute to
+`policy/matched_unreachable_fraction` and receive the tie-uniform target.
+`policy/matched_alpha_mean` and `policy/matched_entropy_error_max` report
 the solved temperatures and the solver residual. The mode requires
 `learn_entropy_coefficient: false` and an explicit `backup_entropy_coefficient`,
 the fixed entropy coefficient of the critic backup (`0` backs up the expected Q
 under the policy). The two options are independent interventions and should be
 evaluated separately. Matched temperatures change the actor objective of the
-original [SD-SAC](https://arxiv.org/abs/2209.10081); report results as a variant.
+original [SD-SAC](https://arxiv.org/abs/2209.10081). Report results as a variant.
 
 Diagnostics separate missing Q measurements from measured zero through nulls
 and sample counts. Categorical behavior entropy is reported in nats; action
@@ -645,15 +730,17 @@ cover these contracts but do not establish driving quality.
 ```yaml
 components:
   learner:
-    class_path: trackmaniarl.algorithms.stable_discrete_soft_actor_critic:StableDiscreteSoftActorCritic
+    class_path: trackmaniarl.algorithms.discrete_sac.learner:StableDiscreteSoftActorCritic
     kwargs:
       learning_rate: 3.0e-4
       target_tau: 0.005
       q_clip_epsilon: 0.5
       entropy_penalty_coefficient: 0.5
+      actor_objective: sac
+      entropy_penalty_reference: target_policy
       learn_entropy_coefficient: true
   model_factory:
-    class_path: trackmaniarl.trackmania.actor_critic:TelemetryDiscreteSacModelFactory
+    class_path: trackmaniarl.trackmania.models.actor_critic:TelemetryDiscreteSacModelFactory
   feature_pipeline:
     class_path: trackmaniarl.trackmania.features:TelemetryFeaturePipeline
   sampler:
@@ -661,6 +748,7 @@ components:
 training:
   sequence_length: 1
   n_step: 1
+  gamma: 0.995
   beta: 0.4
 ```
 
@@ -859,15 +947,15 @@ continue from the checkpoint path printed by that command with
 
 ## Choosing a starting point
 
-- Start with the generated unified IQN configuration for discrete Trackmania
-  control. Change only head/strategy to compare scalar Q, QR-DQN, or FQF under
-  the same seed, replay, update budget and evaluation suite.
-- Use generated SAC, REDQ or TQC configurations for continuous three-control
-  telemetry baselines. No project-owned model bundle is required.
+- Start with [graph QR-DQN](graph-recipes.md) for a one-step discrete
+  Trackmania reference. Compare the paired IQN recipe under the same seed,
+  replay, update budget and evaluation suite.
+- Use SAC or TQC for continuous three-control telemetry baselines.
+  Keep REDQ results separate until independent benchmark verification.
 - Use PPO only when synchronous local on-policy collection and its lower data
   reuse are acceptable. Do not route it to distributed actor/learner commands.
-- Treat `run-sd-sac.yaml` as an experimental research configuration;
-  it is excluded from the standard multi-computer campaign.
+- Use `run-sd-sac.yaml` for the supported discrete actor-critic baseline.
+  Record forward-KL and entropy-matched runs as experimental variants.
 - Use BC as an initialization/data-quality tool, then require closed-loop
   benchmarking. Add DAgger recovery or DQfD-style objectives only for a measured
   distribution-shift problem.

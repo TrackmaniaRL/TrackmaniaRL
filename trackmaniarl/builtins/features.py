@@ -59,7 +59,7 @@ class GymnasiumObservationCollator:
         if isinstance(space, spaces.Dict):
             return self._collate_dict(space, values, path)
         if isinstance(space, spaces.Tuple):
-            return self._collate_tuple(space, values, path)
+            return self._collate_tuple(space.spaces, values, path)
         if isinstance(space, spaces.Box):
             return self._collate_box(space, values, path)
         if isinstance(space, spaces.Discrete):
@@ -84,20 +84,18 @@ class GymnasiumObservationCollator:
         }
 
     def _collate_tuple(
-        self, space: spaces.Tuple, values: Sequence[Any], path: str
+        self, children: Sequence[gymnasium.Space[Any]], values: Sequence[Any], path: str
     ) -> tuple[PyTree, ...]:
-        valid = all(
-            isinstance(value, tuple) and len(value) == len(space.spaces) for value in values
-        )
+        valid = all(isinstance(value, tuple) and len(value) == len(children) for value in values)
         if not valid:
-            raise ValueError(f"{path} must match Tuple length {len(space.spaces)}")
+            raise ValueError(f"{path} must match Tuple length {len(children)}")
         return tuple(
             self._collate(
                 child,
                 [cast(tuple[Any, ...], value)[index] for value in values],
                 f"{path}[{index}]",
             )
-            for index, child in enumerate(space.spaces)
+            for index, child in enumerate(children)
         )
 
     @staticmethod
@@ -161,6 +159,10 @@ def _collate_tensor_box(
     if any(tensor.dtype != expected_dtype for tensor in tensors):
         raise ValueError(f"{path} must have dtype {space.dtype}")
     stacked = torch.stack(tuple(tensors))
+    if stacked.dtype == torch.uint8 and np.all(space.low == 0) and np.all(space.high == 255):
+        # Every representable value is finite and in range. Avoid scanning
+        # millions of already-typed camera pixels for each sequence history.
+        return stacked
     if stacked.is_floating_point() and not torch.isfinite(stacked).all():
         raise ValueError(f"{path} contains non-finite values")
     low = torch.as_tensor(space.low, dtype=stacked.dtype, device=stacked.device)

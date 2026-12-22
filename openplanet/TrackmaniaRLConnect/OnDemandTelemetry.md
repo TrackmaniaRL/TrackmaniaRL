@@ -55,13 +55,13 @@ the complete actual observation sources are present.
 
 ## Python integration
 
-`scripts/on_demand_telemetry.py` exposes `OnDemandTelemetryConfig` and
+`scripts/openplanet/on_demand_telemetry.py` exposes `OnDemandTelemetryConfig` and
 `OnDemandTelemetryClient`. Each call to `read`, `read_next` or `read_latest`
 requests one observation. The returned `TelemetryFrame` contains a read-only
 float32 array. There is no queue, so `skipped_frames` is always zero.
 
 ```python
-from scripts.on_demand_telemetry import OnDemandTelemetryClient, OnDemandTelemetryConfig
+from scripts.openplanet.on_demand_telemetry import OnDemandTelemetryClient, OnDemandTelemetryConfig
 
 client = OnDemandTelemetryClient(OnDemandTelemetryConfig(timeout_s=2))
 try:

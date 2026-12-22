@@ -20,6 +20,10 @@ from trackmaniarl.core.contracts import ActionSelectionRequest, PolicyMode
 BRAKE_TAP_TABLE_N_STEER = 13
 BRAKE_TAP_TABLE_N_GAS = 2
 BRAKE_TAP_SENTINEL = -1.0
+_BRAKE_MODES = (0.0, 1.0, BRAKE_TAP_SENTINEL)
+_MODES_PER_STEERING = BRAKE_TAP_TABLE_N_GAS * len(_BRAKE_MODES)
+BRAKE_TAP_ACTION_COUNT = BRAKE_TAP_TABLE_N_STEER * _MODES_PER_STEERING
+BRAKE_TAP_ACTION_IDS = tuple(range(BRAKE_TAP_ACTION_COUNT))
 BRAKE_TAP_DURATION_S = 0.01
 BRAKE_TAP_MATCH_PENALTY = 2.0
 
@@ -85,6 +89,7 @@ class TrackmaniaActionSelector:
         self.global_exploration_probability = config.global_exploration_probability
 
     def reset_episode(self) -> None:
+        self.last_exploration_kind: str | None = None
         self._previous_action = None
         self._hold_steps = 0
         self._exploration_steps_remaining = 0
@@ -96,6 +101,7 @@ class TrackmaniaActionSelector:
         request: ActionSelectionRequest,
     ) -> torch.Tensor:
         selection = _Selection(q_values, greedy, request)
+        self.last_exploration_kind = "greedy" if greedy.numel() == 1 else None
         if self.exploration_hold_steps > 1:
             return self._select_with_exploration_hold(selection)
         selected = greedy
@@ -103,19 +109,28 @@ class TrackmaniaActionSelector:
             explore = torch.rand(greedy.shape, device=greedy.device) < request.epsilon
             random = self._exploration_action(q_values, greedy)
             selected = torch.where(explore, random, greedy)
+            if explore.numel() == 1 and not bool(explore):
+                self.last_exploration_kind = "greedy"
         return self._stabilize(q_values, selected)
 
     def _select_with_exploration_hold(self, request: _Selection) -> torch.Tensor:
         q_values, greedy = request.q_values, request.greedy
+        if request.request.mode is PolicyMode.EVALUATION:
+            if self._exploration_steps_remaining:
+                self.reset_episode()
+                self.last_exploration_kind = "greedy"
+            return self._stabilize(q_values, greedy)
         if greedy.numel() != 1:
             raise ValueError("exploration action holding requires a single-policy batch")
         if self._exploration_steps_remaining:
             previous = self._previous_action
             if previous is not None and torch.isfinite(q_values.reshape(-1)[previous]):
+                self.last_exploration_kind = "held"
                 return self._held_exploration_action(greedy)
             self.reset_episode()
         explore = self._should_explore(request)
         if not explore:
+            self.last_exploration_kind = "greedy"
             return self._stabilize(q_values, greedy)
         selected = self._exploration_action(q_values, greedy)
         self._start_exploration_hold(selected)
@@ -186,23 +201,25 @@ class TrackmaniaActionSelector:
         if bool((flat_weights.sum(dim=-1) <= 0).any()):
             raise ValueError("exploration requires at least one allowed action per row")
         global_action = torch.multinomial(flat_weights, 1).reshape(greedy.shape)
+        if greedy.numel() == 1:
+            self.last_exploration_kind = "global"
         if self.action_ids is not None:
             return global_action.to(greedy.dtype)
-        modes_per_steering = 6
-        steering_bins = q_values.shape[-1] // modes_per_steering
-        if steering_bins * modes_per_steering != q_values.shape[-1]:
+        steering_bins, remainder = divmod(q_values.shape[-1], _MODES_PER_STEERING)
+        if remainder:
             return global_action.to(greedy.dtype)
-        steering = greedy // modes_per_steering
-        mode = greedy % modes_per_steering
+        steering = greedy // _MODES_PER_STEERING
+        mode = greedy % _MODES_PER_STEERING
         delta = torch.randint(-1, 2, greedy.shape, device=greedy.device, dtype=greedy.dtype)
-        neighboring = (steering + delta).clamp(0, steering_bins - 1) * 6 + mode
+        neighboring = (steering + delta).clamp(0, steering_bins - 1) * _MODES_PER_STEERING + mode
         neighbor_allowed = allowed.gather(-1, neighboring.unsqueeze(-1)).squeeze(-1)
         change_mode = (
             torch.rand(greedy.shape, device=greedy.device) < self.global_exploration_probability
         )
-        return torch.where(change_mode | ~neighbor_allowed, global_action, neighboring).to(
-            greedy.dtype
-        )
+        use_global = change_mode | ~neighbor_allowed
+        if use_global.numel() == 1 and not bool(use_global):
+            self.last_exploration_kind = "neighbor"
+        return torch.where(use_global, global_action, neighboring).to(greedy.dtype)
 
 
 def _validate_stabilization(minimum: int, exploration: int, margin: float) -> None:
@@ -229,13 +246,12 @@ def build_brake_tap_action_table(
     """Build a discrete table with off, full-brake, and timed-brake modes."""
     if n_steer < 1 or n_gas < 1:
         raise ValueError("Each action dimension must contain at least one bin.")
-    brakes = np.array([0.0, 1.0, BRAKE_TAP_SENTINEL], dtype=np.float32)
     steers = np.linspace(-1.0, 1.0, n_steer, dtype=np.float32)
     table = [
         np.array([float(gas), brake, steer], dtype=np.float32)
         for steer in steers
         for gas in range(n_gas)
-        for brake in brakes
+        for brake in _BRAKE_MODES
     ]
     return len(table), table
 

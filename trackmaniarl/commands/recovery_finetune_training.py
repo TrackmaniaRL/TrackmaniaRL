@@ -19,7 +19,7 @@ from trackmaniarl.commands.recovery_finetune_types import (
     _RecoverySample,
 )
 from trackmaniarl.core.pytree import tree_collate
-from trackmaniarl.experiments.graph_iqn_v6 import (
+from trackmaniarl.experiments.graph_iqn import (
     IncidentRecoveryOnlyDiscreteValueLearner,
 )
 

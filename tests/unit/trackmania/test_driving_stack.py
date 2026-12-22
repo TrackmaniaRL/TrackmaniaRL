@@ -43,18 +43,17 @@ def test_random_shift_supports_rectangles_and_preserves_temporal_alignment() -> 
     assert random_shift(images, 0) is images
 
 
-@pytest.mark.parametrize("channels", [1, 3])
-def test_stack_bc_offline_logits_equal_live_logits(channels: int) -> None:
-    torch.set_num_threads(2)
-    model = DrivingStackBehaviorCloningModel(channels).eval()
-    images = torch.randint(256, (1, 6, channels, 90, 160), dtype=torch.uint8)
+def test_stack_bc_offline_logits_equal_live_logits(subtests: pytest.Subtests) -> None:
     vehicle = torch.randn(1, 6, 23)
-    state = None
-    with torch.no_grad():
-        for index in range(6):
-            logits, state = model.policy_logits(
-                {"images": images[:, index], "vehicle": vehicle[:, index]}, state
-            )
-            indices = torch.arange(index - 3, index + 1).clamp_min(0)
-            offline = model({"images": images[:, indices], "vehicle": vehicle[:, indices]})
-            torch.testing.assert_close(logits, offline)
+    windows = (torch.arange(6)[:, None] + torch.arange(-3, 1)).clamp_min(0)
+    for channels in (1, 3):
+        with subtests.test(channels=channels), torch.no_grad():
+            model = DrivingStackBehaviorCloningModel(channels).eval()
+            images = torch.randint(256, (1, 6, channels, 90, 160), dtype=torch.uint8)
+            offline = model({"images": images[0, windows], "vehicle": vehicle[0, windows]})
+            state = None
+            for index in range(6):
+                logits, state = model.policy_logits(
+                    {"images": images[:, index], "vehicle": vehicle[:, index]}, state
+                )
+                torch.testing.assert_close(logits, offline[index : index + 1])

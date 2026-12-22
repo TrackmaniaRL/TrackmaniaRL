@@ -123,16 +123,9 @@ def history_ids(
     if sequence_length < 1:
         raise ValueError("sequence_length must be positive")
     with store._lock:
-        if not store.contains(transition_id):
+        result = _predecessor_ids_locked(store, transition_id, sequence_length)
+        if not result:
             return []
-        result: list[TransitionId] = []
-        candidate = transition_id
-        for _ in range(sequence_length):
-            if not store.contains(candidate):
-                break
-            result.append(candidate)
-            slot = candidate % store.capacity
-            candidate = int(store._previous_ids[slot])
         result.reverse()
         return [result[0]] * (sequence_length - len(result)) + result
 
@@ -151,8 +144,9 @@ def next_history_observations(request: _NextHistoryRequest) -> list[Any]:
         history = store.history_ids(final_id, max(1, request.sequence_length - 1))
         if request.sequence_length == 1:
             history = []
-        observations = [store._transition(item).observation for item in history]
-        observations.append(store._transition(final_id).next_observation)
+        assert store._observations is not None
+        observations = [store._observations.read_owned(item % store.capacity) for item in history]
+        observations.append(store.get([final_id])[0].next_observation)
         return observations
 
 

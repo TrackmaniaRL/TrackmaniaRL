@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from trackmaniarl.distributed.actor import ActorRuntime
+from trackmaniarl.distributed.actor.runtime import ActorRuntime
 
 
 def test_actor_joins_policy_worker_after_rpc_cancellation(
@@ -42,7 +42,7 @@ def test_actor_joins_policy_worker_after_rpc_cancellation(
         return [worker]
 
     monkeypatch.setattr(
-        "trackmaniarl.distributed.actor.actor_background.start_background_workers", start
+        "trackmaniarl.distributed.actor.runtime.actor_background.start_background_workers", start
     )
     actor.run_forever()
     assert retired.is_set()

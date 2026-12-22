@@ -25,8 +25,8 @@ enable only the extra measurements you need. All six ports listen on
 | Check map and session | 9001 | On | Check the map UID and player readiness |
 | [Enable on-demand telemetry](OnDemandTelemetry.md) | 19179 | Off | Request a fresh telemetry packet |
 | [Enable Input Lag Control](InputLagControl.md) | 19177 | Off | Temporarily remove artificial input lag during a test |
-| [Capture vehicle state](VehicleDiagnostics/StateCopy.md) | 19178 | Off | Sample pose and velocity just before the player cache update |
-| [Capture vehicle inputs](VehicleDiagnostics/VehicleInputs.md) | 19180 | Off | Sample throttle, brake and steering during the steering update |
+| [Capture vehicle state](VehicleDiagnostics/README.md) | 19178 | Off | Sample pose and velocity just before the player cache update |
+| [Capture vehicle inputs](VehicleDiagnostics/README.md) | 19180 | Off | Sample throttle, brake and steering during the steering update |
 
 Turning off a channel closes its connection. Input Lag Control also restores
 the original settings. The two [vehicle measurements](VehicleDiagnostics/README.md)
@@ -36,7 +36,7 @@ modifies game code, so check the restoration result in the report.
 
 ## Build one source archive
 
-Run `python scripts/build_openplanet.py` from the repository root.
+Run `python -m scripts.openplanet.build` from the repository root.
 It writes `artifacts/openplanet/TrackmaniaRLConnect.zip` with one manifest,
 one entry point and all modules. Connect depends on VehicleState and PlayerState.
 

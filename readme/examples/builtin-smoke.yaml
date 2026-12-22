@@ -5,7 +5,7 @@ artifacts_dir: artifacts
 
 components:
   learner:
-    class_path: trackmaniarl.core.builtins:SmokeLearner
+    class_path: trackmaniarl.core.runtime.components:SmokeLearner
   replay_store:
     class_path: trackmaniarl.core.replay:InMemoryReplayStore
     kwargs:
@@ -13,7 +13,7 @@ components:
   sampler:
     class_path: trackmaniarl.core.replay:UniformSampler
   feature_pipeline:
-    class_path: trackmaniarl.core.builtins:IdentityFeaturePipeline
+    class_path: trackmaniarl.core.runtime.components:IdentityFeaturePipeline
 
 training:
   total_transitions: 32

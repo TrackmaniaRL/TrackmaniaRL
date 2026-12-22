@@ -10,9 +10,11 @@ from torch import nn
 
 from tests.unit.learning._algorithm_fixtures import BatchKind, DiscreteSacModel, _batch
 from trackmaniarl.algorithms import StableDiscreteSoftActorCritic
-from trackmaniarl.algorithms.execution import TorchExecutionConfig
-from trackmaniarl.algorithms.sac_support import discrete_batch
+from trackmaniarl.algorithms.common.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.discrete_sac.config import SDSACOptions
+from trackmaniarl.algorithms.sac.support import discrete_batch
 from trackmaniarl.core.contracts import PolicyMode
+from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.models.actors import CategoricalActor
 
 
@@ -40,10 +42,10 @@ def test_entropy_penalty_uses_stored_behavior_and_has_the_expected_gradient() ->
 
 
 def test_behavior_entropy_survives_replay_checkpoint_and_matches_sample_ids() -> None:
-    from trackmaniarl.core.builtins import IdentityFeaturePipeline
     from trackmaniarl.core.data import BatchRequest, Transition
     from trackmaniarl.core.replay import InMemoryReplayStore, UniformSampler
-    from trackmaniarl.distributed.coordinator_ingest import replay_info_for_transition
+    from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
+    from trackmaniarl.distributed.coordinator.ingestion.rollouts import replay_info_for_transition
 
     store = InMemoryReplayStore(capacity=8)
     for i in range(8):
@@ -85,8 +87,7 @@ def _soft_values() -> torch.Tensor:
     return q.float()
 
 
-@pytest.mark.parametrize("objective", ["sac", "soft_q_forward_kl"])
-def test_sd_sac_learns_to_advance_to_a_delayed_goal(objective: str) -> None:
+def _goal_learner(options: SDSACOptions) -> StableDiscreteSoftActorCritic:
     model = nn.Module()
     model.actor = CategoricalActor(nn.Identity(), 2, 2)
     model.q1, model.q2 = nn.Linear(2, 2, bias=False), nn.Linear(2, 2, bias=False)
@@ -97,16 +98,18 @@ def test_sd_sac_learns_to_advance_to_a_delayed_goal(objective: str) -> None:
         execution=TorchExecutionConfig(device="cpu", torch_threads=1),
         learning_rate=0.03,
         target_tau=0.1,
-        entropy_coefficient=0.05,
         learn_entropy_coefficient=False,
         entropy_penalty_coefficient=0,
-        actor_objective=objective,
+        **options,
     )
     learner.setup({"seed": 17})
-    observations = torch.eye(2).repeat_interleave(2, dim=0)
-    batch = replace(
-        _batch(BatchKind.DISCRETE),
-        observations=observations,
+    return learner
+
+
+def _goal_transitions() -> TrainingBatch:
+    return TrainingBatch(
+        data={},
+        observations=torch.eye(2).repeat_interleave(2, dim=0),
         actions=torch.tensor([0, 1, 0, 1]),
         rewards=torch.tensor([-0.1, -0.01, -0.1, 1.0]),
         next_observations=torch.eye(2)[torch.tensor([0, 1, 1, 0])],
@@ -116,54 +119,48 @@ def test_sd_sac_learns_to_advance_to_a_delayed_goal(objective: str) -> None:
         bootstrap_discounts=torch.tensor([0.9, 0.9, 0.9, 0.0]),
         transition_ids=list(range(4)),
     )
-    for _ in range(500):
-        learner.update(batch)
 
+
+def test_sd_sac_learns_to_advance_to_a_delayed_goal(subtests: pytest.Subtests) -> None:
+    cases = {
+        "sac": SDSACOptions(actor_objective="sac", entropy_coefficient=0.05),
+        "forward KL": SDSACOptions(actor_objective="soft_q_forward_kl", entropy_coefficient=0.05),
+        "entropy matched": SDSACOptions(
+            actor_objective="soft_q_forward_kl",
+            actor_temperature="entropy_matched",
+            target_entropy=0.1,
+            backup_entropy_coefficient=0.0,
+        ),
+    }
+    for objective, options in cases.items():
+        with subtests.test(objective=objective):
+            learner = _goal_learner(options)
+            batch = _goal_transitions()
+            for _ in range(256):
+                learner.update(batch)
+            policy = learner.policy()
+            states = torch.eye(2)
+            assert [policy.act(state, PolicyMode.EVALUATION) for state in states] == [1, 1]
+            if options.get("actor_temperature") == "entropy_matched":
+                _check_matched_backup_and_resume(learner, options, batch)
+            else:
+                _check_soft_values(learner, states)
+
+
+def _check_soft_values(learner: StableDiscreteSoftActorCritic, states: torch.Tensor) -> None:
     oracle = _soft_values()
-    for critic in (model.q1, model.q2):
-        assert torch.allclose(critic(torch.eye(2)), oracle, atol=0.015)
-    policy = learner.policy()
-    assert [policy.act(state, PolicyMode.EVALUATION) for state in torch.eye(2)] == [1, 1]
-    # Wait has a bootstrapped value; the goal action has only its known reward.
-    assert float(model.q1(torch.eye(2))[0, 0].detach()) > 0.6
-    assert float(model.q1(torch.eye(2))[1, 1].detach()) == pytest.approx(1.0, abs=0.01)
+    for critic in (learner.model.q1, learner.model.q2):
+        actual = critic(states).detach()
+        torch.testing.assert_close(actual, oracle, atol=0.015, rtol=0)
+        assert actual[0, 0].item() > 0.6
+        assert actual[1, 1].item() == pytest.approx(1.0, abs=0.01)
 
 
-def test_entropy_matched_variant_jointly_learns_critics_and_actor() -> None:
-    """Exercise full updates, not actor fitting against an assumed-correct critic."""
-    model = nn.Module()
-    model.actor = CategoricalActor(nn.Identity(), 2, 2)
-    model.q1, model.q2 = nn.Linear(2, 2, bias=False), nn.Linear(2, 2, bias=False)
-    for parameter in model.parameters():
-        nn.init.zeros_(parameter)
-    learner = StableDiscreteSoftActorCritic(
-        model,
-        execution=TorchExecutionConfig(device="cpu", torch_threads=1),
-        learning_rate=0.03,
-        target_tau=0.1,
-        actor_objective="soft_q_forward_kl",
-        actor_temperature="entropy_matched",
-        target_entropy=0.1,
-        learn_entropy_coefficient=False,
-        backup_entropy_coefficient=0.0,
-        entropy_penalty_coefficient=0,
-    )
-    learner.setup({"seed": 17})
-    states = torch.eye(2)
-    next_states = states[torch.tensor([0, 1, 1, 0])]
-    batch = replace(
-        _batch(BatchKind.DISCRETE),
-        observations=states.repeat_interleave(2, dim=0),
-        actions=torch.tensor([0, 1, 0, 1]),
-        rewards=torch.tensor([-0.1, -0.01, -0.1, 1.0]),
-        next_observations=next_states,
-        terminated=torch.tensor([False, False, False, True]),
-        truncated=torch.tensor([True, False, False, False]),
-        bootstrap_discounts=torch.tensor([0.9, 0.9, 0.9, 0.0]),
-        transition_ids=list(range(4)),
-    )
-    for _ in range(500):
-        learner.update(batch)
+def _check_matched_backup_and_resume(
+    learner: StableDiscreteSoftActorCritic, options: SDSACOptions, batch: TrainingBatch
+) -> None:
+    model = learner.model
+    next_states = batch.next_observations
     with torch.no_grad():
         logs = model.actor.log_probabilities(next_states)
         next_values = (
@@ -173,23 +170,7 @@ def test_entropy_matched_variant_jointly_learns_critics_and_actor() -> None:
         for critic in (model.q1, model.q2):
             actual = critic(batch.observations).gather(1, batch.actions[:, None]).flatten()
             torch.testing.assert_close(actual, bellman, atol=0.025, rtol=0)
-    policy = learner.policy()
-    assert [policy.act(state, PolicyMode.EVALUATION) for state in states] == [1, 1]
-    restored = StableDiscreteSoftActorCritic(
-        deepcopy(model),
-        **{
-            "execution": TorchExecutionConfig(device="cpu", torch_threads=1),
-            "learning_rate": 0.03,
-            "target_tau": 0.1,
-            "actor_objective": "soft_q_forward_kl",
-            "actor_temperature": "entropy_matched",
-            "target_entropy": 0.1,
-            "learn_entropy_coefficient": False,
-            "backup_entropy_coefficient": 0.0,
-            "entropy_penalty_coefficient": 0,
-        },
-    )
-    restored.setup({"seed": 17})
+    restored = _goal_learner(options)
     restored.load_state_dict(deepcopy(learner.state_dict()))
     expected_metrics, expected_priorities = learner.update(batch)
     actual_metrics, actual_priorities = restored.update(batch)

@@ -34,20 +34,30 @@ def _trackmaniarl_requirement(extras: str) -> str:
     return f"trackmaniarl{extras}>={installed_version},<{major}.{minor + 1}"
 
 
-def _pyproject(
+def _pyproject(  # noqa: PLR0913 - mirrors create_project
     name: str,
     *,
-    trackmaniarl_extras: str = "",
     template: str = "starter",
+    device: str = "cpu",
+    control: str = "gamepad",
 ) -> str:
-    requirement = _trackmaniarl_requirement(trackmaniarl_extras)
+    extras = "[trackmania,distributed]" if template == "trackmania" else ""
+    requirement = _trackmaniarl_requirement(extras)
     dependencies = [f'"{requirement}"', '"torch>=2.13,!=2.14.*"']
-    if template == "trackmania":
+    sources = _local_source()
+    if template == "trackmania" and control == "gamepad":
         dependencies.append(
             "\"vgamepad>=0.1.0; sys_platform == 'win32' or sys_platform == 'linux'\""
         )
+        sources += (
+            'vgamepad = { git = "https://github.com/Palamabron/vgamepad", '
+            'rev = "5f3435df3f8a0e658feb58b207d9137cdb5183cd" }\n'
+        )
+    sources += _torch_source(device)
     project = _PYPROJECT_TEMPLATE.format(name=name, dependencies=", ".join(dependencies))
-    return project + (_trackmania_poe_tasks() if template == "trackmania" else "")
+    if template == "trackmania":
+        project += _trackmania_poe_tasks()
+    return project + f"\n[tool.uv.sources]\n{sources}{_torch_indexes()}"
 
 
 def _trackmania_poe_tasks() -> str:
@@ -71,16 +81,11 @@ def _local_source() -> str:
     )
 
 
-def _vgamepad_source(template: str) -> str:
-    return (
-        'vgamepad = { git = "https://github.com/Palamabron/vgamepad", '
-        'rev = "5f3435df3f8a0e658feb58b207d9137cdb5183cd" }\n'
-        if template == "trackmania"
-        else ""
-    )
-
-
-def _torch_source() -> str:
+def _torch_source(device: str) -> str:
+    if device == "cpu":
+        return 'torch = { index = "pytorch-cpu" }\n'
+    if device != "cuda":
+        raise ValueError("device must be cpu or cuda")
     return (
         'torch = [\n  { index = "pytorch-cuda", marker = "sys_platform == \'win32\' or '
         "sys_platform == 'linux'\" },\n"
@@ -102,15 +107,34 @@ def _torch_indexes() -> str:
     )
 
 
-def _uv_options(template: str) -> str:
-    sources = _local_source() + _vgamepad_source(template) + _torch_source()
-    return f"\n[tool.uv.sources]\n{sources}{_torch_indexes()}"
-
-
 _PROJECT_README = (
-    "# TrackmaniaRL project\n\n```powershell\nuv sync\n"
+    "# TrackmaniaRL project\n\n{controls}```powershell\nuv sync\n"
     "uv run trackmaniarl validate run.yaml\nuv run pytest\n```\n"
 )
+
+_GAMEPAD_NOTICE = """## Virtual gamepad
+
+**Before syncing on Windows**, review the pinned `vgamepad` dependency in
+`pyproject.toml`. Its installer may install or repair the system-wide ViGEmBus
+driver. For a driver-free Windows project, generate a fresh directory with
+`trackmaniarl init my-keyboard-agent --template trackmania --control keyboard`.
+Changing only the YAML leaves installer dependencies in place.
+
+"""
+
+_KEYBOARD_NOTICE = """## Windows keyboard
+
+This project omits the virtual gamepad dependency and driver. Live keyboard
+control requires Windows. Keep Trackmania focused and bind W/S/A/D for driving
+and Delete for restart. Gas and brake are digital. Steering maps analog outputs
+to left, neutral or right, so distinct actions can produce identical keystrokes.
+Keyboard input has no rumble collision signal. Treat collision rates as unavailable.
+
+The default gamepad project may install or repair the system-wide ViGEmBus
+driver on Windows during dependency installation. Review its dependencies
+before switching.
+
+"""
 
 _TRACKMANIA_README = """
 ## Live Trackmania setup
@@ -128,12 +152,34 @@ uv run trackmaniarl track check --config run.yaml
 uv run trackmaniarl smoke run.yaml --transitions 100
 ```
 
+## Reference graph profiles
+
+After preparing geometry, start with `run-graph-qr.yaml` or `run-graph-iqn.yaml`.
+Each uses uniform one-step replay. The general LiDAR example in `run.yaml` is separate.
+
+## Telemetry and BC initialization
+
+Use `run-q.yaml`, `run-qr.yaml`, `run-iqn.yaml` or `run-fqf.yaml` for a
+33-field telemetry MLP with the corresponding value head. The four
+off-policy actor-critic profiles and PPO also have telemetry versions.
+
+All nine algorithms accept `train CONFIG --model-initialization-checkpoint
+BC_POLICY` for compatible encoders. Match `run-bc-lidar.yaml` to `-lidar`,
+`run-bc-vision.yaml` to `-vision` and `run-bc-lidar-vision.yaml` to
+`-lidar-vision`. Use `bc-best-validation.pt` and a fresh run. The LiDAR
+profiles mask current controls. Inspect `warm-start.json` before comparing
+training results. Resume later from the RL checkpoint.
+
 ## Actor-critic configurations
 
 `run-sac.yaml`, `run-redq.yaml` and `run-tqc.yaml` provide continuous telemetry
-actor-critic models. `run-sd-sac.yaml` uses a categorical actor with the
-78-action table. Configure your map in the selected file and use that filename
+actor-critic models. REDQ remains under verification. `run-sd-sac.yaml` uses a
+categorical actor with 78 actions. Configure your map and use that filename
 for validation, training, resume and benchmarking. No custom model code is required.
+
+The optional `run-sd-sac-comparison-v1.yaml` profile uses uniform replay,
+a 0.8 nat target and a 0.01 backup entropy coefficient. It reconstructs
+three experimental choices without claiming a historical score.
 
 ## Camera vision and PPO
 
@@ -151,7 +197,7 @@ Select one for validation, training, resume and benchmarking. Off-policy camera
 templates use a 2048-transition replay buffer and batch size 32 to bound memory.
 
 `run-bc-vision.yaml` uses supervised camera behavior cloning. Supply at least three
-complete RGB/action archives from the `imitation_learning.vision_data` API, then
+complete RGB/action archives from the `imitation_learning.vision.dataset` API, then
 run `bc-train run-bc-vision.yaml --demo demonstrations/vision`. Resume with
 `--resume artifacts/RUN/checkpoints/bc-latest.pt` and evaluate the selected
 `bc-best-validation.pt` with `bc-benchmark`. Telemetry-only recordings lack RGB
@@ -193,114 +239,26 @@ Set `WANDB_API_KEY` in your private environment. Never commit it.
 """
 
 
-def _project_readme(template: str) -> str:
+def _project_readme(template: str, control: str) -> str:
     if template == "starter":
-        return _PROJECT_README
-    return _PROJECT_README + _TRACKMANIA_README
+        return _PROJECT_README.format(controls="")
+    notice = _KEYBOARD_NOTICE if control == "keyboard" else _GAMEPAD_NOTICE
+    return _PROJECT_README.format(controls=notice) + _TRACKMANIA_README
 
 
-COMPONENTS = '''"""Editable components. Run `trackmaniarl validate run.yaml` after each change."""
-
-from collections.abc import Mapping
-from typing import Any
+COMPONENTS = '''"""Replace the encoder without changing the learner or replay."""
 
 import torch
 from torch import nn
 
-from trackmaniarl.core.contracts import PolicyMode
-from trackmaniarl.core.data import TrainingBatch, Transition
 
-
-class StarterFeaturePipeline:
-    """Keep observations as PyTrees; replace this with TrackMania feature extraction."""
-
-    def transform_observation(self, observation: Any) -> Any:
-        return observation
-
-    def collate(self, transitions: list[Transition]) -> dict[str, Any]:
-        return {
-            "observations": [item.observation for item in transitions],
-            "actions": [item.action for item in transitions],
-            "rewards": [item.reward for item in transitions],
-            "next_observations": [item.next_observation for item in transitions],
-            "terminated": [item.terminated for item in transitions],
-            "truncated": [item.truncated for item in transitions],
-        }
-
-
-class StarterEnvironment:
-    """Deterministic stand-in for a real TrackMania adapter during local checks."""
-
-    def __init__(self, seed: int) -> None:
-        self.seed = seed
-        self.step_index = 0
-
-    def reset(self, *, seed: int | None = None) -> tuple[dict[str, float], dict[str, Any]]:
-        self.seed = self.seed if seed is None else seed
-        self.step_index = 0
-        return {"speed": 0.0}, {}
-
-    def step(self, action: float) -> tuple[dict[str, float], float, bool, bool, dict[str, Any]]:
-        self.step_index += 1
-        speed = float(self.step_index)
-        return {"speed": speed}, 1.0 - abs(float(action)), self.step_index >= 8, False, {}
-
-
-class StarterEnvironmentFactory:
-    def create(self, *, seed: int) -> StarterEnvironment:
-        return StarterEnvironment(seed)
-
-
-class StarterMlpPolicy:
-    def __init__(self, network: nn.Module) -> None:
-        self.network = network
-
-    def act(self, observation: Any, mode: PolicyMode = PolicyMode.ONLINE) -> float:
-        del mode
-        speed = float(observation["speed"])
-        with torch.no_grad():
-            return float(torch.tanh(self.network(torch.tensor([[speed]])).squeeze()).item())
-
-    def export_state(self) -> Mapping[str, Any]:
-        return {"model": self.network.state_dict()}
-
-    def load_state(self, state: Mapping[str, Any]) -> None:
-        self.network.load_state_dict(state["model"])
-
-
-class StarterMlpLearner:
-    """Trainable contract example, not a complete racing algorithm."""
+class StarterEncoder(nn.Module):
+    output_dim = 16
 
     def __init__(self) -> None:
-        self.network = nn.Sequential(nn.Linear(1, 32), nn.ReLU(), nn.Linear(32, 1))
-        self.optimizer = torch.optim.Adam(self.network.parameters(), lr=1e-3)
-        self._policy = StarterMlpPolicy(self.network)
+        super().__init__()
+        self.layer = nn.Linear(3, self.output_dim)
 
-    def setup(self, context: Mapping[str, Any]) -> None:
-        torch.manual_seed(int(context["seed"]))
-        for module in self.network.modules():
-            if isinstance(module, nn.Linear):
-                module.reset_parameters()
-        self.optimizer = torch.optim.Adam(self.network.parameters(), lr=1e-3)
-
-    def update(self, batch: TrainingBatch) -> Mapping[str, float]:
-        speeds = torch.tensor(
-            [[float(item["speed"])] for item in batch.data["observations"]]
-        )
-        targets = torch.tensor([[float(value)] for value in batch.data["rewards"]])
-        loss = (self.network(speeds) - targets).square().mean()
-        self.optimizer.zero_grad()
-        loss.backward()
-        self.optimizer.step()
-        return {"loss/starter": float(loss.item())}
-
-    def policy(self) -> StarterMlpPolicy:
-        return self._policy
-
-    def state_dict(self) -> Mapping[str, Any]:
-        return {"model": self.network.state_dict(), "optimizer": self.optimizer.state_dict()}
-
-    def load_state_dict(self, state: Mapping[str, Any]) -> None:
-        self.network.load_state_dict(state["model"])
-        self.optimizer.load_state_dict(state["optimizer"])
+    def forward(self, cues: torch.Tensor) -> torch.Tensor:
+        return torch.tanh(self.layer(cues))
 '''

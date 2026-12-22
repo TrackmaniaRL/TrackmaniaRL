@@ -9,7 +9,7 @@ from tests.integration.runtime.distributed_runtime_support import (
     _DISTRIBUTED_TOKEN,
     _Context,
 )
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.distributed.protocol import (
     authenticate,
     run_fingerprint,
@@ -28,7 +28,7 @@ def test_reward_points_contents_are_part_of_run_identity(tmp_path: Path) -> None
     config = {
         "api_version": "2.0",
         "run_id": "reward-identity",
-        "components": _fingerprint_components("trackmaniarl.core.builtins:SmokeLearner"),
+        "components": _fingerprint_components("trackmaniarl.core.runtime.components:SmokeLearner"),
         "evaluation": {
             "name": "map",
             "version": "1",
@@ -56,5 +56,7 @@ def _fingerprint_components(learner: str) -> dict[str, dict[str, Any]]:
         "learner": {"class_path": learner},
         "replay_store": {"class_path": "trackmaniarl.core.replay:InMemoryReplayStore"},
         "sampler": {"class_path": "trackmaniarl.core.replay:UniformSampler"},
-        "feature_pipeline": {"class_path": "trackmaniarl.core.builtins:IdentityFeaturePipeline"},
+        "feature_pipeline": {
+            "class_path": "trackmaniarl.core.runtime.components:IdentityFeaturePipeline"
+        },
     }

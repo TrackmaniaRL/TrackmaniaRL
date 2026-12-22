@@ -10,9 +10,9 @@ import numpy as np
 
 from trackmaniarl.commands.evaluation import _load_checkpoint
 from trackmaniarl.commands.helpers import _file_sha256
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.contracts import FeaturePipeline, Policy, PolicyMode
-from trackmaniarl.core.runtime import ResolvedRun, resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import ResolvedRun, resolve_run
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironment, OpenPlanetEnvironmentFactory
 from trackmaniarl.trackmania.human_recovery import (
     HumanRecoveryEpisodePlan,
@@ -23,7 +23,7 @@ from trackmaniarl.trackmania.human_recovery import (
     record_human_recovery_episode,
     save_recovery_demonstration,
 )
-from trackmaniarl.trackmania.human_recovery_plans import (
+from trackmaniarl.trackmania.human_recovery.plans import (
     resample_human_recovery_plan,
     sample_human_recovery_plans,
 )

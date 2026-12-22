@@ -19,8 +19,8 @@ from trackmaniarl.core.data import EpisodeArtifact
 from trackmaniarl.observability.provenance import capture_source_snapshot
 
 if TYPE_CHECKING:
-    from trackmaniarl.core.runtime import ResolvedRun
-    from trackmaniarl.core.spec import EvaluationMapSpec
+    from trackmaniarl.core.config.spec import EvaluationMapSpec
+    from trackmaniarl.core.runtime.resolution import ResolvedRun
 
 
 def _git_revision() -> str | None:
@@ -81,8 +81,8 @@ def _evaluation_assets(run: ResolvedRun) -> list[dict[str, str]]:
 
 
 def _evaluation_asset(map_spec: EvaluationMapSpec) -> dict[str, str]:
-    from trackmaniarl.trackmania.reward_points import load_reward_asset
-    from trackmaniarl.trackmania.session import PLUGIN_PROTOCOL_VERSION
+    from trackmaniarl.trackmania.openplanet_client.session import PLUGIN_PROTOCOL_VERSION
+    from trackmaniarl.trackmania.reward.points import load_reward_asset
 
     geometry = load_reward_asset(
         map_spec.geometry_path, map_spec.reward_points_path, map_spec.expected_map_uid
@@ -132,6 +132,9 @@ def _environment_snapshot(run: ResolvedRun) -> dict[str, Any]:
             },
         },
         "torch_execution": dict(execution()) if callable(execution) else None,
+        "training_seed": run.spec.training_seed,
+        "run_seed": run.spec.seed,
+        "sampler_seed": run.spec.components.sampler.kwargs.get("seed", run.spec.seed),
     }
 
 
@@ -140,8 +143,11 @@ def _unavailable_source_snapshot() -> dict[str, str]:
     return {"status": "unavailable", "reason": "source snapshot unavailable"}
 
 
-def _append_environment_snapshot(run: ResolvedRun) -> None:
+def _append_environment_snapshot(run: ResolvedRun, *, training_seed: int | None = None) -> None:
     snapshot = _environment_snapshot(run)
+    if training_seed is not None:
+        snapshot["evaluation_seed"] = run.spec.training_seed
+        snapshot["training_seed"] = training_seed
     try:
         source = capture_source_snapshot(run.run_dir / "source-provenance")
         # The full file manifest is saved beside the archive, not repeated per attempt.
@@ -149,9 +155,7 @@ def _append_environment_snapshot(run: ResolvedRun) -> None:
             key: value for key, value in source.items() if key not in {"files", "omitted"}
         }
         snapshot["environment"]["git_revision"] = source["git_revision"]
-        # Older cached manifests do not contain scope_root. The current package
-        # location is the conservative fallback for deciding project coverage.
-        scope_root = Path(source.get("scope_root", Path(__file__).resolve().parents[1]))
+        scope_root = Path(source["scope_root"])
         if not run.base_dir.resolve().is_relative_to(scope_root):
             try:
                 project = capture_source_snapshot(
@@ -184,10 +188,10 @@ def ensure_run_manifest(run: ResolvedRun) -> Path:
     return target
 
 
-def record_run_attempt(run: ResolvedRun) -> None:
+def record_run_attempt(run: ResolvedRun, *, training_seed: int | None = None) -> None:
     """Append environment and resolved execution details for one initialized attempt."""
 
-    _append_environment_snapshot(run)
+    _append_environment_snapshot(run, training_seed=training_seed)
 
 
 def write_run_manifest(run: ResolvedRun) -> Path:

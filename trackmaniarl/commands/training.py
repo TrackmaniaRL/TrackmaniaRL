@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from time import monotonic, sleep, time_ns
 from typing import Any
@@ -13,14 +13,17 @@ from trackmaniarl.commands.common import (
     _new_attempt_spec,
     _resumed_attempt_spec,
     _spawn_context,
-    _with_model_initialization_checkpoint,
 )
-from trackmaniarl.commands.distributed import _actor_process, _learner_process
-from trackmaniarl.core.runtime import import_symbol, resolve_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.core.training import Trainer
-from trackmaniarl.distributed.actor_requests import ActorProcessRequest
-from trackmaniarl.distributed.coordinator_types import (
+from trackmaniarl.commands.distributed import (
+    _actor_process,
+    _configure_child_process,
+    _learner_process,
+)
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.attempts import with_model_initialization
+from trackmaniarl.core.runtime.resolution import import_symbol, resolve_run
+from trackmaniarl.distributed.actor.requests import ActorProcessRequest
+from trackmaniarl.distributed.coordinator.types import (
     CoordinatorConfig,
     LearnerProcessRequest,
     ReplayRestoreMode,
@@ -32,6 +35,9 @@ from trackmaniarl.trackmania.demonstrations import resolve_demonstration_paths
 # drain and background-worker joins. Its internal sender and worker grace
 # periods are each 10 s, so the launcher's bound must exceed their sum.
 _ACTOR_SHUTDOWN_GRACE_S = 60.0
+_LEARNER_SHUTDOWN_GRACE_S = 120
+# Strict credit can represent many minutes of optimizer work after collection stops.
+_LEARNER_DRAIN_GRACE_S = 1_200
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,8 +68,11 @@ class _LocalRuntime:
 def _train(args: argparse.Namespace) -> None:
     plan = _training_plan(args)
     learner_factory = import_symbol(plan.spec.components.learner.class_path)
-    if bool(getattr(learner_factory, "on_policy", False)):
-        _train_on_policy(plan, args)
+    local = plan.spec.runtime == "local" or getattr(args, "local", False)
+    if local or bool(getattr(learner_factory, "on_policy", False)):
+        if plan.spec.runtime == "async":
+            raise ValueError("runtime: async conflicts with --local or an on-policy learner")
+        _train_locally(plan, args)
         return
     _train_asynchronously(plan, args)
 
@@ -74,40 +83,41 @@ def _training_plan(args: argparse.Namespace) -> _TrainingPlan:
     initialization = getattr(args, "model_initialization_checkpoint", None)
     source_spec = configured_spec
     if initialization is not None:
-        source_spec = _with_model_initialization_checkpoint(
-            configured_spec, initialization.resolve()
-        )
-    spec = _resumed_attempt_spec(config, source_spec, args)
-    return _TrainingPlan(config, configured_spec, _new_attempt_spec(config, spec, args))
+        source_spec = with_model_initialization(configured_spec, initialization.resolve())
+    return _TrainingPlan(config, configured_spec, source_spec)
 
 
-def _train_on_policy(plan: _TrainingPlan, args: argparse.Namespace) -> None:
-    stop_file = getattr(args, "stop_file", None)
-    if stop_file is not None and stop_file.exists():
-        raise ValueError(f"Stop file already exists; remove it before starting: {stop_file}")
-    run = resolve_run(plan.spec, base_dir=plan.config.parent)
-    try:
-        result = Trainer(
-            run, resume_checkpoint=getattr(args, "checkpoint", None), stop_file=stop_file
-        ).train()
-    finally:
-        run.logger.close()
+def _train_locally(plan: _TrainingPlan, args: argparse.Namespace) -> None:
+    from trackmaniarl.api import fit
+
+    if getattr(args, "demo", ()) or getattr(args, "reset_replay", False):
+        raise ValueError("--demo and --reset-replay require the asynchronous runtime")
+    result = fit(
+        plan.spec,
+        directory=plan.config.parent,
+        resume=getattr(args, "checkpoint", None),
+        stop_file=getattr(args, "stop_file", None),
+    )
     print(
-        f"Finished local on-policy run {plan.spec.run_id}: "
+        f"Finished local run {result.run_dir.name}: "
         f"transitions={result.transitions}, updates={result.updates}. "
-        f"Artifacts: {run.run_dir}"
+        f"Artifacts: {result.run_dir}"
     )
 
 
 def _train_asynchronously(plan: _TrainingPlan, args: argparse.Namespace) -> None:
+    spec = _resumed_attempt_spec(plan.config, plan.spec, args)
+    plan = replace(plan, spec=_new_attempt_spec(plan.config, spec, args))
     config, temporary = _materialize_run_spec(plan)
-    processes = _spawn_local_processes(plan.spec, config, args)
     stopped_by_user = False
     try:
-        stopped_by_user = _supervise_local_processes(processes)
+        processes = _spawn_local_processes(plan.spec, config, args)
+        try:
+            stopped_by_user = _supervise_local_processes(processes)
+        finally:
+            stop = _stop_local_processes_with_notice if stopped_by_user else _stop_local_processes
+            stop(processes)
     finally:
-        stop = _stop_local_processes_with_notice if stopped_by_user else _stop_local_processes
-        stop(processes)
         if temporary is not None:
             temporary.unlink(missing_ok=True)
     if stopped_by_user:
@@ -138,18 +148,30 @@ def _spawn_local_processes(
     context = _spawn_context()
     shutdown = ProcessStopSignal(context, wait_for_actor_drain=True)
     actor_shutdown = ProcessStopSignal(context)
-    endpoint = f"127.0.0.1:{spec.distributed.port}"
+    port = spec.distributed.port if "port" in spec.distributed.model_fields_set else 0
+    endpoint = f"127.0.0.1:{port}"
     token = secrets.token_urlsafe(32)
+    # One writer, one reader. A dead learner cannot strand the actor on
+    # a shared lock, or send it to a different process on a busy port.
+    bound_port = context.RawValue("i", 0)
     runtime = _LocalRuntime(config, endpoint, token, shutdown)
-    learner_request = _local_learner_request(runtime, args)
+    learner_request = replace(_local_learner_request(runtime, args), bound_port=bound_port)
     actor_request = ActorProcessRequest(str(config), endpoint, "local-actor", token, actor_shutdown)
     learner = context.Process(
         target=_learner_process, args=(learner_request,), name="trackmaniarl-learner"
     )
     actor = context.Process(
-        target=_actor_process, args=(actor_request,), name="trackmaniarl-local-actor"
+        target=_local_actor, args=(actor_request, bound_port), name="trackmaniarl-local-actor"
     )
     return _LocalProcesses(learner, actor, shutdown, endpoint, stop_file, actor_shutdown)
+
+
+def _local_actor(request: ActorProcessRequest, bound_port: Any) -> None:
+    _configure_child_process(request.external_stop)
+    while not bound_port.value:
+        if request.external_stop is None or request.external_stop.wait(0.05):
+            return
+    _actor_process(replace(request, target=f"127.0.0.1:{bound_port.value}"))
 
 
 def _local_learner_request(
@@ -195,7 +217,7 @@ def _print_process_launch(processes: _LocalProcesses) -> None:
         flush=True,
     )
     print(f"  actor_pid={processes.actor.pid}      TrackMania rollouts -> learner", flush=True)
-    print(f"  endpoint={processes.endpoint}  gRPC; actor connects here", flush=True)
+    print(f"  requested gRPC bind={processes.endpoint} (0 requests a free port)", flush=True)
 
 
 def _wait_for_processes(processes: _LocalProcesses) -> bool:
@@ -248,7 +270,8 @@ def _stop_local_processes_with_notice(processes: _LocalProcesses) -> None:
     running = any(process.is_alive() for process in (processes.actor, processes.learner))
     if running:
         print(
-            "Stopping the actor, then waiting up to 120s to drain updates and save...",
+            f"Stopping the actor, then waiting up to {_LEARNER_DRAIN_GRACE_S}s "
+            "to drain updates and save...",
             flush=True,
         )
     forced = _shutdown_local_processes(processes, drain=True)
@@ -273,12 +296,14 @@ def _shutdown_local_processes(processes: _LocalProcesses, *, drain: bool = False
     if not drain or processes.actor_shutdown is None:
         _signal_shutdown(processes.shutdown, processes.learner, processes.actor)
     _join_during_shutdown(processes.actor, timeout=_ACTOR_SHUTDOWN_GRACE_S)
+    timeout = _LEARNER_SHUTDOWN_GRACE_S
     if drain and processes.actor_shutdown is not None:
         if processes.actor.is_alive() or processes.actor.exitcode not in (0, None):
             processes.shutdown.set()
         elif processes.learner.is_alive():
             processes.shutdown.request_drain()
-    _join_during_shutdown(processes.learner, timeout=120)
+            timeout = _LEARNER_DRAIN_GRACE_S
+    _join_during_shutdown(processes.learner, timeout=timeout)
     forced = any(process.is_alive() for process in (processes.actor, processes.learner))
     for process in (processes.actor, processes.learner):
         if process.is_alive():
@@ -337,7 +362,7 @@ def _offline_training_spec(args: argparse.Namespace) -> tuple[Path, RunSpec, tup
     spec = RunSpec.from_yaml(config)
     initialization = args.model_initialization_checkpoint
     if initialization is not None:
-        spec = _with_model_initialization_checkpoint(spec, initialization.resolve())
+        spec = with_model_initialization(spec, initialization.resolve())
     spec = _new_attempt_spec(config, spec, args)
     if spec.training.offline_pretrain_updates == 0:
         raise ValueError("offline-pretrain requires training.offline_pretrain_updates > 0")
@@ -345,7 +370,7 @@ def _offline_training_spec(args: argparse.Namespace) -> tuple[Path, RunSpec, tup
 
 
 def _run_offline_pretraining(config: Path, spec: RunSpec, demonstrations: tuple[Path, ...]) -> Any:
-    from trackmaniarl.distributed.coordinator import Coordinator
+    from trackmaniarl.distributed.coordinator.service import Coordinator
     from trackmaniarl.distributed.protocol import run_fingerprint
 
     run = resolve_run(spec, base_dir=config.parent)

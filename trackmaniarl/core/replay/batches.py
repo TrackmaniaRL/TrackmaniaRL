@@ -337,5 +337,10 @@ def _training_batch(assembly: _BatchAssembly) -> TrainingBatch:
         transition_ids=build.transition_ids,
         importance_weights=weights,
         masks=build.masks,
-        metadata={**_behavior_metadata(transitions), **dict(build.metadata or {})},
+        metadata={
+            "n_step": build.request.n_step,
+            "gamma": build.request.gamma,
+            **_behavior_metadata(transitions),
+            **dict(build.metadata or {}),
+        },
     )

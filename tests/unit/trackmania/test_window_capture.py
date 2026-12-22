@@ -10,15 +10,15 @@ from typing import Any
 import numpy as np
 import pytest
 
-from trackmaniarl.trackmania import window_capture
-from trackmaniarl.trackmania.vision_environment import (
-    VisionEnvironment,
-    WindowFrameSource,
-)
-from trackmaniarl.trackmania.window_capture import (
+from trackmaniarl.trackmania.vision import capture as window_capture
+from trackmaniarl.trackmania.vision.capture import (
     CaptureWindowError,
     WindowCaptureConfig,
     WindowsClientCapture,
+)
+from trackmaniarl.trackmania.vision.environment import (
+    VisionEnvironment,
+    WindowFrameSource,
 )
 
 
@@ -125,29 +125,27 @@ def test_frame_source_follows_window_and_discards_a_racing_move(
     source.close()
 
 
-@pytest.mark.parametrize("during_capture", [False, True])
 def test_focus_loss_releases_controls_without_returning_a_transition(
-    *, during_capture: bool
+    subtests: pytest.Subtests,
 ) -> None:
-    from trackmaniarl.trackmania.window_capture import CaptureWindowUnavailableError
-
-    commands = []
-    actions = []
+    from trackmaniarl.trackmania.vision.capture import CaptureWindowUnavailableError
 
     def unavailable() -> None:
         raise CaptureWindowUnavailableError("background")
 
-    frames = SimpleNamespace(
-        validate=(lambda: None) if during_capture else unavailable,
-        capture=unavailable,
-    )
-    environment = SimpleNamespace(
-        controller=SimpleNamespace(apply=lambda value: commands.append(value.copy())),
-        step=lambda action: (actions.append(action), 0.0, False, False, {}),
-    )
-    wrapped = VisionEnvironment(environment, frames)
-    with pytest.raises(CaptureWindowUnavailableError):
-        wrapped.step(1)
-    assert actions == ([1] if during_capture else [])
-    assert len(commands) == 1
-    np.testing.assert_array_equal(commands[0], np.zeros(3))
+    for phase in ("validate", "capture"):
+        with subtests.test(phase=phase):
+            frames = SimpleNamespace(validate=lambda: None, capture=unavailable)
+            setattr(frames, phase, unavailable)
+            commands: list[np.ndarray] = []
+            actions: list[int] = []
+            environment = SimpleNamespace(
+                controller=SimpleNamespace(apply=commands.append),
+                step=lambda action, log=actions: (log.append(action), 0.0, False, False, {}),
+            )
+            wrapped = VisionEnvironment(environment, frames)
+            with pytest.raises(CaptureWindowUnavailableError):
+                wrapped.step(1)
+            assert actions == ([1] if phase == "capture" else [])
+            assert len(commands) == 1
+            np.testing.assert_array_equal(commands[0], np.zeros(3))

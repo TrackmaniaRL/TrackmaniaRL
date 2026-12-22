@@ -13,11 +13,12 @@ from typing import Any
 import torch
 
 from trackmaniarl.commands.expert_progress import ExpertProgressReporter
-from trackmaniarl.commands.helpers import _learner_context, _training_learner_state
+from trackmaniarl.commands.helpers import _learner_context
+from trackmaniarl.core.checkpoints.schema import training_learner_state
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.pytree import sanitize_finite, tree_collate, tree_to_device
-from trackmaniarl.core.runtime import prepare_run, record_run_attempt, resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import prepare_run, record_run_attempt, resolve_run
 from trackmaniarl.models.composite import CompositeValueModel
 from trackmaniarl.models.contracts import ValuePhase
 from trackmaniarl.trackmania.actions import select_brake_tap_actions
@@ -30,19 +31,19 @@ from trackmaniarl.trackmania.demonstrations import (
     resolve_demonstration_paths,
     validate_demonstration,
 )
-from trackmaniarl.trackmania.diagnostics import (
+from trackmaniarl.trackmania.environment.openplanet import (
+    TrackmaniaEnvironmentConfig,
+)
+from trackmaniarl.trackmania.geometry import BoundaryGeometry
+from trackmaniarl.trackmania.geometry.pace import PaceDemonstrationRequest, ReferencePaceProfile
+from trackmaniarl.trackmania.metrics.progress import (
     ExpertActionDiagnostics,
     ExpertDiagnosticRecord,
     aggregate_expert_actions,
     aggregate_expert_bins,
 )
-from trackmaniarl.trackmania.environment import (
-    TrackmaniaEnvironmentConfig,
-)
-from trackmaniarl.trackmania.geometry import BoundaryGeometry
-from trackmaniarl.trackmania.pace import PaceDemonstrationRequest, ReferencePaceProfile
 from trackmaniarl.trackmania.reward import TrajectoryReward
-from trackmaniarl.trackmania.reward_types import TransitionInput
+from trackmaniarl.trackmania.reward.types import TransitionInput
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,7 +117,7 @@ def _prepare_expert_context(run: Any, checkpoint_path: Path) -> _ExpertContext:
     run.learner.setup({**_learner_context(run), "restoring_checkpoint": True})
     record_run_attempt(run)
     checkpoint = run.checkpoint_codec.load(checkpoint_path)
-    run.learner.load_state_dict(_training_learner_state(checkpoint))
+    run.learner.load_state_dict(training_learner_state(checkpoint))
     config = _expert_environment_config(run)
     if config.geometry_path is None:
         raise ValueError("expert diagnostics require geometry_path")

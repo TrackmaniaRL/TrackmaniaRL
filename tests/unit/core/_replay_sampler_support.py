@@ -25,7 +25,7 @@ class _EpisodeSpec:
 
 
 def _store(*, episodes: int = 2, steps: int = 4, demos: int = 0) -> InMemoryReplayStore:
-    store = InMemoryReplayStore()
+    store = InMemoryReplayStore(capacity=episodes * steps)
     for episode in range(episodes):
         for step in range(steps):
             store.append(
@@ -78,7 +78,7 @@ def _append_paced_episode(store: InMemoryReplayStore, spec: _EpisodeSpec) -> Non
 
 
 def _behavior_store() -> InMemoryReplayStore:
-    store = InMemoryReplayStore()
+    store = InMemoryReplayStore(capacity=3)
     for step in range(3):
         store.append(_behavior_transition(step))
     return store

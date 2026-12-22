@@ -18,10 +18,10 @@ from trackmaniarl.trackmania.native_headless._runtime.immediate import (
     qualify_continuous_immediate,
 )
 from trackmaniarl.trackmania.native_headless.config import NativeRuntimeConfig
+from trackmaniarl.trackmania.native_headless.environments.protocols import NativeLifecycleError
 from trackmaniarl.trackmania.native_headless.full_qr.environment import FullQrEnvironment
 from trackmaniarl.trackmania.native_headless.full_qr.factory import FullQrEnvironmentFactory
 from trackmaniarl.trackmania.native_headless.full_qr.native_provider import NativeFullQrProvider
-from trackmaniarl.trackmania.native_headless.protocols import NativeLifecycleError
 
 
 class ExperimentalContinuousProvider(NativeFullQrProvider):

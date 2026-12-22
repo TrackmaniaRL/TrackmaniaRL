@@ -71,6 +71,7 @@ def _native_selective_scan(native: Any, scan: SelectiveScanInput) -> torch.Tenso
 class MambaTemporalCore(nn.Module):
     """A parameter-portable Mamba block whose scan backend is runtime-selectable."""
 
+    minimum_sequence_length = 2
     fingerprint_ignored_parameters = frozenset({"backend"})
 
     def __init__(
@@ -192,6 +193,8 @@ class MambaTemporalCore(nn.Module):
         return {
             "requested_backend": self.requested_backend,
             "resolved_backend": self.resolved_backend,
+            "initial_scan": "native+torch-state" if self.resolved_backend == "native" else "torch",
+            "stateful_scan": "torch",
             "fallback_reason": self.fallback_reason,
         }
 

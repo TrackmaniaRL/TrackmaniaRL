@@ -7,8 +7,9 @@ from statistics import fmean
 from typing import TYPE_CHECKING
 
 from trackmaniarl.core.data import BatchRequest, TransitionId
+from trackmaniarl.core.replay import prioritized_index
 from trackmaniarl.core.replay.store import _IncrementalReplayStore
-from trackmaniarl.core.replay.structures import _FenwickTree
+from trackmaniarl.core.replay.structures import _SumTree
 
 if TYPE_CHECKING:
     from trackmaniarl.core.replay.prioritized import PrioritizedSampler
@@ -16,8 +17,8 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class _GroupDraw:
-    tree: _FenwickTree
-    uniform_tree: _FenwickTree
+    tree: _SumTree
+    uniform_tree: _SumTree
     active_count: int
     count: int
     group_fraction: float
@@ -35,10 +36,10 @@ def _sample_incremental_ids(
     sampler: PrioritizedSampler,
     store: _IncrementalReplayStore,
     request: BatchRequest,
-) -> tuple[list[TransitionId], tuple[float, ...], float, dict[str, float]]:
+) -> tuple[list[TransitionId], tuple[float, ...], float, dict[str, object]]:
     with sampler._lock:
         sampler._bind_store(store)
-        sampler._synchronize_incremental_store(store, request.n_step, request.sequence_length)
+        prioritized_index.synchronize(sampler, store, request)
         _validate_active_count(sampler, request.batch_size)
         transition_ids, probabilities = _incremental_choices(sampler, request)
         beta = sampler.beta if request.beta is None else request.beta
@@ -67,7 +68,7 @@ def _incremental_choices(
     tree = _required_tree(sampler._tree)
     uniform = _required_tree(sampler._uniform_tree)
     expert_fraction = sampler._expert_fraction_at(request.transition_count)
-    if expert_fraction == 0.0:
+    if round(expert_fraction * request.batch_size) == 0:
         return _draw_incremental_group(
             sampler, _GroupDraw(tree, uniform, sampler._active_count, request.batch_size, 1.0)
         )
@@ -77,7 +78,7 @@ def _incremental_choices(
     return _stratified_incremental_choices(sampler, request.batch_size, expert_fraction)
 
 
-def _required_tree(tree: _FenwickTree | None) -> _FenwickTree:
+def _required_tree(tree: _SumTree | None) -> _SumTree:
     if tree is None:
         raise RuntimeError("prioritized replay index is not initialized")
     return tree
@@ -152,10 +153,11 @@ def _slot_probability(sampler: PrioritizedSampler, group: _GroupDraw, slot: int)
 
 def _incremental_metadata(
     sampler: PrioritizedSampler, store: _IncrementalReplayStore, result: _DrawResult
-) -> dict[str, float]:
+) -> dict[str, object]:
     elite_samples, demo_samples, expert_samples = _sample_counts(sampler, store, result)
     sample_count = len(result.transition_ids)
     return {
+        "sampling_probabilities": tuple(result.probabilities),
         "replay/active_count": float(sampler._active_count),
         "replay/elite_active_fraction": sampler._elite_active_count / sampler._active_count,
         "replay/elite_sample_fraction": elite_samples / sample_count,

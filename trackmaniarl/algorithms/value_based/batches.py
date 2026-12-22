@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 import torch
 
+from trackmaniarl.algorithms.common.batch_validation import (
+    checked_observations,
+    validate_ids,
+    validate_samples,
+    validate_weights,
+)
 from trackmaniarl.core.data import TrainingBatch
 
 
@@ -38,13 +46,25 @@ class ValueBatchView:
     gamma: float
 
     @classmethod
-    def from_batch(cls, batch: TrainingBatch) -> ValueBatchView:
+    def from_batch(cls, batch: TrainingBatch, *, ragged_rows: int | None = None) -> ValueBatchView:
+        validate_samples(batch, padded=_tensor(batch.rewards, "rewards").ndim == 2)
         values = _batch_values(batch)
         metadata = _batch_metadata(batch, values)
         _validate_layout(values, metadata)
         batch_size, time_steps = values.rewards.shape
+        validate_ids(batch.transition_ids, batch_size, batch_size * time_steps)
+        validate_ids(
+            batch.metadata.get("priority_transition_ids", batch.transition_ids), batch_size
+        )
+        validate_weights(batch, batch_size)
+        try:
+            checked = checked_observations(batch, values.discounts[:, -1], ragged_rows=ragged_rows)
+        except FloatingPointError as error:
+            # Preserve the priority-validation contract while rejecting invalid
+            # features before a forward pass can advance model or RNG state.
+            raise ValueError(f"priorities must be finite: {error}") from error
         return cls(
-            batch,
+            checked,
             values.actions,
             values.rewards,
             values.discounts,
@@ -101,6 +121,15 @@ def _tensor(value: object, name: str) -> torch.Tensor:
     return value
 
 
+def validate_actions(actions: object, action_count: int) -> None:
+    values = _tensor(actions, "actions")
+    if values.dtype not in (torch.uint8, torch.int8, torch.int16, torch.int32, torch.int64):
+        raise TypeError("discrete actions must use an integer dtype, excluding bool")
+    values = values.long()
+    if not values.numel() or not bool(((values >= 0) & (values < action_count)).all()):
+        raise ValueError(f"discrete actions must be in [0, {action_count})")
+
+
 def _batch_values(batch: TrainingBatch) -> _BatchValues:
     actions = _tensor(batch.actions, "actions").long()
     rewards = _tensor(batch.rewards, "rewards").float()
@@ -118,9 +147,11 @@ def _batch_metadata(batch: TrainingBatch, values: _BatchValues) -> _BatchMetadat
         return _BatchMetadata(torch.ones_like(values.rewards, dtype=torch.bool), 1.0, 1)
     if not isinstance(batch.masks, torch.Tensor) or batch.masks.shape != values.rewards.shape:
         raise ValueError("sequence batch requires boolean masks with shape (batch, time)")
-    return _BatchMetadata(
-        batch.masks.bool(), float(batch.metadata["gamma"]), int(batch.metadata["n_step"])
-    )
+    gamma = batch.metadata["gamma"]
+    n_step = batch.metadata["n_step"]
+    if isinstance(gamma, bool) or not 0 <= gamma <= 1 or type(n_step) is not int:
+        raise ValueError("sequence requires gamma in [0, 1] and integer n_step")
+    return _BatchMetadata(batch.masks, float(gamma), n_step)
 
 
 def _validate_layout(values: _BatchValues, metadata: _BatchMetadata) -> None:
@@ -134,3 +165,35 @@ def _validate_layout(values: _BatchValues, metadata: _BatchMetadata) -> None:
         raise ValueError("n_step must be positive and smaller than sequence length")
     if values.sequence and time_steps > 1 and metadata.n_step >= time_steps:
         raise ValueError("n_step must be positive and smaller than sequence length")
+
+
+_OBJECTIVE_POSITION_KEYS = (
+    "demo_flags",
+    "expert_demo_flags",
+    "demonstration_progress_fractions",
+    "demonstration_steering_switches",
+    "demonstration_steering_switch_distances",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureInputs:
+    view: ValueBatchView
+    positions: list[int]
+
+
+def objective_metadata(inputs: FeatureInputs, metadata: Mapping[str, Any]) -> dict[str, Any]:
+    result = dict(metadata)
+    for key in _OBJECTIVE_POSITION_KEYS:
+        if key in result:
+            result[key] = _position_metadata(inputs, result[key])
+    return result
+
+
+def _position_metadata(inputs: FeatureInputs, values: object) -> object:
+    view = inputs.view
+    tensor = torch.as_tensor(values)
+    full_shape = (view.batch_size, view.time_steps)
+    if tensor.shape != full_shape and tensor.numel() != view.batch_size * view.time_steps:
+        return values
+    return tensor.reshape(full_shape)[:, inputs.positions]

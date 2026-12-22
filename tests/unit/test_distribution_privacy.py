@@ -7,73 +7,36 @@ from pathlib import Path
 
 import pytest
 
-from scripts.distribution_privacy import validate_archive_privacy, validate_member
+from scripts.release.distribution_privacy import validate_archive_privacy, validate_member
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        ".env.production",
-        "a/.aws/config",
-        "x/model.pt",
-        "../outside.txt",
-    ],
-)
-def test_distribution_rejects_private_or_unsafe_members(name: str) -> None:
-    with pytest.raises(RuntimeError):
-        validate_member(name, b"")
-
-
-@pytest.mark.parametrize(("kind", "credential"), [("wheel", "github"), ("sdist", "wandb")])
-def test_archives_scan_metadata_and_nonpackage_files(
-    tmp_path: Path, kind: str, credential: str
-) -> None:
-    # Construct a fake value so the fixture itself never contains a complete credential.
-    value = b"ghp_" + b"a" * 36 if credential == "github" else b"wandb_" + b"v1_" + b"a" * 77
-    archive = tmp_path / kind
-    name = "package-1.0.dist-info/METADATA"
-    if kind == "wheel":
-        with zipfile.ZipFile(archive, "w") as wheel:
-            wheel.writestr(name, value)
-    else:
-        with tarfile.open(archive, "w:gz") as sdist:
-            member = tarfile.TarInfo(name)
-            member.size = len(value)
-            sdist.addfile(member, io.BytesIO(value))
-    with pytest.raises(RuntimeError, match="credential token") as failure:
-        validate_archive_privacy(archive)
-    assert value.decode() not in str(failure.value)
-
-
-def test_distribution_rejects_personal_paths_without_echoing_them() -> None:
-    private = b"C:" + b"/Users/" + b"example-account/private"
-    with pytest.raises(RuntimeError, match="personal home path") as failure:
-        validate_member("guide.md", private)
-    assert "example-account" not in str(failure.value)
-    validate_member(".env-example", b"WANDB_API_KEY=\n")
-    validate_member("settings.yaml", b"WANDB_API_KEY=${WANDB_API_KEY}\n")
-    validate_member("workflow.yml", b"GH_TOKEN: ${{ github.token }}\n")
-
-
-def test_distribution_rejects_populated_config_credential_without_echoing_value() -> None:
-    content = b"WANDB_API_KEY=" + b"example-value" * 4 + b"\n"
-
-    with pytest.raises(RuntimeError, match="credential assignment") as failure:
-        validate_member("settings.yaml", content)
-
-    assert content.decode() not in str(failure.value)
-
-
-def test_distribution_rejects_private_filename_without_echoing_it() -> None:
+def test_distribution_member_privacy(subtests: pytest.Subtests) -> None:
+    for name in (".env.production", "a/.aws/config", "x/model.pt", "../outside.txt"):
+        with subtests.test(path=name), pytest.raises(RuntimeError):
+            validate_member(name, b"")
     token = "ghp_" + "a" * 36
+    private = b"C:" + b"/Users/" + b"example-account/private"
+    content = b"WANDB_API_KEY=" + b"example-value" * 4 + b"\n"
+    for name, value, reason, redacted in (
+        ("guide.md", private, "personal home path", "example-account"),
+        ("settings.yaml", content, "credential assignment", "example-value"),
+        (f"{token}.py", b"safe", "credential token", token),
+    ):
+        with subtests.test(reason=reason):
+            with pytest.raises(RuntimeError, match=reason) as failure:
+                validate_member(name, value)
+            assert redacted not in str(failure.value)
 
-    with pytest.raises(RuntimeError, match="credential token") as failure:
-        validate_member(f"{token}.py", b"safe\n")
+    for name, template in (
+        (".env-example", b"WANDB_API_KEY=\n"),
+        ("settings.yaml", b"WANDB_API_KEY=${WANDB_API_KEY}\n"),
+        ("workflow.yml", b"GH_TOKEN: ${{ github.token }}\n"),
+    ):
+        with subtests.test(template=name):
+            validate_member(name, template)
 
-    assert token not in str(failure.value)
 
-
-def test_distribution_rejects_archive_links(tmp_path: Path) -> None:
+def _check_archive_links(tmp_path: Path) -> None:
     archive = tmp_path / "linked.tar.gz"
     with tarfile.open(archive, "w:gz") as sdist:
         member = tarfile.TarInfo("package/link")
@@ -84,18 +47,39 @@ def test_distribution_rejects_archive_links(tmp_path: Path) -> None:
         validate_archive_privacy(archive)
 
 
-@pytest.mark.parametrize("kind", ["wheel", "sdist"])
-def test_archives_reject_file_directory_collision(tmp_path: Path, kind: str) -> None:
-    archive = tmp_path / kind
-    if kind == "wheel":
-        with zipfile.ZipFile(archive, "w") as package:
-            package.writestr("root/name", b"")
-            package.writestr("root/name/", b"")
-    else:
-        with tarfile.open(archive, "w:gz") as package:
-            package.addfile(tarfile.TarInfo("root/name"), io.BytesIO())
-            directory = tarfile.TarInfo("root/name")
-            directory.type = tarfile.DIRTYPE
-            package.addfile(directory)
-    with pytest.raises(RuntimeError, match="Duplicate"):
-        validate_archive_privacy(archive)
+def test_archive_privacy_rejects_links_sensitive_metadata_and_collisions(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(kind="sdist", case="link"):
+        _check_archive_links(tmp_path)
+    for kind in ("wheel", "sdist"):
+        archive = tmp_path / kind
+        with subtests.test(kind=kind, case="metadata"):
+            # Construct a fake value so the fixture itself never contains a complete credential.
+            value = b"ghp_" + b"a" * 36 if kind == "wheel" else b"wandb_" + b"v1_" + b"a" * 77
+            name = "package-1.0.dist-info/METADATA"
+            if kind == "wheel":
+                with zipfile.ZipFile(archive, "w") as wheel:
+                    wheel.writestr(name, value)
+            else:
+                with tarfile.open(archive, "w:gz") as sdist:
+                    member = tarfile.TarInfo(name)
+                    member.size = len(value)
+                    sdist.addfile(member, io.BytesIO(value))
+            with pytest.raises(RuntimeError, match="credential token") as failure:
+                validate_archive_privacy(archive)
+            assert value.decode() not in str(failure.value)
+
+        with subtests.test(kind=kind, case="collision"):
+            if kind == "wheel":
+                with zipfile.ZipFile(archive, "w") as package:
+                    package.writestr("root/name", b"")
+                    package.writestr("root/name/", b"")
+            else:
+                with tarfile.open(archive, "w:gz") as package:
+                    package.addfile(tarfile.TarInfo("root/name"), io.BytesIO())
+                    directory = tarfile.TarInfo("root/name")
+                    directory.type = tarfile.DIRTYPE
+                    package.addfile(directory)
+            with pytest.raises(RuntimeError, match="Duplicate"):
+                validate_archive_privacy(archive)

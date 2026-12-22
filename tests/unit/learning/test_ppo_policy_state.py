@@ -6,11 +6,11 @@ import numpy as np
 import pytest
 import torch
 
-from trackmaniarl.algorithms.ppo_support import NormalizerConfig, _ObservationNormalizer
-from trackmaniarl.algorithms.proximal_policy_optimization import ProximalPolicyOptimization
+from trackmaniarl.algorithms.ppo.learner import ProximalPolicyOptimization
+from trackmaniarl.algorithms.ppo.support import NormalizerConfig, _ObservationNormalizer
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.distributed.codec import WireCodec
-from trackmaniarl.trackmania.baseline import TelemetryPpoModel
+from trackmaniarl.trackmania.models.baseline import TelemetryPpoModel
 
 
 def _learner() -> ProximalPolicyOptimization:

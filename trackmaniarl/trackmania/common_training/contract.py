@@ -14,7 +14,11 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from trackmaniarl.trackmania.parity import COMMON_FIELDS, COMMON_PROFILE, COMMON_SCALES
+from trackmaniarl.trackmania.common_training.parity import (
+    COMMON_FIELDS,
+    COMMON_PROFILE,
+    COMMON_SCALES,
+)
 
 SCHEMA = "tmrl.common-kinematics.training/v1"
 COMMON6_PROFILE = "tmrl.common-kinematics6/v1"

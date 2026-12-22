@@ -19,6 +19,7 @@ import pytest
 from trackmaniarl.trackmania.native_headless import concurrent
 from trackmaniarl.trackmania.native_headless._runtime import ownership
 from trackmaniarl.trackmania.native_headless._runtime.supervisor import spawn_supervised
+from trackmaniarl.trackmania.native_headless.concurrent.recovery import identity_gone
 from trackmaniarl.trackmania.native_headless.config import (
     IMMEDIATE_PROTOCOL,
     IMMEDIATE_RESET_PROFILE,
@@ -170,8 +171,17 @@ def test_close_all_cancels_pending_step_with_zero_admission_and_scoped_cleanup(
         unrelated.wait(timeout=5)
 
 
-@pytest.mark.parametrize("seed", [102, 104])
-def test_timeout_or_worker_death_recovers_only_its_supervisor(tmp_path: Path, seed: int) -> None:
+def test_timeout_or_worker_death_recovers_only_its_supervisor(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    for failure, seed in (("timeout", 102), ("worker_death", 104)):
+        with subtests.test(failure=failure):
+            root = tmp_path / failure
+            root.mkdir()
+            _check_supervisor_recovery(root, seed)
+
+
+def _check_supervisor_recovery(tmp_path: Path, seed: int) -> None:
     pool = _pool(tmp_path, 1).open()
     pool.prepare_many({0: {"seed": seed}})
     pool.request_timeout_s = 0.6
@@ -187,7 +197,7 @@ def test_timeout_or_worker_death_recovers_only_its_supervisor(tmp_path: Path, se
         assert unrelated.poll() is None
         rows = cleanup["supervisor"]["capturedOwned"]
         assert unrelated.pid not in {row["pid"] for row in rows}
-        assert all(concurrent._identity_gone(row) for row in rows)
+        assert all(identity_gone(row) for row in rows)
     finally:
         unrelated.terminate()
         unrelated.wait(timeout=5)

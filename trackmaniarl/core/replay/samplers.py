@@ -35,6 +35,22 @@ class UniformSampler:
         self.pipeline = pipeline
         self._rng = random.Random(seed)
 
+    def can_sample(self, store: ReplayStore, request: BatchRequest) -> bool:
+        if request.sequence_length != 1 or len(store) < request.batch_size:
+            return False
+        if type(store) is InMemoryReplayStore:
+            if request.n_step == 1:
+                return True
+            with store.sampling_transaction():
+                count = 0
+                for item in store.available_id_range():
+                    if store.is_n_step_eligible(item, request.n_step):
+                        count += 1
+                        if count == request.batch_size:
+                            return True
+                return False
+        return len(_eligible_n_step_ids(store, request)) >= request.batch_size
+
     def sample(self, store: ReplayStore, request: BatchRequest) -> TrainingBatch:
         if request.sequence_length != 1:
             raise ValueError("UniformSampler supports sequence_length=1; use a sequence sampler")

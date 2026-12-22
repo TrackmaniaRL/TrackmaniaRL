@@ -1,11 +1,11 @@
 # Native headless environment and the full QR profile
 
-The native environment is independent of QR-DQN. Its current qualified action
-contract is 78 discrete actions; models and learners are selected separately.
-The historical QR preset below is one measured configuration, not a requirement
-of the environment. The V8 factory must run inside the separately prepared V8
-source deployment described below. The original installed V6/V7 package retains
-its own protocol and rejects a V8 runtime configuration.
+The native environment supports 78 discrete actions. You can choose the
+model and learner separately. The historical QR-DQN preset gives one
+measured example.
+
+Run the V8 factory in the V8 source deployment described below. The
+installed V6/V7 package uses a different protocol and rejects V8 settings.
 
 Use the neutral factory path in a new configuration inside that deployment:
 
@@ -28,16 +28,15 @@ not an older PyPI release that predates it. For a wheel built from this PR, run:
 ```bash
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install /path/to/trackmaniarl-1.4.1-py3-none-any.whl
+python -m pip install /path/to/trackmaniarl-1.5.0-py3-none-any.whl
 ```
 
 Replace the wheel path with the actual built filename. For distributed training,
 install the `distributed` extra from the same wheel, for example
-`python -m pip install '/path/to/trackmaniarl-1.4.1-py3-none-any.whl[distributed]'`.
+`python -m pip install '/path/to/trackmaniarl-1.5.0-py3-none-any.whl[distributed]'`.
 Choose a Torch installation appropriate for your host separately if the default does not match
 its CPU or CUDA setup. See the [Python quickstart](python-quickstart.md) for
-normal installation and [engineering tools](../benchmarks/headless_diagnostics/README.md)
-for the distinction between packaged components and repository-only diagnostics.
+normal installation.
 
 The package does not include game assets, native binaries, private build receipts
 or qualified event references. The caller supplies and qualifies these inputs.
@@ -318,6 +317,18 @@ than 1750 ms. Preserve this difference in comparisons.
 
 ## Storage, ownership and stopping
 
+Native traces require same-directory hard links for exclusive publication.
+V6 and V7 test `trace_dir` before the first native session. The V8 factory
+also checks `trace_archive_root` before opening the event source. The campaign
+launcher checks both roots and its ready/result directory before starting
+workers. If the probe fails on exFAT, move the indicated destination to a
+writable Linux filesystem such as ext4. The probe removes its temporary names
+and leaves existing traces intact.
+
+The probe logs how long it takes to create, link and check a file. A sample of
+10 ms or more triggers a warning. On WSL, compare the mounted volume with
+local Linux storage. A single slow sample does not stop training.
+
 Each actor receives private trace/work state and a fresh archive subdirectory.
 Archives must be outside runtime/session roots. Retention prunes only that
 actor's closed, verified archives; it never deletes live traces, old campaigns,
@@ -334,8 +345,8 @@ parent result requires the complete elapsed budget, `wall_clock_limit`, final
 checkpoint identity, all worker exits zero and empty forced/cleanup/survivor
 lists. Independent readback and exact identity checks complete the audit.
 
-`monotonic_raw` budgets use Linux `CLOCK_MONOTONIC_RAW`; legacy `monotonic` is
-explicitly separate. Heartbeat age and stall detection use ordinary monotonic
+Budgets record the clock source explicitly. `monotonic_raw` uses Linux
+`CLOCK_MONOTONIC_RAW`. Heartbeat age and stall detection use ordinary monotonic
 time. Never subtract timestamps from different domains. Compiler warmup occurs
 before readiness and does not advance the optimizer.
 
@@ -346,12 +357,9 @@ for the qualified encoder; CPU actors remain eager. Pinned transfer/lookahead
 remains optional because its isolated benefit did not establish a production
 advantage. The default ordinary learner is unchanged.
 
-Checkpoint writing already runs asynchronously. Numeric NumPy replay arrays
-now use separate Torch storage records, avoiding large protocol-2 Python byte
-strings while retaining NumPy arrays on load and the restricted weights-only
-reader. Old checkpoints load. New arrays require this reader; older releases
-are not assumed to understand the new restore helper.
+Checkpoints are written asynchronously. Numeric NumPy replay arrays use
+separate Torch storage records. The restricted weights-only reader restores
+them as NumPy arrays. Use the same library revision for writing and loading.
 
-See [measured results and their limits](../docs/benchmarks/full-qr-headless.md).
-Published package names differ from the frozen laboratory source paths. Preserve
-old deployments and checkpoints; do not silently resume a renamed configuration.
+Preserve the deployed source and matching configuration with each checkpoint.
+Check the training fingerprint before resuming.

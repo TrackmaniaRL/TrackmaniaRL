@@ -2,31 +2,43 @@
 
 from __future__ import annotations
 
-import json
+import random
 from pathlib import Path
 
+import numpy as np
 import pytest
+import torch
 
 from tests.integration.runtime.core_runtime_support import runtime_spec
-from trackmaniarl.core.runtime import (
+from trackmaniarl.core.config.spec import ComponentSpec
+from trackmaniarl.core.runtime.resolution import (
     _instantiate,
     _redact_config,
     resolve_run,
     validate_resolved_run,
 )
-from trackmaniarl.core.spec import ComponentSpec
 
 
-def test_resolved_run_writes_manifest_and_smoke_checkpoint(tmp_path: Path) -> None:
+def test_validation_leaves_training_state_and_random_streams_untouched(tmp_path: Path) -> None:
     run = resolve_run(runtime_spec(tmp_path))
     try:
+        python_rng, numpy_rng, torch_rng = (
+            random.getstate(),
+            np.random.get_state(),
+            torch.get_rng_state(),
+        )
+        sampler_state = run.sampler.state_dict()
         metrics = validate_resolved_run(run)
+        assert len(run.replay_store) == 0
+        assert run.sampler.state_dict() == sampler_state
+        assert random.getstate() == python_rng
+        np.testing.assert_equal(np.random.get_state(), numpy_rng)
+        assert torch.equal(torch.get_rng_state(), torch_rng)
     finally:
         run.logger.close()
-    manifest = run.run_dir / "manifest.json"
-    assert json.loads(manifest.read_text(encoding="utf-8"))["run_id"] == "smoke"
+    assert not (run.run_dir / "manifest.json").exists()
     assert metrics["train/updates"] == 1.0
-    assert (run.run_dir / "checkpoints" / "validation.json").is_file()
+    assert not (run.run_dir / "checkpoints" / "validation.json").exists()
 
 
 def test_remote_tracker_config_redacts_nested_secrets() -> None:
@@ -41,7 +53,7 @@ def test_remote_tracker_config_redacts_nested_secrets() -> None:
         "items": [{"password": "<redacted>"}],
     }
     component = ComponentSpec(
-        class_path="trackmaniarl.core.builtins:IdentityFeaturePipeline",
+        class_path="trackmaniarl.core.runtime.components:IdentityFeaturePipeline",
         kwargs={"api_token": "private"},
     )
     with pytest.raises(TypeError) as error:

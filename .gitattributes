@@ -1,4 +1,0 @@
-# Frozen historical source bytes are verified by SHA on all platforms.
-/tools/tmrl_native1164/environment.py -text
-/tools/tmrl_native1164/multi_goal.py -text
-/tools/tmrl_native1164/orientation.py -text

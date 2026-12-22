@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import numpy as np
@@ -9,31 +10,38 @@ import pytest
 import torch
 import yaml
 
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.algorithms import DiscreteValueLearner
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.data import BatchRequest
 from trackmaniarl.core.replay import InMemoryReplayStore, PrioritizedSampler
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
+from trackmaniarl.models.composite import CompositeValueModel
 from trackmaniarl.models.contracts import ValuePhase
 from trackmaniarl.models.loading import WarmStartOptions, warm_start_composite_model
-from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
 from trackmaniarl.trackmania.imitation_learning import class_weights
-from trackmaniarl.trackmania.imitation_learning.camera.config import behavior_cloning_config
+from trackmaniarl.trackmania.imitation_learning.camera.config import (
+    behavior_cloning_config,
+    camera_identity,
+)
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import (
     load_episodes,
+    load_recording,
     sequence_batch,
 )
 from trackmaniarl.trackmania.imitation_learning.camera.export import export_iqn_checkpoint
+from trackmaniarl.trackmania.imitation_learning.camera.labels import LABEL_VERSION, window_label
 from trackmaniarl.trackmania.imitation_learning.camera.models import DrivingBehaviorCloningModel
 from trackmaniarl.trackmania.imitation_learning.camera.recording import recording_contract
 from trackmaniarl.trackmania.imitation_learning.camera.training import train_camera_policy
-from trackmaniarl.trackmania.reward_points import save_reward_points
-from trackmaniarl.trackmania.vision_environment import VisionEnvironmentFactory
+from trackmaniarl.trackmania.reward.points import save_reward_points
+from trackmaniarl.trackmania.vision.driving import DrivingVisionFeaturePipeline
+from trackmaniarl.trackmania.vision.environment import VisionEnvironmentFactory
 
 CONFIG_FIXTURE = Path(__file__).resolve().parents[3] / "examples" / "camera-gru-iqn.yaml"
 
 
-def _prepare(tmp_path: Path) -> tuple[Path, Path]:
+def _prepare_config(tmp_path: Path) -> Path:
     config = yaml.safe_load(CONFIG_FIXTURE.read_text(encoding="utf-8"))
     map_path = tmp_path / "map.Map.Gbx"
     map_path.write_bytes(b"synthetic map")
@@ -60,6 +68,11 @@ def _prepare(tmp_path: Path) -> tuple[Path, Path]:
     }
     config_path = tmp_path / "bc.yaml"
     config_path.write_text(yaml.safe_dump(config))
+    return config_path
+
+
+def _prepare(tmp_path: Path) -> tuple[Path, Path]:
+    config_path = _prepare_config(tmp_path)
     demos = tmp_path / "demos"
     demos.mkdir()
     contract = recording_contract(config_path)
@@ -72,7 +85,8 @@ def _prepare(tmp_path: Path) -> tuple[Path, Path]:
             demos / f"lap-{index}.npz",
             frames=frames,
             telemetry=telemetry,
-            actions=np.full(64, 40, dtype=np.int64),
+            source_lap_id=f"lap-{index}",
+            **_control_windows(telemetry),
             timestamps_ms=telemetry[:, 3],
             finish_time_s=3.25,
             metadata=json.dumps(contract),
@@ -80,8 +94,119 @@ def _prepare(tmp_path: Path) -> tuple[Path, Path]:
     return config_path, demos
 
 
+def test_recording_contract_requires_canonical_actions_and_measured_fixed_capture(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    path = _prepare_config(tmp_path)
+    canonical = recording_contract(path)
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    environment = config["components"]["environment"]
+    settings = environment["kwargs"]["config"]
+    with subtests.test(actions="explicit canonical order"):
+        settings["compact_action_ids"] = list(range(78))
+        explicit = tmp_path / "canonical.yaml"
+        explicit.write_text(yaml.safe_dump(config), encoding="utf-8")
+        assert recording_contract(explicit) == canonical
+    for option, message in (
+        ("reversed_actions", "canonical"),
+        ("issued_commands", "issued commands"),
+        ("window_capture", "fixed capture"),
+    ):
+        with subtests.test(option=option):
+            config = yaml.safe_load(path.read_text(encoding="utf-8"))
+            kwargs = config["components"]["environment"]["kwargs"]
+            if option == "reversed_actions":
+                kwargs["config"]["compact_action_ids"] = list(reversed(range(78)))
+            elif option == "issued_commands":
+                kwargs["include_command_history"] = True
+            else:
+                kwargs.pop("capture")
+                kwargs["window_capture"] = {}
+            invalid = tmp_path / f"{option}.yaml"
+            invalid.write_text(yaml.safe_dump(config), encoding="utf-8")
+            with pytest.raises(ValueError, match=message):
+                recording_contract(invalid)
+
+
+def _export_config(tmp_path: Path) -> Path:
+    config = yaml.safe_load(CONFIG_FIXTURE.read_text(encoding="utf-8"))
+    config.pop("evaluation")
+    config["components"].pop("evaluator")
+    config["artifacts_dir"] = str(tmp_path / "artifacts")
+    config["components"]["learner"]["kwargs"]["execution"]["device"] = "cpu"
+    path = tmp_path / "rl.yaml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    return path
+
+
+def _export_checkpoint(path: Path, model: DrivingBehaviorCloningModel) -> Path:
+    checkpoint = path.with_name("bc.pt")
+    TorchCheckpointCodec().save(
+        {
+            "schema_version": "trackmaniarl-bc-policy-v2",
+            "label_estimator": LABEL_VERSION,
+            "camera_identity": camera_identity(RunSpec.from_yaml(path)),
+            "learner": {
+                "schema_version": "trackmaniarl-bc-checkpoint-v2",
+                "policy_action_ids": model.action_ids,
+                "model": model.state_dict(),
+            },
+        },
+        checkpoint,
+    )
+    return checkpoint
+
+
+def test_camera_export_rejects_incompatible_inputs_before_publishing(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    with subtests.test(invalid="unsupported learner without tensors"):
+        path = _export_config(tmp_path)
+        checkpoint = tmp_path / "bc.pt"
+        TorchCheckpointCodec().save(
+            {
+                "schema_version": "trackmaniarl-bc-policy-v2",
+                "label_estimator": LABEL_VERSION,
+                "learner": {"schema_version": "v1"},
+            },
+            checkpoint,
+        )
+        _assert_export_rejected(path, checkpoint, "learner checkpoint schema")
+
+    with subtests.test(invalid="reordered factory actions"):
+        root = tmp_path / "reordered"
+        root.mkdir()
+        path = _export_config(root)
+        model = DrivingBehaviorCloningModel()
+        checkpoint = _export_checkpoint(path, model)
+        run = resolve_run(RunSpec.from_yaml(path), base_dir=root)
+        factory = run.environment_factory
+        assert isinstance(factory, VisionEnvironmentFactory)
+        factory.config = factory.config.model_copy(
+            update={"compact_action_ids": tuple(reversed(model.action_ids))}
+        )
+        with patch(
+            "trackmaniarl.trackmania.imitation_learning.camera.export.resolve_run", return_value=run
+        ):
+            _assert_export_rejected(path, checkpoint, "canonical")
+
+    with subtests.test(invalid="encoder dtype"):
+        root = tmp_path / "dtype"
+        root.mkdir()
+        path = _export_config(root)
+        model = DrivingBehaviorCloningModel()
+        model.encoder.double()
+        _assert_export_rejected(path, _export_checkpoint(path, model), "encoder")
+
+
+def _assert_export_rejected(path: Path, checkpoint: Path, reason: str) -> None:
+    with pytest.raises(ValueError, match=reason):
+        export_iqn_checkpoint(path, checkpoint)
+    assert not path.with_name("rl-warm.yaml").exists()
+    assert not checkpoint.with_name("iqn-bc-initialized.pt").exists()
+
+
 def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> None:
-    torch.set_num_threads(2)
     config_path, demos = _prepare(tmp_path)
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     options = config["components"]["learner"]["kwargs"]
@@ -102,6 +227,7 @@ def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> No
     try:
         run.learner.setup({"seed": 0, "model_factory": run.model_factory})
         run.learner.load_state_dict(checkpoint["learner"])
+        assert isinstance(run.feature_pipeline, DrivingVisionFeaturePipeline)
         observation = run.feature_pipeline.transform_observation(
             run.feature_pipeline.synthetic_observation()
         )
@@ -111,13 +237,29 @@ def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> No
     config = yaml.safe_load(CONFIG_FIXTURE.read_text(encoding="utf-8"))
     config.pop("evaluation")
     config["components"].pop("evaluator")
+    config["components"]["learner"]["kwargs"]["execution"] = {
+        "device": "cpu",
+        "precision": "float32",
+    }
+    config["components"]["environment"]["kwargs"]["config"]["compact_action_ids"] = list(range(78))
     config["distributed"]["epsilon_decay_updates"] = 500
     config["artifacts_dir"] = str(tmp_path / "rl")
     target = resolve_run(RunSpec.model_validate(config))
     try:
+        assert target.model_factory is not None
+        assert isinstance(target.feature_pipeline, DrivingVisionFeaturePipeline)
         model = target.model_factory.build()
+        with pytest.raises(ValueError, match="requires metadata for camera_identity"):
+            warm_start_composite_model(
+                model, best, WarmStartOptions(submodules=("encoder", "temporal"))
+            )
         report = warm_start_composite_model(
-            model, best, WarmStartOptions(submodules=("encoder", "temporal"))
+            model,
+            best,
+            WarmStartOptions(
+                submodules=("encoder", "temporal"),
+                metadata=target.feature_pipeline.warm_start_metadata(target.spec),
+            ),
         )
         assert not report.missing
         assert not report.shape_mismatch
@@ -132,8 +274,17 @@ def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> No
         assert schedule.epsilon_start == 0.15
         assert schedule.epsilon_decay_updates is None
         assert schedule.epsilon_decay_transitions == 200_000
+        before = model.head.advantage.weight.detach().clone()
+        with pytest.raises(ValueError, match="requires metadata for camera_identity"):
+            warm_start_composite_model(model, exported, WarmStartOptions())
+        torch.testing.assert_close(model.head.advantage.weight, before)
         report = warm_start_composite_model(
-            model, exported, WarmStartOptions(submodules=("encoder", "temporal", "head"))
+            model,
+            exported,
+            WarmStartOptions(
+                submodules=("encoder", "temporal", "head"),
+                metadata=target.feature_pipeline.warm_start_metadata(target.spec),
+            ),
         )
         assert not report.missing
         features = torch.randn(16, 256)
@@ -148,7 +299,9 @@ def test_bc_trains_evaluates_and_transfers_encoder_and_gru(tmp_path: Path) -> No
         target.logger.close()
 
 
-def test_bc_sequences_do_not_cross_laps_and_duplicates_are_rejected(tmp_path: Path) -> None:
+def test_bc_sequences_do_not_cross_laps_and_duplicates_are_rejected(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     config, demos = _prepare(tmp_path)
     pipeline = DrivingVisionFeaturePipeline()
     contract = recording_contract(config)
@@ -156,26 +309,86 @@ def test_bc_sequences_do_not_cross_laps_and_duplicates_are_rejected(tmp_path: Pa
     observations, labels = sequence_batch(episodes, [(0, 0), (1, 3)], 4)
     assert observations["images"].dtype == torch.uint8
     torch.testing.assert_close(observations["images"][0, 0], observations["images"][0, -1])
-    assert labels.tolist() == [40, 40]
-    (demos / "copy.npz").write_bytes((demos / "lap-0.npz").read_bytes())
-    with pytest.raises(ValueError, match="duplicate"):
-        load_episodes(demos, pipeline, contract)
+    assert labels.tolist() == [36, 36]  # Neutral controls.
+    with np.load(demos / "lap-0.npz") as archive:
+        data = dict(archive)
+    cropped = data["frames"].copy()
+    cropped[:, -3:] = 255
+    for field, altered in (("frames", cropped), ("source_lap_id", "different-lap")):
+        with subtests.test(changed=field):
+            np.savez(demos / "copy.npz", **{**data, field: altered})
+            with pytest.raises(ValueError, match="duplicate"):
+                load_episodes(demos, pipeline, contract)
 
 
-def test_recording_configuration_rejects_issued_or_window_capture(tmp_path: Path) -> None:
-    path, _ = _prepare(tmp_path)
-    config = yaml.safe_load(path.read_text(encoding="utf-8"))
-    kwargs = config["components"]["environment"]["kwargs"]
-    kwargs["include_command_history"] = True
-    path.write_text(yaml.safe_dump(config), encoding="utf-8")
-    with pytest.raises(ValueError, match="issued commands"):
-        recording_contract(path)
-    kwargs.pop("include_command_history")
-    kwargs.pop("capture")
-    kwargs["window_capture"] = {}
-    path.write_text(yaml.safe_dump(config), encoding="utf-8")
-    with pytest.raises(ValueError, match="fixed capture"):
-        recording_contract(path)
+def _control_windows(telemetry: np.ndarray) -> dict[str, Any]:
+    packets = np.repeat(telemetry[:, [3, 31, 32, 30]], 2, axis=0)
+    packets[1::2, 0] += 25
+    action, coverage = window_label(packets[:2], 50.0)
+    count = len(telemetry)
+    return {
+        "actions": np.full(count, action, dtype=np.int64),
+        "label_estimator": LABEL_VERSION,
+        "packet_offsets": np.arange(0, 2 * count + 1, 2, dtype=np.int64),
+        "control_packets": packets,
+        "coverage": np.full(count, coverage),
+    }
+
+
+def _assert_camera_import_boundaries(config: Path, demos: Path) -> None:
+    spec = RunSpec.from_yaml(config)
+    assert spec.components.environment is not None
+    factory = VisionEnvironmentFactory(**spec.components.environment.kwargs)
+    pipeline = DrivingVisionFeaturePipeline()
+    contract = recording_contract(config)
+    original = demos / "lap-0.npz"
+    timed = config.with_name("timed.npz")
+    factory.validate_demonstration_set((original,), pipeline, spec)
+    with np.load(original, allow_pickle=False) as archive:
+        data = dict(archive)
+    untimed = {
+        key: value
+        for key, value in data.items()
+        if key
+        not in {"source_lap_id", "label_estimator", "packet_offsets", "control_packets", "coverage"}
+    }
+    np.savez(timed, **untimed)
+    with pytest.raises(ValueError, match="driving demonstration archive"):
+        factory.validate_demonstration_set((timed,), pipeline, spec)
+    masked = spec.model_copy(update={"metadata": {**spec.metadata, "deployment_action_ids": [41]}})
+    with pytest.raises(ValueError, match="actions excluded by deployment mask"):
+        factory.validate_demonstration_set((original,), pipeline, masked)
+    telemetry = data["telemetry"]
+    telemetry[1:, 3] += 10.0
+    data["timestamps_ms"] = telemetry[:, 3]
+    data.update(_control_windows(telemetry))
+    np.savez(timed, **data)
+    data = load_recording(timed, contract)
+    assert np.all(data["coverage"] == 1.0)
+    with pytest.raises(ValueError, match="exceeds labelled window"):
+        factory.validate_demonstration_set((timed,), pipeline, spec)
+    with pytest.raises(ValueError, match="exceeds labelled window"):
+        factory.load_demonstration(timed, pipeline)
+    _assert_raw_controls_rejected(timed, contract)
+
+
+def _assert_raw_controls_rejected(path: Path, contract: dict[str, Any]) -> None:
+    with np.load(path, allow_pickle=False) as archive:
+        data = dict(archive)
+    broken = path.with_name("malformed.npz")
+    packets = data["control_packets"].copy()
+    packets[1, 2] = -0.5
+    for field, value, message in (
+        ("label_estimator", "unknown", "unknown label estimator"),
+        ("packet_offsets", data["packet_offsets"].astype(np.float32), "control windows"),
+        ("control_packets", packets, "invalid measured camera controls"),
+        ("actions", data["actions"].astype(np.float32) + 0.4, "integer array"),
+        ("telemetry", data["telemetry"].astype(str), "finite fields"),
+        ("finish_time_s", np.array([3.25]), "finish time"),
+    ):
+        np.savez(broken, **{**data, field: value})
+        with pytest.raises(ValueError, match=message):
+            load_recording(broken, contract)
 
 
 def test_gru_bc_ignores_synthetic_prefix_and_matches_live_steps(tmp_path: Path) -> None:
@@ -199,11 +412,11 @@ def test_gru_bc_ignores_synthetic_prefix_and_matches_live_steps(tmp_path: Path) 
 
 
 def test_camera_demos_replay_real_pairs_with_bootstrap_and_imitation(tmp_path: Path) -> None:
-    torch.set_num_threads(2)
     config_path, demos = _prepare(tmp_path)
     config = yaml.safe_load(config_path.read_text())
     factory = VisionEnvironmentFactory(**config["components"]["environment"]["kwargs"])
     pipeline = DrivingVisionFeaturePipeline()
+    _assert_camera_import_boundaries(config_path, demos)
     transitions = factory.load_demonstration(demos / "lap-0.npz", pipeline)
     assert len(transitions) == 63  # The last image has no measured successor.
     assert transitions[-1].truncated
@@ -235,7 +448,14 @@ def test_camera_demos_replay_real_pairs_with_bootstrap_and_imitation(tmp_path: P
     run = resolve_run(RunSpec.model_validate(rl))
     try:
         run.learner.setup({"seed": 0, "model_factory": run.model_factory})
+        assert isinstance(run.learner, DiscreteValueLearner)
+        assert isinstance(run.learner.model, CompositeValueModel)
+        before = [p.detach().clone() for p in run.learner.model.encoder.parameters()]
         metrics, _ = run.learner.update(batch)
+        assert any(
+            not torch.equal(p, q)
+            for p, q in zip(before, run.learner.model.encoder.parameters(), strict=True)
+        )
         assert np.isfinite(metrics["loss/total"])
         assert metrics["loss/objectives"] > 0
     finally:

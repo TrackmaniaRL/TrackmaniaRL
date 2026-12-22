@@ -1,12 +1,12 @@
 # Contributing to TrackmaniaRL
 
-TrackmaniaRL is an SDK, not a collection of hard-coded training modes. Read the
+Keep new training options configurable through the SDK. Read the
 [architecture](readme/architecture.md) and
 [development guide](readme/development.md) before changing a public contract.
 
 ## Local quality gate
 
-Install and run the same commands used by CI:
+Use the same checks as CI.
 
 ```bash
 uv sync --group dev
@@ -36,7 +36,7 @@ impact in the pull request.
 | Policy filters | `trackmaniarl.policies` |
 | Evaluation metrics | `trackmaniarl.evaluation` |
 | Reusable experiment orchestration | `trackmaniarl.experiments` |
-| Reproducible studies and map-specific settings | `benchmarks/` in this repository |
+| Reusable development commands | [Repository scripts](readme/development.md#repository-scripts) |
 
 Keep application code in a generated extension project. Store private campaigns
 and outputs in the ignored `experiments/` directory at the repository root.
@@ -51,9 +51,9 @@ change also needs fake actor/slow learner coverage; a Trackmania change needs an
 offline test and should pass the bounded Windows smoke test before release.
 
 When a public flow or ownership boundary changes, update `README.md`, the
-relevant guide under `readme/`, the diagram spec and all `.excalidraw`, SVG, PNG
-and HTML derivatives. Diagram validation and visual inspection are part of the
-documentation gate.
+relevant guide under `readme/` and the [diagram spec](docs/diagrams/README.md).
+Regenerate its SVG, check the layout at documentation width and commit both
+the spec and the SVG.
 
 Security reports follow [SECURITY.md](SECURITY.md), not the public issue tracker.
 
@@ -67,7 +67,12 @@ Security reports follow [SECURITY.md](SECURITY.md), not the public issue tracker
   distribution inputs.
 - Review screenshots and every selected video segment for visible private data;
   remove nonessential container/EXIF/XMP metadata before publishing media.
-- Build the wheel and source distribution and run `scripts/check_distribution.py`
+- Build the wheel and source distribution and run `scripts/release/check_distribution.py`
   on that exact pair. Git ignore rules alone do not control setuptools archives.
-- Read [the release review](docs/reviews/1.2.0-release-review.md) and resolve its
-  publication blockers. Preserve license and upstream attribution.
+  With the development dependencies installed, run
+  `python scripts/release/check_sdist.py dist/<archive>.tar.gz` on the verified archive.
+  This compares collected pytest IDs with the checkout and runs documentation
+  and packaging tests from the unpacked sources. The suite uses pytest 9
+  subtests to report variants of a shared contract independently.
+- Follow the [release checklist](readme/development.md#release-checklist) and
+  preserve license and upstream attribution.

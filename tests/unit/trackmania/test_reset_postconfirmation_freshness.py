@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from trackmaniarl.trackmania.environment import OpenPlanetEnvironment
-from trackmaniarl.trackmania.telemetry import TelemetryFrame
+from trackmaniarl.trackmania.openplanet_client.telemetry import TelemetryFrame
 
 
 def reset_environment(*, clock: float = 40, finished: bool = False) -> OpenPlanetEnvironment:

@@ -23,17 +23,31 @@ def transition_sampling_pace(
     projected = float(transition_info.pop("sampling/projected_lap_time_s", np.inf))
     if episode_id is None:
         return projected
-    return store._episode_sampling_paces.get(episode_id, projected)
+    return store._episode_sampling_paces.get(
+        episode_id, store._pending_paces.get(episode_id, projected)
+    )
+
+
+def remember_pace(store: InMemoryReplayStore, episode_id: str, pace: float) -> None:
+    """Keep live labels until eviction and bound labels awaiting their first row."""
+    if episode_id in store._episode_codes_by_name:
+        store._episode_sampling_paces[episode_id] = pace
+        return
+    pending = store._pending_paces
+    pending[episode_id] = pace
+    pending.move_to_end(episode_id)
+    if len(pending) > store.capacity:
+        pending.popitem(last=False)
 
 
 def label_episode_sampling_pace(
     store: InMemoryReplayStore, episode_id: str, finish_time_s: float
 ) -> int:
-    if not episode_id:
+    if not isinstance(episode_id, str) or not episode_id:
         raise ValueError("episode_id must be non-empty")
     stored_pace = validated_sampling_pace(finish_time_s)
     with store._lock:
-        store._episode_sampling_paces[episode_id] = stored_pace
+        remember_pace(store, episode_id, stored_pace)
         transition_ids = _relabelled_transition_ids(store, episode_id, stored_pace)
         if not transition_ids:
             return 0

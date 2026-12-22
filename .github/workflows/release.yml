@@ -136,13 +136,21 @@ jobs:
           upload-release-assets: false
 
       - name: Validate release and write checksums
-        run: uv run --isolated --no-project python scripts/check_distribution.py --tag "${{ github.ref_name }}" --release-commit "${{ github.sha }}" --write-checksums
+        id: validated
+        shell: bash
+        run: |
+          uv run --isolated --no-project --with packaging==26.0 python scripts/release/check_distribution.py --tag "$GITHUB_REF_NAME" --release-commit "$GITHUB_SHA" --write-checksums --sbom-root sbom-root
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Upload the canonical release distribution
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-dist
-          path: dist/
+          path: |
+            dist/trackmaniarl-${{ steps.validated.outputs.version }}-py3-none-any.whl
+            dist/trackmaniarl-${{ steps.validated.outputs.version }}.tar.gz
+            dist/trackmaniarl-release.spdx.json
+            dist/SHA256SUMS
           compression-level: 0
           retention-days: 30
           if-no-files-found: error
@@ -180,7 +188,14 @@ jobs:
           digest-mismatch: error
 
       - name: Verify distribution contents and checksums
-        run: uv run --isolated --no-project python scripts/check_distribution.py --tag "${{ github.ref_name }}" --release-commit "${{ github.sha }}" --verify-checksums
+        run: uv run --isolated --no-project --with packaging==26.0 python scripts/release/check_distribution.py --tag "${{ github.ref_name }}" --release-commit "${{ github.sha }}" --verify-checksums
+
+      - name: Verify source distribution test parity
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          uv export --quiet --locked --group dev --prune torch --prune vgamepad --no-header --no-annotate --no-emit-project --output-file "$RUNNER_TEMP/dev.txt"
+          uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with-requirements "$RUNNER_TEMP/dev.txt" python scripts/release/check_sdist.py dist/*.tar.gz
 
       - name: Verify wheel CLI on Linux
         if: runner.os == 'Linux'
@@ -217,6 +232,7 @@ jobs:
           cd "$test_dir"
           uv run --isolated --no-project --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with "$wheel" trackmaniarl init "$agent_dir"
           uv lock --directory "$agent_dir" --find-links "$GITHUB_WORKSPACE/dist"
+          uv run --isolated --no-project --no-config python "$GITHUB_WORKSPACE/scripts/release/check_starter_lock.py" "$agent_dir" "$wheel"
 
       - name: Verify wheel CLI and generated project on Windows
         if: runner.os == 'Windows'
@@ -237,12 +253,8 @@ jobs:
           } finally {
             Pop-Location
           }
-          # Keep the generated index explicit while selecting CPU Torch on Windows.
-          $project = Join-Path $agentDir "pyproject.toml"
-          $config = Get-Content $project -Raw
-          $config = $config.Replace("https://download.pytorch.org/whl/cu132", $env:TORCH_CPU_INDEX)
-          Set-Content -Path $project -Value $config -NoNewline
           uv lock --directory "$agentDir" --find-links (Resolve-Path dist)
+          uv run --isolated --no-project --no-config python scripts/release/check_starter_lock.py "$agentDir" "$wheel"
           $lock = Get-Content (Join-Path $agentDir "uv.lock") -Raw
           if ($lock -match 'download(?:-r2)?\.pytorch\.org/whl/cu[0-9]+' -or $lock -match 'torch-[^"\s]*%2Bcu') {
             throw "generated Windows project resolved a CUDA Torch wheel"
@@ -254,7 +266,7 @@ jobs:
       - name: Exercise installed starter on Linux
         if: runner.os == 'Linux'
         shell: bash
-        run: uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with ./dist/*.whl python scripts/smoke_installed.py
+        run: uv run --isolated --no-project --no-config --index "$TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$TORCH_CPU_VERSION" --with ./dist/*.whl python scripts/release/smoke_installed.py
 
       - name: Exercise installed starter on Windows
         if: runner.os == 'Windows'
@@ -262,7 +274,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $wheel = (Get-ChildItem dist -Filter *.whl -File | Select-Object -First 1).FullName
-          uv run --isolated --no-project --no-config --index "$env:TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$env:TORCH_CPU_VERSION" --with "$wheel" python scripts/smoke_installed.py
+          uv run --isolated --no-project --no-config --index "$env:TORCH_CPU_INDEX" --index-strategy unsafe-best-match --with "torch==$env:TORCH_CPU_VERSION" --with "$wheel" python scripts/release/smoke_installed.py
 
   attest-publish:
     name: Attest and publish canonical bytes
@@ -363,15 +375,28 @@ jobs:
         run: |
           cp docs/assets/trackmaniarl-neural-flow.gif dist/
           cp docs/assets/trackmaniarl-logo.png dist/
+          cd dist
+          sha256sum --check SHA256SUMS
+          sha256sum trackmaniarl-neural-flow.gif trackmaniarl-logo.png > SHA256SUMS.media
 
       - name: Create or refresh the GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          version="${GITHUB_REF_NAME#v}"
+          assets=(
+            "dist/trackmaniarl-$version-py3-none-any.whl"
+            "dist/trackmaniarl-$version.tar.gz"
+            dist/trackmaniarl-release.spdx.json
+            dist/SHA256SUMS
+            dist/trackmaniarl-neural-flow.gif
+            dist/trackmaniarl-logo.png
+            dist/SHA256SUMS.media
+          )
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1
           then
-            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest --generate-notes --title "TrackmaniaRL ${GITHUB_REF_NAME#v}"
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag --latest --generate-notes --title "TrackmaniaRL ${GITHUB_REF_NAME#v}"
           fi

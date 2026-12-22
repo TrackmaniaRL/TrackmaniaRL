@@ -132,7 +132,7 @@ def _run(control: socket.socket, evidence: Path) -> int:
         while driver.poll() is None:
             # No /proc polling in the simulation loop. The subreaper retains
             # ownership until teardown; pidfd and lease wake this wait directly.
-            if control in select.select([control, driver_fd], [], [])[0]:
+            if control.fileno() in select.select([control.fileno(), driver_fd], [], [])[0]:
                 command = _receive(control)
                 reason = "actor-lease-eof" if command is None else "actor-stop"
                 if command is not None and command != {"kind": "stop"}:

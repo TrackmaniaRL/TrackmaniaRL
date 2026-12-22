@@ -1,26 +1,27 @@
 # Configuration reference
 
-Torch learners accept `components.learner.kwargs.execution.torch_threads`
-(optional positive integer). It limits process-wide CPU intra-op parallelism,
-including CPU work in a CUDA learner, before model setup. Omission preserves
-the Torch default. Actor threads remain controlled separately by
+Set `components.learner.kwargs.execution.torch_threads` to a positive integer
+to limit CPU threads per Torch operation. The limit applies process-wide
+before model setup, including CPU work in a CUDA learner. Omit it to keep
+the Torch default. Set actor threads separately with
 `distributed.actor_execution.torch_threads`.
 
 Local `train` and `resume` accept `--stop-file PATH`. Creating that file requests
 normal shutdown without sending a console interrupt. Local asynchronous runs
 stop the actor first, then drain accepted journal rows and earned learner
 updates. A final checkpoint is saved only if `training.save_final_checkpoint`
-is enabled. On the stop-file shutdown path the actor has a 60s grace period,
-followed by a 120s bound for the learner to drain and exit. If the actor exits
-naturally, the initial wait for the learner to drain has no fixed timeout; a
-stop file can request the bounded shutdown path. An actor failure or timeout
-requests an immediate emergency stop, and an unclean shutdown returns an error.
-An existing stop file is rejected before starting child processes; remove it
+is enabled. A stop file or Ctrl+C allows 60 seconds for the actor to exit,
+then up to 1,200 seconds (20 minutes) to drain learner credit and save.
+A natural end to collection has no fixed drain timeout. A stop file can
+switch that wait to the bounded path. An actor failure or timeout requests
+an immediate emergency stop with a 120-second learner grace period.
+An unclean shutdown returns an error. Remove an existing stop file
 before resuming. Check checkpoint completion before relying on it.
 
-A RunSpec YAML file is the public runtime configuration boundary in 1.4.1.
-The generated choices are `run.yaml`, `run-sac.yaml`, `run-redq.yaml`,
-`run-tqc.yaml`, `run-sd-sac.yaml`, `run-ppo.yaml` and `run-ppo-vision.yaml`.
+A RunSpec YAML file is the public runtime configuration boundary in 1.5.0.
+Generated choices include `run.yaml`, `run-sac.yaml`, `run-redq.yaml`,
+`run-tqc.yaml`, `run-sd-sac.yaml`, `run-ppo.yaml`, `run-ppo-vision.yaml`
+and [two graph profiles](graph-recipes.md).
 Each is parsed by
 Pydantic as RunSpec 2.0, rejects unknown fields and NaN/Inf, then resolves each
 `module:attribute` component from the local environment. It is executable
@@ -45,7 +46,7 @@ trusted `validate`, `train`, `learner` or `actor` paths.
 Algorithm blocks belong under `components.*.kwargs`. See the
 [algorithm support matrix](algorithms.md). Replay and recurrent constraints
 have one canonical explanation in [Replay and sequences](replay-and-sequences.md),
-and reward fields are derived in [Rewards](rewards.md).
+and reward fields are derived in [Rewards](../docs/reward-function.md).
 
 ## RunSpec root and components
 
@@ -53,7 +54,8 @@ and reward fields are derived in [Rewards](rewards.md).
 | --- | --- | --- |
 | `api_version` | literal `"2.0"`, required | Other API versions are rejected. |
 | `run_id` | non-empty safe identifier, required | Names the immutable artifact directory. Start a new ID after a contract-changing edit. |
-| `seed` | integer, `0` | Seeds model construction, samplers, actors and deterministic splits. |
+| `runtime` | `local`, `async` or null, null | Selects the single-process trainer or asynchronous learner and actor for `train` and `resume`. By default PPO runs locally and off-policy learners run asynchronously. Use `--local` for single-process training when the field is omitted. |
+| `seed` | unsigned 32-bit integer, `0` | Seeds model construction, samplers and actors. An explicit `components.learner.kwargs.seed` overrides the learner seed only. |
 | `artifacts_dir` | path, `artifacts` | Root for manifests, events, replay/WAL state and checkpoints. |
 | `metadata` | mapping, `{}` | User attribution only, it does not alter training. Never put secrets here. |
 | `components.learner` | `ComponentSpec`, required | Learner selected by `class_path`, its model contract must match `model_factory`. |
@@ -94,14 +96,14 @@ Relative asset paths are resolved against the directory containing
 | `gamma` | float, `0.99` | Discount in `[0,1]`. For first-party Trackmania rewards it must equal `components.environment.kwargs.config.reward_gamma`. |
 | `beta` | float or null, null | Request-time PER importance exponent. When set, it overrides the sampler's constructor `beta`. |
 | `reset_after_on_policy_rollout` | `false` | Reset the environment between completed on-policy rollouts when explicitly enabled; never carry stale collection state across an update. |
-| `warmup_transitions` | int, `1000` | Replay items collected before the first off-policy update, no deferred update debt is accumulated. |
+| `warmup_transitions` | int, `1000` | Initial transitions that earn no update credit. Later transitions earn credit even while replay waits for enough eligible samples. |
 | `offline_pretrain_updates` | int, `0` | Updates performed from loaded demonstration replay before actors start. |
 | `updates_per_transition` | finite float `>0`, `1.0` | Off-policy update-to-data ratio. High values improve reuse but amplify stale-policy and overfitting risk. |
 | `checkpoint_interval_updates` | positive int or null, `1000` | Periodic exact-state checkpoint cadence, null disables periodic saves. |
 | `checkpoint_keep_last` | positive int or null, null | Retains only the newest count within each checkpoint family after a successful save. Regular and evaluation-leader checkpoints are pruned independently, null disables pruning. |
 | `evaluation_snapshot_keep_last` | positive int or null, 2 | Limit local evaluation snapshots separately; if `checkpoint_keep_last` is also set, the lower limit applies. Null disables this limit, but an existing checkpoint limit still applies. Existing snapshots present before bounded evaluation retention is first enabled are preserved. |
 | `checkpoint_milestones` | increasing positive-int list, empty | Request immutable checkpoint copies at transition thresholds, each no larger than `total_transitions`. Saves occur at the first safe learner update after a threshold; filenames and JSON sidecars record the actual counters. Copies survive recovery retention. Resume never fabricates thresholds at or before its restored baseline. |
-| `save_final_checkpoint` | bool, `true` | Atomically writes the latest counters/state even when no new optimizer update followed the last periodic save. |
+| `save_final_checkpoint` | bool, `true` | Atomically writes the latest complete state. A fresh asynchronous run also writes an initial recovery checkpoint before accepting rollouts. |
 | `metrics_interval_updates` | positive int, `50` | Learner diagnostic cadence, it does not change optimization. |
 | `per_beta_final` | `[0,1]` or null, null | Linear final PER beta, requires `training.beta`. |
 | `per_beta_anneal_transitions` | positive int or null | Anneal duration, defaults to `total_transitions`. |
@@ -152,7 +154,7 @@ not encrypt. Bind to loopback and use an encrypted tunnel.
 
 | Field | Default | Unit/range and effect |
 | --- | --- | --- |
-| `port` | `8787` | TCP port `1..65535` used by the local launcher. Remote `--bind/--connect` can override the address. |
+| `port` | `8787` for `learner` | TCP port `1..65535`. The two-process local launcher uses an available loopback port if this field is omitted. Remote `--bind` overrides the learner address. |
 | `rollout_chunk_transitions` | `128` | Maximum transitions per durable actor chunk. |
 | `rollout_flush_s` | `2.0` | Seconds before a partial chunk is spooled. Lower values reduce latency but increase I/O/RPC overhead. |
 | `policy_refresh_s` | `5.0` | Minimum seconds between ordinary actor snapshot pulls. |
@@ -163,7 +165,7 @@ not encrypt. Bind to loopback and use an encrypted tunnel.
 | `max_message_bytes` | `16777216` | Compressed and decompressed wire bound. |
 | `soft_policy_lag_updates` / `hard_policy_lag_updates` | `1000` / `5000` | Refresh warning and rejection thresholds measured in learner updates. |
 | `max_update_credit` | `512` | Caps accumulated learner update debt after bursts. |
-| `strict_update_budget` | `false` | Pause actors between episodes until learner update credit is available. |
+| `strict_update_budget` | `false` | Preserve all earned credit and pause actors between episodes when the backlog reaches `max_update_credit` and sampling is possible. By default both runtimes cap credit at that limit. |
 | `epsilon_profiles` | `[1,.4,.1,.02]` | Multipliers assigned by stable actor ID. Each value is in `[0,1]`. |
 | `epsilon_start` / `epsilon_final` | `.5` / `.05` | Base epsilon schedule in `[0,1]`. |
 | `epsilon_decay_transitions`, `epsilon_decay_updates` | `1500000`, null | Transition decay is the default, a positive update count switches the epsilon schedule axis to learner updates. |
@@ -233,7 +235,7 @@ for their effects. Pace-reference projection also allows up to 278 m/s.
 | --- | --- | --- |
 | `host`, `port`, `session_port` | `127.0.0.1`, `9000`, `9001` | OpenPlanet telemetry/control and session endpoints. |
 | `timeout_s`, `start_timeout_s`, `start_poll_s`, `reset_settle_s` | `10`, `15`, `.01`, `0` s | I/O timeout, start deadline, polling cadence and optional post-reset wait. |
-| `start_race_time_ms` | `0` ms | Optional lower bound on the first observation after a detected restart. Timing alignment was not used in the V108 confirmation. |
+| `start_race_time_ms` | `0` ms | Optional lower bound on the first observation after a detected restart. |
 | `countdown_throttle` | `true` | Hold full throttle, no brake and centered steering immediately after requesting a restart, throughout the countdown and initial policy inference. The first policy action replaces this command without an override. Release controls on reset failure and before recovery-menu confirmation. Set `false` to preserve historical neutral countdowns when reproducing an old run. |
 | `confirm_finish_before_reset` | `true` | Send Enter before reset for normal play result screens, set `false` when School Mode requires editor validation. |
 | `restart_input` | `gamepad` | With gamepad driving, use its Give Up binding, `keyboard` Delete, or the `editor_validation` Delete/Improve sequence. |
@@ -255,7 +257,7 @@ for their effects. Pace-reference projection also allows up to 278 m/s.
 | `maximum_race_time_s` | null | Optional physical timeout. `TrajectoryReward` treats it as the natural `time_limit` terminal and applies `terminal_failure_penalty`, transport/game interruption is a truncation instead. |
 
 Reward fields in this same mapping are listed with equations and ranges in
-[Rewards](rewards.md).
+[Rewards](../docs/reward-function.md).
 
 ### Demonstration timing
 
@@ -339,7 +341,28 @@ weight above one emphasizes demonstration positions where the steering bin
 changes, while one preserves uniform weighting. The policy anchor requires a
 custom batch producer for `policy_anchor_q_values`.
 
+#### FQF regression rules
+
+The generated FQF configuration uses `LearnedFractionStrategy` and averages
+quantile-Huber losses over all pairs (`uniform-pairs-v1`). To run the experimental
+`weighted-target-v1` variant, change the strategy class path to
+`trackmaniarl.models.strategies:TargetWeightedFractionStrategy` and keep its existing
+arguments. Each predicted quantile integrates losses using the detached target
+interval masses. The prediction axis retains an arithmetic mean. Replay priorities
+and the fraction proposal objective keep their existing definitions.
+
+Use separate runs for the two strategies. The execution manifest records the rule
+and checkpoint fingerprints distinguish the classes. Neither rule establishes
+equivalence to a historical experiment labeled FQF*.
+
 ### SAC, REDQ, TQC and stable discrete SAC
+
+Use `training.n_step: 1` and `training.sequence_length: 1` for all four.
+Base SD-SAC is supported. REDQ has reported map finishes and remains a research
+implementation pending independent benchmark verification. Its actor interval
+counts critic updates. Divide actual `actor_updates` and `critic_updates`
+separately by accepted transitions to measure achieved update rates.
+See the [learner matrix](algorithms.md) before choosing a variant.
 
 | Learner/field | Default | Effect and constraint |
 | --- | --- | --- |
@@ -363,6 +386,16 @@ custom batch producer for `policy_anchor_q_values`.
 | SD-SAC: `terminal_value_loss_coefficient` | `0` | Explicit experimental regression to known true-terminal rewards, normalized over terminal samples. This reweights sparse terminals; coefficient 1 adds about 256 times the ordinary per-row gradient when one terminal occurs in a batch of 256. It is not a proven driving correction. Truncations are excluded. |
 | all: `execution` | null | Torch device, precision and determinism policy described below. |
 
+For a controlled SD-SAC comparison, start with the generated telemetry RunSpec.
+Its default target is `0.98 * ln(action_count)`, about 4.269575 nats for 78 actions.
+The entropy bonus in the backup uses the current alpha and replay uses PER.
+The generated `run-sd-sac-comparison-v1.yaml` experiment sets `components.learner.kwargs.target_entropy`
+to `0.8` nats and `components.learner.kwargs.backup_entropy_coefficient` to `0.01`.
+It uses `trackmaniarl.core.replay:UniformSampler` without the PER beta schedule
+and has its own run ID.
+These three settings describe a comparison only. Historical runs require their
+original resolved configuration, checkpoints and evaluation records.
+
 SAC-family feature pipelines may collate observations and next observations as
 one tensor or as a homogeneous tensor PyTree (for example, a mapping of image
 and telemetry tensors). The supplied actor and critics must accept that same
@@ -371,7 +404,7 @@ loss computation. TQC critics must return a non-empty `[B,Q]` matrix.
 
 ### `ProximalPolicyOptimization`
 
-The factories in `trackmaniarl.trackmania.actor_critic` are also exported from
+The factories in `trackmaniarl.trackmania.models.actor_critic` are also exported from
 `trackmaniarl.trackmania`. `TelemetrySacModelFactory`, `TelemetryRedqModelFactory`
 and `TelemetryDiscreteSacModelFactory` accept `input_dim=33` and `hidden_dim=256`,
 both positive. REDQ also accepts `critic_count=10`, at least two and not less than
@@ -431,6 +464,15 @@ and `deterministic`. Defaults are auto/auto with deterministic execution. Each
 initialized process segment appends its resolved backend, precision and scaler
 to `manifest-attempts.jsonl`. `manifest.json` remains the config identity.
 
+With gradient scaling enabled, a non-finite gradient triggers a retry of the
+same backward pass at a lower scale. The learner checks both FQF parameter
+groups before stepping either optimizer. After eight failed attempts it raises
+`FloatingPointError`. No update is counted for a rejected first step. Later
+phases such as a SAC actor step can fail after an earlier optimizer has already
+advanced. Discard that in-memory learner and resume a complete checkpoint
+after diagnosing a persistent overflow. Retries retain the current forward
+graph and can increase peak memory.
+
 Optional `AdaptiveGradientClipper` is applied after AMP unscaling and
 before `optimizer.step`. Its EMA/warmup state is checkpointed. Its constructor
 is `decay=0.995` (`[0,1)`), `warmup_steps=100` (non-negative) and
@@ -453,8 +495,8 @@ built-in discrete learner performs that projection automatically.
 trackmaniarl init DIRECTORY [--template starter|trackmania]
 trackmaniarl inspect-config RUN.yaml
 trackmaniarl validate RUN.yaml
-trackmaniarl train RUN.yaml [--model-initialization-checkpoint CHECKPOINT]
-trackmaniarl resume RUN.yaml CHECKPOINT [--reset-replay]
+trackmaniarl train RUN.yaml [--local] [--model-initialization-checkpoint CHECKPOINT]
+trackmaniarl resume RUN.yaml CHECKPOINT [--local | --reset-replay]
 trackmaniarl learner RUN.yaml --bind 127.0.0.1:8787
 trackmaniarl actor RUN.yaml --connect 127.0.0.1:8787 [--actor-id ID]
 trackmaniarl smoke RUN.yaml --transitions 100

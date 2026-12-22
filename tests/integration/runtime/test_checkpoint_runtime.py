@@ -12,12 +12,12 @@ import pytest
 import torch
 
 from tests.integration.runtime.core_runtime_support import ppo_spec, runtime_spec
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
 from trackmaniarl.core.data import Transition
-from trackmaniarl.core.runtime import ResolvedRun, resolve_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.core.training import Trainer
-from trackmaniarl.core.training_support import TrainingCounters
+from trackmaniarl.core.runtime.resolution import ResolvedRun, resolve_run
+from trackmaniarl.core.training.support import TrainingCounters
+from trackmaniarl.core.training.trainer import Trainer
 
 
 def _initialized_run(run: ResolvedRun) -> ResolvedRun:
@@ -82,23 +82,24 @@ def test_manifest_allows_resume_without_the_original_warm_start(tmp_path: Path) 
     assert first == second
 
 
-def test_training_checkpoint_rejects_changed_training_config(tmp_path: Path) -> None:
+def test_resume_checks_schema_training_identity_and_hyperparameters(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     spec = ppo_spec(tmp_path)
     checkpoint = _checkpoint_partial_replay(spec)
     training = spec.training.model_copy(update={"gamma": 0.5})
-    changed = spec.model_copy(update={"training": training})
-
-    with pytest.raises(ValueError, match=r"run fingerprint mismatch.*section:training"):
-        _restore_partial_replay(changed, checkpoint)
-
-
-def test_training_checkpoint_rejects_outdated_schema(tmp_path: Path) -> None:
-    spec = ppo_spec(tmp_path)
-    checkpoint = dict(_checkpoint_partial_replay(spec))
-    checkpoint["schema_version"] = "1.0"
-
-    with pytest.raises(ValueError, match="Unsupported training checkpoint schema"):
-        _restore_partial_replay(spec, checkpoint)
+    with (
+        subtests.test("changed discount"),
+        pytest.raises(ValueError, match=r"run fingerprint mismatch.*section:training"),
+    ):
+        _restore_partial_replay(spec.model_copy(update={"training": training}), checkpoint)
+    with (
+        subtests.test("outdated schema"),
+        pytest.raises(ValueError, match="Unsupported training checkpoint schema"),
+    ):
+        _restore_partial_replay(spec, {**checkpoint, "schema_version": "1.0"})
+    with subtests.test("mislabeled seed"), pytest.raises(ValueError, match="training_seed"):
+        _restore_partial_replay(spec, {**checkpoint, "training_seed": spec.training_seed + 1})
 
 
 def test_checkpoint_decompression_has_a_configured_limit(tmp_path: Path) -> None:
@@ -106,3 +107,35 @@ def test_checkpoint_decompression_has_a_configured_limit(tmp_path: Path) -> None
     TorchCheckpointCodec().save({"tensor": torch.zeros(256)}, path)
     with pytest.raises(ValueError, match="decompressed checkpoint exceeds"):
         TorchCheckpointCodec(max_decompressed_bytes=64).load(path)
+
+
+def test_checkpoint_rejects_damaged_or_unchecked_frames(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+
+    import zstandard
+
+    # Exercise multiple input and output chunks, including a split checksum.
+    monkeypatch.setattr("trackmaniarl.core.checkpoints.codecs._CHECKPOINT_COPY_CHUNK_BYTES", 4096)
+    codec = TorchCheckpointCodec()
+    path = tmp_path / "checkpoint.pt"
+    tensor = torch.randint(
+        0, 256, (285000,), generator=torch.Generator().manual_seed(7), dtype=torch.uint8
+    )
+    codec.save({"online": tensor}, path)
+    raw = path.read_bytes()
+    assert zstandard.get_frame_parameters(raw).has_checksum
+    assert torch.equal(codec.load(path)["online"], tensor)
+    damaged = bytearray(raw)
+    damaged[len(raw) // 2] ^= 64
+    for invalid in (damaged, raw[:-1], raw[:-4], raw + b"x", raw + b"extra", raw + raw):
+        path.write_bytes(invalid)
+        with pytest.raises(ValueError, match="zstd"):
+            codec.load(path)
+        assert not list(tmp_path.glob(".*.tmp"))
+    legacy = io.BytesIO()
+    torch.save({"online": tensor}, legacy)
+    path.write_bytes(zstandard.ZstdCompressor(write_checksum=False).compress(legacy.getvalue()))
+    with pytest.raises(ValueError, match="checksum"):
+        codec.load(path)

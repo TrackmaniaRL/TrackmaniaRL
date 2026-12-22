@@ -7,9 +7,12 @@ from pathlib import Path
 import pytest
 import torch
 
-from trackmaniarl.core.builtins import TorchCheckpointCodec
-from trackmaniarl.core.checkpoints import validate_checkpoint_v2, validate_policy_checkpoint_v2
-from trackmaniarl.core.policy_export import export_policy_checkpoint
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.schema import (
+    validate_checkpoint_v2,
+    validate_policy_checkpoint_v2,
+)
+from trackmaniarl.core.policy.export import export_policy_checkpoint
 
 
 def test_export_preserves_source_weights_and_architecture_but_rejects_resume(
@@ -21,6 +24,7 @@ def test_export_preserves_source_weights_and_architecture_but_rejects_resume(
     learner = {
         "schema_version": "2.0",
         "architecture_fingerprint": "original-architecture",
+        "runtime": {"value_rescaling": True},
         "online": {"encoder": {"weight": tensor}, "temporal": {}, "head": {}, "strategy": {}},
         "optimizers": {"unused": torch.ones(3)},
     }
@@ -31,6 +35,7 @@ def test_export_preserves_source_weights_and_architecture_but_rejects_resume(
     validate_policy_checkpoint_v2(exported["learner"])
     assert exported["learner"]["architecture_fingerprint"] == "original-architecture"
     assert torch.equal(exported["learner"]["online"]["encoder"]["weight"], tensor)
+    assert exported["learner"]["runtime"]["value_rescaling"] is True
     assert "optimizers" not in exported["learner"]
     assert "replay_store" not in exported
     assert report["resume_supported"] is False

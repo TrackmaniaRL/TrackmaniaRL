@@ -18,8 +18,8 @@ from trackmaniarl.algorithms.value_based.objectives import (
 from trackmaniarl.core.data import Transition
 from trackmaniarl.core.replay.demo_sampler import DemoMixSampler
 from trackmaniarl.core.replay.prioritized import PrioritizedSampler
-from trackmaniarl.experiments.graph_iqn_v5 import BoundaryGraphFeaturePipelineV5
 from trackmaniarl.experiments.shortcut_macro import MacroCatalog, pinned_arrays
+from trackmaniarl.trackmania.features.graph.recovery import BoundaryGraphFeaturePipelineV5
 
 DEMO_SCHEMA = "tmrl.native-macro-demonstration/v1"
 

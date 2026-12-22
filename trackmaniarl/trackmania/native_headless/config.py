@@ -12,6 +12,7 @@ NATIVE_PROFILE = "native16-pending-reference78/44/v2"
 IMMEDIATE_ASSET_SCHEMA = "tmrl.native-immediate.assets/v1"
 IMMEDIATE_PROFILE = "native-immediate-kinematics6/v7"
 IMMEDIATE_PROTOCOL = "immediate-current/v7"
+RECORDED_RESET_PROFILE = "neutral-prelude/v1"
 IMMEDIATE_RESET_PROFILE = "neutral-race-start/v7"
 
 
@@ -36,7 +37,7 @@ class NativeRuntimeConfig:
     allow_native: bool = False
     deployment_manifest: Path | None = None
     deployment_manifest_sha256: str | None = None
-    reset_profile: str = "neutral-prelude/v1"
+    reset_profile: str = RECORDED_RESET_PROFILE
     protocol_profile: str = "pending-future/v6"
     max_trace_bytes: int | None = None
 
@@ -52,7 +53,7 @@ class NativeRuntimeConfig:
         if self.protocol_profile == IMMEDIATE_PROTOCOL:
             if self.reset_profile != IMMEDIATE_RESET_PROFILE:
                 raise NativeConfigurationError("V7 requires explicit neutral-race-start/v7 reset")
-        elif self.reset_profile not in ("legacy-gas-prelude/v1", "neutral-prelude/v1"):
+        elif self.reset_profile != RECORDED_RESET_PROFILE:
             raise NativeConfigurationError("unsupported reset profile")
         for name in ("runtime_root", "trace_dir", "work_dir", "asset_manifest"):
             value = getattr(self, name)

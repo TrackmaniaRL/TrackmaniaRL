@@ -19,6 +19,12 @@ from trackmaniarl.trackmania.imitation_learning import (
     LidarBehaviorCloningModel,
     split_behavior_cloning_laps,
 )
+from trackmaniarl.trackmania.imitation_learning.cloning.metrics import (
+    ClassificationBatch,
+    LossConfiguration,
+    classification_loss_terms,
+    steering_classes,
+)
 
 
 class _SeededModelFactory:
@@ -78,6 +84,14 @@ def _assert_split_is_disjoint_and_deterministic(lap_count: int) -> None:
 
 def test_behavior_cloning_split_contracts() -> None:
     _assert_split_keeps_the_elite_lap_in_training()
+    relabelled = BehaviorCloningLap(
+        ({**_observation(0.0), "previous_action": torch.tensor(1)},),
+        torch.tensor([1]),
+        quality_weight=0.25,
+        source_id="renamed.npz",
+    )
+    with pytest.raises(ValueError, match="duplicate effective episode"):
+        split_behavior_cloning_laps([_lap(0), relabelled], seed=19)
     for lap_count in (3, 4, 11):
         _assert_split_is_disjoint_and_deterministic(lap_count)
 
@@ -104,7 +118,30 @@ def _assert_checkpoint_restores_rng_and_scaler() -> None:
     assert torch.equal(torch.rand(4), expected)
 
 
+def _assert_focal_gradients(gamma: float) -> None:
+    logits = torch.tensor([[2.0, 0.0], [0.0, 2.0], [80.0, 0.0]], requires_grad=True)
+    target = torch.zeros(3, dtype=torch.long)
+    batch = ClassificationBatch(logits, target, torch.ones(2), {})
+    loss, weight = classification_loss_terms(
+        batch, LossConfiguration(0.0, 0.0, 1.0, gamma), torch.zeros(2)
+    )
+    probability = logits.detach().softmax(-1)[:, 0]
+    reference = -(probability.log() * (1 - probability).pow(gamma)).sum()
+    torch.testing.assert_close(loss, reference)
+    assert weight.item() == 3.0
+    assert not weight.requires_grad
+    (gradient,) = torch.autograd.grad(loss / weight, logits)
+    assert torch.isfinite(gradient).all()
+    assert (gradient[:2, 0] < 0).all()
+    assert torch.count_nonzero(gradient[2]) == 0
+
+
 def test_behavior_cloning_deterministic_setup_and_checkpoint_restore() -> None:
+    for gamma in (0.5, 2.0):
+        _assert_focal_gradients(gamma)
+    for invalid in (float("nan"), float("inf"), -1.0):
+        with pytest.raises(ValueError, match="optimizer parameters"):
+            BehaviorCloningLearner(focal_gamma=invalid, execution={"device": "cpu"})
     _assert_setup_seeds_model_initialization()
     _assert_checkpoint_restores_rng_and_scaler()
 
@@ -129,3 +166,11 @@ def _assert_checkpoint_rejects_other_schema() -> None:
 def test_behavior_cloning_checkpoint_rejects_incompatible_identity() -> None:
     _assert_checkpoint_rejects_other_dataset()
     _assert_checkpoint_rejects_other_schema()
+
+
+def test_steering_accuracy_uses_all_selected_steering_bins() -> None:
+    device = torch.device("cpu")
+    full = steering_classes(tuple(range(78)), device)
+    torch.testing.assert_close(full, torch.arange(13).repeat_interleave(6))
+    compact = steering_classes((0, 3, 39, 72, 75), device)
+    assert compact.tolist() == [0, 0, 6, 12, 12]

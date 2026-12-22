@@ -10,7 +10,7 @@ from typing import Any
 
 from trackmaniarl.commands.assets import _trackmania_factory
 from trackmaniarl.commands.helpers import _compact_action_ids, _recovery_contract
-from trackmaniarl.core.spec import EvaluationMapSpec, RunSpec
+from trackmaniarl.core.config.spec import EvaluationMapSpec, RunSpec
 from trackmaniarl.trackmania.demonstrations import (
     Demonstration,
     demonstration_timing_summary,
@@ -19,19 +19,19 @@ from trackmaniarl.trackmania.demonstrations import (
     validate_demonstration,
     validate_recording_quality,
 )
-from trackmaniarl.trackmania.environment import (
+from trackmaniarl.trackmania.environment.openplanet import (
     OpenPlanetEnvironmentFactory,
 )
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
-from trackmaniarl.trackmania.synthetic_recovery import (
+from trackmaniarl.trackmania.imitation_learning.recovery.synthetic import (
     SyntheticRecoveryPathRequest,
     generate_synthetic_recovery_from_path,
 )
-from trackmaniarl.trackmania.synthetic_recovery_types import (
+from trackmaniarl.trackmania.imitation_learning.recovery.synthetic_types import (
     SyntheticRecoveryConfig,
     SyntheticRecoveryDataset,
 )
-from trackmaniarl.trackmania.trajectory_optimization import (
+from trackmaniarl.trackmania.trajectory.optimization import (
     SafeTrajectoryOptimizer,
     TrajectorySchedule,
     TrajectorySearchConfig,
@@ -41,7 +41,7 @@ from trackmaniarl.trackmania.trajectory_optimization import (
     build_scheduled_policy,
     run_trajectory_trial,
 )
-from trackmaniarl.trackmania.trajectory_stitching import (
+from trackmaniarl.trackmania.trajectory.stitching import (
     TrajectoryJoin,
     build_fastest_compatible_trajectory,
 )

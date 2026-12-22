@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from trackmaniarl.core.config.spec import EvaluationMapSpec, EvaluationSuiteSpec, RunSpec
 from trackmaniarl.core.contracts import (
     ActionSelectionRequest,
     BehaviorPolicy,
@@ -41,7 +42,6 @@ from trackmaniarl.core.replay import (
     SequenceSampler,
     UniformSampler,
 )
-from trackmaniarl.core.spec import EvaluationMapSpec, EvaluationSuiteSpec, RunSpec
 
 __all__ = [
     "ActionSelectionRequest",
@@ -92,11 +92,15 @@ def __getattr__(name: str) -> Any:
     """Load orchestration classes lazily to keep contract imports side-effect free."""
 
     if name in {"ResolvedRun", "resolve_run", "validate_resolved_run"}:
-        from trackmaniarl.core import runtime
+        from trackmaniarl.core.runtime import resolution
 
-        return getattr(runtime, name)
-    if name in {"Trainer", "TrainingResult"}:
-        from trackmaniarl.core import training
+        return getattr(resolution, name)
+    if name == "TrainingResult":
+        from trackmaniarl.core.training.support import TrainingResult
 
-        return getattr(training, name)
+        return TrainingResult
+    if name == "Trainer":
+        from trackmaniarl.core.training.trainer import Trainer
+
+        return Trainer
     raise AttributeError(name)

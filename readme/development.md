@@ -2,8 +2,8 @@
 
 ## Repository setup
 
-Requirements are Git, Python 3.12 and
-[uv](https://docs.astral.sh/uv/). From a clone:
+Install Git, Python 3.12 and [uv](https://docs.astral.sh/uv/).
+Then clone the repository and install the development dependencies.
 
 ```bash
 git clone https://github.com/TrackmaniaRL/TrackmaniaRL.git
@@ -36,31 +36,95 @@ uv run pytest tests/integration/runtime/test_core_runtime.py::test_resolved_run_
 
 ```text
 trackmaniarl/              published library
-  core/                    stable contracts, data, replay, spec and runtime
+  core/                    contracts, data types and PyTrees
+    config/                 run specifications, resolution and fingerprints
+    runtime/                component construction, logging and run attempts
+    collection/             environment interaction and observation boundaries
+    training/               local learner loop and progress tracking
+    replay/                 storage and sampling
+    checkpoints/            codecs, schemas and retention
+    policy/                 inference and bundle export
   algorithms/              learners and optimization utilities
+    common/                 execution, batch checks and optimizer utilities
     value_based/            unified scalar/quantile learner, targets and losses
+    ppo/                    on-policy rollouts and updates
+    sac/                    SAC, REDQ and truncated quantile critics
+    discrete_sac/           categorical policies and entropy objectives
   models/                  reusable neural-network building blocks
     encoders/               frame-only MLP/CNN encoders
     temporal/               Identity, GRU and portable Mamba cores
     heads/                  scalar, quantile, actor and critic heads
     strategies/             scalar/fixed/random/learned value support
   builtins/                supported component catalogue
-  distributed/             actor/learner protocol and durability
-  trackmania/              game-only adapter
+  distributed/             shared rollout protocol and diagnostics
+    actor/                  collection, policy refresh and durable delivery
+    coordinator/            learner, ingestion and evaluation services
+    journal/                rollout persistence and recovery
+  trackmania/              game adapter and driving models
+    openplanet_client/      session and telemetry clients
+    control/                keyboard, gamepad and steering
+    environment/            reset and step lifecycle
+    geometry/               boundary data, recording and pace
+    features/               telemetry, lidar and graph observations
+    models/                 lidar, telemetry and graph networks
+    vision/                 capture, image and paired sensor models
+    reward/                 trajectory scoring and terminal conditions
+    metrics/                control, progress and episode statistics
+    evaluation/             driving trials, map checks and reports
+    demonstrations/         recording, alignment and transition building
+    guidance/               trajectory tracking and replay policies
+    human_recovery/         recovery recordings and safety checks
+    imitation_learning/     offline training
+      cloning/              learner, models, metrics and checkpoints
+      data/                 lap loading, splitting and augmentation
+      recovery/             intervention archives and synthetic recovery
+      vision/               vision models and datasets
+      camera/               timed recordings and policy export
+    trajectory/             optimization, scheduling and stitching
+    common_training/        contracts shared across game backends
+    native_headless/        native assets, configuration and provisioning
+      environments/         recorded and immediate execution
+      training/             interval validation, sampling and storage
+      vision/               ribbon rendering and feature pipelines
+      concurrent/           actor pool
+      full_qr/              full telemetry and reward integration
+      _runtime/             native sessions and wire formats
   observability/           manifests, events and artifacts
   evaluation/              episode metrics and benchmark artifact validation
   policies/                reusable action filters
   experiments/             study orchestration and training profiles
-benchmarks/                checkout-only reproductions and reports
-  project/                 `trackmaniarl init` templates
-tests/                     deterministic unit and integration tests
+  project/                 project templates for trackmaniarl init
+openplanet/                Connect plugin source
+examples/                  runnable examples and configurations
+tests/                     unit, integration and documentation checks
 readme/                    user and developer guides
-docs/diagrams/             reproducible architecture diagrams and previews
+docs/                      diagrams, data contracts and support details
+scripts/                   development commands grouped by task
 ```
 
-`trackmaniarl init <project-name>` creates an application project outside the
-library boundary. Generated projects and their artifacts are ignored source-tree
-state, not release contents.
+Keep maps, demonstrations and training artifacts in a project created with
+`trackmaniarl init`. For local experiments in a checkout, use the ignored
+`experiments/` directory.
+
+## Repository scripts
+
+Run these commands from the repository root with the development environment
+active. The scripts ship in the source archive. The installed wheel exposes
+the [library API](public-api.md) and `trackmaniarl` CLI.
+
+| Task | Command |
+| --- | --- |
+| [Check a map manifest and plan comparisons](../scripts/study/README.md) | `python -m scripts.study preflight maps.json` |
+| Measure local CPU replay on synthetic frames | `python -m scripts.replay.local artifacts/replay-local --transitions 16` |
+| Measure distributed replay on Windows with a local actor | `python -m scripts.replay.distributed artifacts/replay-distributed --transitions 16` |
+| Fetch a W&B run with your own credentials | `python -m scripts.analysis.fetch --run ENTITY/PROJECT/RUN_ID` |
+| Summarize downloaded analyses | `python -m scripts.analysis.report` |
+| [Verify a resumed Windows run](#optional-extended-windows-soak-evidence) | `python -m scripts.soak artifacts/<run-id>` |
+| [Build the Connect plugin](../openplanet/TrackmaniaRLConnect/README.md) | `python -m scripts.openplanet.build` |
+| [Validate release artifacts](#release-checklist) | `python scripts/release/check_distribution.py` |
+
+Choose a new output directory for each replay measurement. Both replay
+commands run without the game. Use `--help` to see the available options.
 
 ## Change workflow
 
@@ -95,9 +159,9 @@ already published PyPI release; the correction ships with a new package release.
 6. Run formatting, strict typing and the maintained regression suite.
 7. Update user/developer documentation and editable diagram sources whenever a
    public flow, ownership boundary or checkpoint contract changes.
-8. Regenerate each changed diagram from its `.spec.json`, validate the
-   `.excalidraw` scene and visually inspect its SVG/PNG preview at documentation
-   width.
+8. Regenerate the [diagrams](../docs/diagrams/README.md) with
+   `uv run python -m docs.diagrams.render` and inspect the changed SVGs at
+   documentation width.
 9. For game changes, run `trackmaniarl track check` and the bounded smoke test
    on Windows with Trackmania before release.
 
@@ -117,8 +181,8 @@ Dependencies used only by generated projects belong in the generated
 
 The distributed rollout journal owns one SQLite connection and lock per
 instance. Evaluation delivery and promotion operations live in
-`distributed/journal_evaluation.py` and share that connection and lock; in
-particular, claiming an evaluation result remains part of the rollout append
+`distributed/journal/evaluation.py` and share that connection and lock.
+Claiming an evaluation result remains part of the rollout append
 transaction. Append acquires a SQLite write transaction before checking its
 receipt, so separate journal connections serialize the idempotency decision.
 Pruning also reserves the write transaction before checking the frontier, so
@@ -176,14 +240,31 @@ not a sandbox for untrusted projects.
 
 ## Release checklist
 
-Before creating a tag, run the local quality gate and inspect both distributions:
+Before creating a tag, run the local quality gate and inspect both distributions.
+The package job verifies the wheel on locked and freshly resolved CPU PyTorch,
+including a generated encoder, training, resume and prediction from another
+process. Unpack the sdist outside the repository, run
+`python -m pytest --collect-only -q` with the development dependencies, and
+run the documentation, dependency bounds and distribution tests there.
+Check that the README and project metadata use the intended version tag.
+The source archive retains the tested neural-flow GIF. It also includes
+the [diagram sources and previews](../docs/diagrams/README.md).
+
+Record the game build, controller, Python, Torch and signed Connect version
+for any live qualification. The supported signed 2.4.0 setup uses telemetry
+and session channels. Optional channels in the source plugin need independent
+disconnect, reload and restoration tests before promotion. CPU CI covers
+neither GPU memory and timing nor the signed plugin on a running game.
+See the [support status](../docs/support-status.md) for evidence limits.
+
+Run the following checks from a development checkout.
 
 ```bash
 uv run poe fmt
 uv run poe types
 uv run poe test
 uv build --clear
-uv run python scripts/check_distribution.py
+uv run python scripts/release/check_distribution.py
 ```
 
 The tag workflow repeats the source gate on Ubuntu and Windows. Both platforms
@@ -244,21 +325,13 @@ release. Do not substitute fake actors or the bounded smoke test.
 4. Stop every TrackManiaRL process completely. Never run the verifier against
    an active artifact directory, because it hashes evidence, benchmark and
    checkpoint files.
-5. Run `uv run python scripts/verify_soak.py artifacts/<run-id>` and retain the
+5. Run `uv run python -m scripts.soak artifacts/<run-id>` and retain the
    generated `artifacts/<run-id>/soak-report.json` with the release evidence.
 
-The verifier fails closed on malformed inputs and checks the immutable manifest,
-per-attempt Windows environment snapshots and complete JSONL event stream. Its
-report binds the run, process segments, accepted 64-character run fingerprint,
-stable actor IDs and fresh session IDs.
-adds the observed runtime. Proves the resumed policy version against a completed
-checkpoint. Records monotonic transition and WAL checkpoint frontiers. Hashes
-the resume and post-resume checkpoint artifacts. Binds the final benchmark and
-its artifact hash to the post-resume checkpoint SHA-256. Checks every benchmark
-trial for controller/telemetry errors. And requires no runtime, transport,
-telemetry or checkpoint failure events. It never loads checkpoint contents or
-starts, stops or connects to TrackMania.
-
-Finally, verify a clean wheel installation and update the changelog for
-user-visible behavior and the security policy/audit when a trust boundary
-changes.
+The verifier checks the immutable manifest, per-attempt environment snapshots,
+events, run fingerprint, actor IDs and session IDs. It matches the resumed
+policy to a completed checkpoint and checks that update counts and journal
+positions advance consistently. It also checks the final benchmark against
+the post-resume checkpoint digest and flags failed trials or runtime errors.
+It reads files offline without loading checkpoint contents or connecting
+to the game.

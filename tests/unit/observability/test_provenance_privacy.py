@@ -56,9 +56,10 @@ def test_snapshot_excludes_private_files_and_tracks_deletions(tmp_path: Path) ->
     assert any(item["path"] == "removed.py" and item.get("deleted") for item in result["files"])
 
 
-@pytest.mark.parametrize(
-    "case",
-    [
+def test_snapshot_rejects_known_private_content_without_echoing_it(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    cases = [
         ("run.yaml", "credential token", b"wandb_" + b"v1_" + b"a" * 20),
         ("main.py", "private key", b"-----BEGIN " + b"PRIVATE KEY-----"),
         ("pyproject.toml", "URL credentials", b"https://account" + b":password@example.invalid/"),
@@ -68,22 +69,19 @@ def test_snapshot_excludes_private_files_and_tracks_deletions(tmp_path: Path) ->
             "credential assignment",
             b'{"wandb_api_key": "' + b"example-value" * 4 + b'"}',
         ),
-    ],
-)
-def test_snapshot_rejects_known_private_content_without_echoing_it(
-    tmp_path: Path, case: tuple[str, str, bytes]
-) -> None:
-    name, category, content = case
-    root = tmp_path / "project"
-    root.mkdir()
-    path = root / name
-    path.write_bytes(content)
+    ]
+    for index, (name, category, content) in enumerate(cases):
+        with subtests.test(filename=name, category=category):
+            root = tmp_path / f"project-{index}"
+            root.mkdir()
+            path = root / name
+            path.write_bytes(content)
 
-    with pytest.raises(ValueError, match=category) as failure:
-        capture_source_snapshot(tmp_path / "snapshots", root=root)
+            with pytest.raises(ValueError, match=category) as failure:
+                capture_source_snapshot(tmp_path / "snapshots", root=root)
 
-    assert content.decode() not in str(failure.value)
-    assert path.name not in str(failure.value)
+            assert content.decode() not in str(failure.value)
+            assert path.name not in str(failure.value)
 
 
 def test_explicit_project_root_excludes_siblings_in_a_git_repository(tmp_path: Path) -> None:

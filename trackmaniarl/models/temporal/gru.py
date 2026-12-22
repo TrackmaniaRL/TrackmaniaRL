@@ -11,6 +11,8 @@ from trackmaniarl.core.pytree import PyTree
 
 
 class GruTemporalCore(nn.Module):
+    minimum_sequence_length = 2
+
     def __init__(self, input_dim: int, hidden_dim: int) -> None:
         super().__init__()
         if input_dim < 1 or hidden_dim < 1:

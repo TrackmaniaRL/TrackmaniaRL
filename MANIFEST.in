@@ -4,25 +4,16 @@ include CONTRIBUTING.md
 include LICENSE
 include NOTICE
 include SECURITY.md
-recursive-include readme *.md
-recursive-include docs/assets *.png *.gif *.jpg
-recursive-include docs/diagrams *.md *.spec.json *.py *.excalidraw *.svg *.png *.html
-recursive-include scripts *.py
-recursive-include examples *.yaml
+include uv.lock
+recursive-include readme *.md *.yaml
+include docs/assets/trackmaniarl-logo.png docs/assets/trackmaniarl-neural-flow.gif
 include docs/*.md
-recursive-include docs/benchmarks *.md *.json
-include benchmarks/__init__.py benchmarks/README.md
-recursive-include benchmarks/single_map *.py *.md
-recursive-include benchmarks/tmrl_test_track *.py *.md
-recursive-include benchmarks/headless_diagnostics *.py *.md *.c *.rs
+recursive-include docs/diagrams *.md *.spec.json arial-widths.json *.py *.svg
+include .github/workflows/ci.yml .github/workflows/release.yml
+recursive-include trackmaniarl/recipes *.yaml
+recursive-include scripts *.py *.md
+recursive-include examples *.yaml *.py *.md
 recursive-include openplanet *.as *.md *.toml
-recursive-include tools/activation_film *.py
-recursive-include docs/reviews *.md
-include docs/reviews/2026-11-12-replay-game-free-results.csv
-include docs/reviews/2026-11-12-replay-game-free-corrected-results.csv
-include docs/reviews/2026-11-12-distributed-replay-results.csv
-include docs/reviews/2026-11-12-distributed-replay-matched.csv
-include docs/reviews/2026-11-12-distributed-replay-c77-matched.csv
 recursive-include tests *.py
 include .env-example
 global-exclude .env .env.* *.pem *.key *.pt *.pth *.ckpt *.safetensors
@@ -31,5 +22,4 @@ prune artifacts
 prune wandb
 prune .venv
 
-recursive-include examples *.py *.md
-exclude trackmaniarl/trackmania/native_headless/_runtime/native_input_v7/build-receipt.json
+exclude trackmaniarl/trackmania/native_headless/_runtime/immediate_source/build-receipt.json

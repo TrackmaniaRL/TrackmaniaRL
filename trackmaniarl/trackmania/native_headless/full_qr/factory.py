@@ -16,8 +16,8 @@ from types import MappingProxyType
 from typing import Any, cast
 from uuid import uuid4
 
-from trackmaniarl.core.runtime import import_symbol
-from trackmaniarl.core.spec import ComponentSpec, EvaluationMapSpec
+from trackmaniarl.core.config.spec import ComponentSpec, EvaluationMapSpec
+from trackmaniarl.core.runtime.resolution import import_symbol
 from trackmaniarl.trackmania.geometry import BoundaryGeometry
 from trackmaniarl.trackmania.native_headless.assets import (
     VerifiedAssets,
@@ -43,7 +43,7 @@ from trackmaniarl.trackmania.native_headless.full_qr.trace_retention import (
     ClosedTraceRetention,
     TraceRetentionSettings,
 )
-from trackmaniarl.trackmania.reward_config import RewardConfig
+from trackmaniarl.trackmania.reward.config import RewardConfig
 
 
 def verify_bound_assets(settings: NativeRuntimeConfig, expected_sha256: str) -> VerifiedAssets:
@@ -145,7 +145,7 @@ class FullQrEnvironmentFactory:
             and "validate_scheduled_evaluation_map" not in type(self).__dict__
         ):
             raise ValueError("factory subclasses must explicitly attest their map binding")
-        from trackmaniarl.distributed.evaluation_contract import validate_pipeline_binding
+        from trackmaniarl.trackmania.evaluation.contract import validate_pipeline_binding
 
         if (
             evaluation_map.expected_map_uid != self._map_uid
@@ -258,7 +258,9 @@ class FullQrEnvironmentFactory:
     def _validate_native_pipeline_binding(
         pipeline: NativeObservationPipeline, geometry: BoundaryGeometry, evaluation_map: Any
     ) -> None:
-        from trackmaniarl.trackmania.native_headless.vision import NativeSchematicVisionPipeline
+        from trackmaniarl.trackmania.native_headless.vision.pipeline import (
+            NativeSchematicVisionPipeline,
+        )
 
         if type(pipeline) in (NativeGraphFeaturePipeline, NativeSchematicVisionPipeline):
             pipeline_geometry = pipeline.geometry  # type: ignore[attr-defined]

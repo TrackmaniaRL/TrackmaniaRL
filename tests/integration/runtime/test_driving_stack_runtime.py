@@ -7,14 +7,19 @@ import pytest
 import torch
 import yaml
 
-from trackmaniarl.core.builtins import TorchCheckpointCodec
+from trackmaniarl.core.checkpoints.codecs import TorchCheckpointCodec
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import BatchRequest, Transition
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
 from trackmaniarl.models.composite import BatchLayout
 from trackmaniarl.models.contracts import ValuePhase
-from trackmaniarl.trackmania.imitation_learning.camera.config import behavior_cloning_config
+from trackmaniarl.trackmania.imitation_learning.camera.config import (
+    behavior_cloning_config,
+    camera_identity,
+)
 from trackmaniarl.trackmania.imitation_learning.camera.export import export_iqn_checkpoint
+from trackmaniarl.trackmania.imitation_learning.camera.labels import LABEL_VERSION
 from trackmaniarl.trackmania.imitation_learning.camera.models import (
     DrivingStackBehaviorCloningModel,
 )
@@ -76,7 +81,11 @@ def test_stack_iqn_replay_target_history_update_and_restore(tmp_path: Path) -> N
             torch.testing.assert_close(current[row, -1], outputs[index][0])
             torch.testing.assert_close(target[row, -1], outputs[endpoint][0])
         model.train()
+        previous = [p.detach().clone() for p in model.encoder.parameters()]
         metrics, _ = run.learner.update(batch)
+        assert any(
+            not torch.equal(p, q) for p, q in zip(previous, model.encoder.parameters(), strict=True)
+        )
         assert np.isfinite(metrics["loss/total"])
         assert any(
             p.grad is not None and p.grad.abs().sum() > 0 for p in model.encoder.parameters()
@@ -97,11 +106,19 @@ def test_stack_bc_export_preserves_policy_preferences(tmp_path: Path) -> None:
     config["artifacts_dir"] = str(tmp_path)
     config["components"]["learner"]["kwargs"]["execution"]["device"] = "cpu"
     source = DrivingStackBehaviorCloningModel().eval()
+    with torch.no_grad():
+        # Preserve feature-dependent logits while forcing a masked brake tap
+        # to rank above the best deployable action.
+        source.head.weight.mul_(1e-3)
+        source.head.bias[2] = 2.0
+        source.head.bias[3] = 1.0
     codec = TorchCheckpointCodec()
     checkpoint = tmp_path / "bc.pt"
     codec.save(
         {
             "schema_version": "trackmaniarl-bc-policy-v2",
+            "label_estimator": LABEL_VERSION,
+            "camera_identity": camera_identity(RunSpec.model_validate(config)),
             "learner": {
                 "schema_version": "trackmaniarl-bc-checkpoint-v2",
                 "policy_action_ids": source.action_ids,
@@ -111,9 +128,15 @@ def test_stack_bc_export_preserves_policy_preferences(tmp_path: Path) -> None:
         checkpoint,
     )
     path = tmp_path / "stack.yaml"
+    config["components"]["feature_pipeline"]["kwargs"]["config"]["mask_bottom_fraction"] = 0.2
+    path.write_text(yaml.safe_dump(config))
+    with pytest.raises(ValueError, match="preprocessing"):
+        export_iqn_checkpoint(path, checkpoint)
+    del config["components"]["feature_pipeline"]["kwargs"]["config"]["mask_bottom_fraction"]
     path.write_text(yaml.safe_dump(config))
     _, warm = export_iqn_checkpoint(path, checkpoint, preserve_exploration=True)
     assert RunSpec.from_yaml(warm).distributed.epsilon_start == 0.02
+    _check_changed_warm_configuration(warm)
     run = resolve_run(RunSpec.from_yaml(warm), base_dir=tmp_path)
     try:
         run.learner.setup({"seed": 0, "model_factory": run.model_factory})
@@ -128,13 +151,35 @@ def test_stack_bc_export_preserves_policy_preferences(tmp_path: Path) -> None:
             support = model.support(features, ValuePhase.EVALUATE)
             values = model.head.evaluate_all(features, support).mean(-2)
         torch.testing.assert_close(values, 0.1 * (logits - logits.mean(-1, keepdim=True)))
+        assert logits.argmax().item() == values.argmax().item() == 2
+        frame = {key: value[0] for key, value in observation.items()}
+        assert run.learner.policy().act(frame, PolicyMode.EVALUATION) == 3
         bc = behavior_cloning_config(config)
+        assert bc["components"]["learner"]["kwargs"]["execution"]["device"] == "cpu"
         assert bc["training"]["sequence_length"] == 4
         assert bc["components"]["model_factory"]["class_path"].endswith(
             ":DrivingStackBehaviorCloningModelFactory"
         )
     finally:
         run.logger.close()
+
+
+def _check_changed_warm_configuration(warm: Path) -> None:
+    for changed in ("features", "actions"):
+        config = yaml.safe_load(warm.read_text(encoding="utf-8"))
+        components = config["components"]
+        if changed == "features":
+            components["feature_pipeline"]["kwargs"]["config"]["mask_bottom_fraction"] = 0.2
+        else:
+            components["learner"]["kwargs"]["policy_action_ids"] = [3, 39]
+        path = warm.with_stem(f"changed-{changed}")
+        path.write_text(yaml.safe_dump(config), encoding="utf-8")
+        run = resolve_run(RunSpec.from_yaml(path), base_dir=path.parent)
+        try:
+            with pytest.raises(ValueError, match="warm-start camera_identity differs"):
+                run.learner.setup(run.learner_context())
+        finally:
+            run.logger.close()
 
 
 def test_export_preserves_existing_warm_configuration(tmp_path: Path) -> None:

@@ -11,12 +11,12 @@ import numpy as np
 from trackmaniarl.core.contracts import FeaturePipeline
 from trackmaniarl.core.data import Transition
 from trackmaniarl.trackmania.actions import select_brake_tap_actions
-from trackmaniarl.trackmania.environment_config import TrackmaniaEnvironmentConfig
+from trackmaniarl.trackmania.environment.config import TrackmaniaEnvironmentConfig
 from trackmaniarl.trackmania.geometry import file_sha256
 from trackmaniarl.trackmania.imitation_learning.camera.dataset import load_recording
 from trackmaniarl.trackmania.imitation_learning.camera.recording import build_recording_contract
 from trackmaniarl.trackmania.reward import TrajectoryReward
-from trackmaniarl.trackmania.reward_types import TransitionInput
+from trackmaniarl.trackmania.reward.types import TransitionInput
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,31 @@ class DrivingReplayContext:
     config: TrackmaniaEnvironmentConfig
     capture: dict[str, Any]
     pipeline: FeaturePipeline
+
+
+def _check_step_coverage(gap: float, interval: float) -> None:
+    if gap > interval + 1e-6:
+        raise ValueError(f"camera replay gap {gap} ms exceeds labelled window {interval} ms")
+
+
+def validate_recordings(
+    paths: tuple[Path, ...], context: DrivingReplayContext, allowed: list[int]
+) -> None:
+    import torch
+
+    from trackmaniarl.trackmania.imitation_learning.camera.dataset import (
+        iter_episodes,
+        require_deployable_labels,
+    )
+    from trackmaniarl.trackmania.vision.driving import DrivingVisionFeaturePipeline
+
+    if not isinstance(context.pipeline, DrivingVisionFeaturePipeline):
+        raise ValueError("camera replay requires driving vision features")
+    contract, _ = build_recording_contract(context.config, context.capture)
+    mask = torch.tensor(allowed, dtype=torch.long)
+    for episode in iter_episodes(paths, context.pipeline, contract):
+        require_deployable_labels(episode, mask)
+        _check_step_coverage(episode.max_gap_ms, float(contract["interval_ms"]))
 
 
 def load_demonstration_transitions(
@@ -39,6 +64,10 @@ def load_demonstration_transitions(
     expected, points = build_recording_contract(config, context.capture)
     data = load_recording(Path(path), expected)
     frames, telemetry, actions = data["frames"], data["telemetry"], data["actions"]
+    _check_step_coverage(
+        float(np.max(np.diff(data["timestamps_ms"].astype(np.float64)))),
+        float(expected["interval_ms"]),
+    )
     finish_time = float(data["finish_time_s"])
     pipeline = context.pipeline
     reset = getattr(pipeline, "reset_episode", None)

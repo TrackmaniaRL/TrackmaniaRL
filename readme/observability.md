@@ -1,10 +1,10 @@
 # Observability and W&B
 
-After resume, global transition/update counters retain their original meaning.
-`segment_transitions` and `segment_elapsed_s` describe only the current process
-segment; `cumulative_transitions_per_s` is their ratio, not global transitions
-divided by the new process uptime. The first metric window uses the actual number
-of updates since resume rather than assuming a full reporting interval.
+After a restart, global counters continue from the saved transition and
+update counts. Throughput starts over. The logger computes
+`cumulative_transitions_per_s` by dividing `segment_transitions` by
+`segment_elapsed_s` for the current process. The first reporting window
+counts only the updates completed since resume.
 
 Discrete value learners report `gradients/norm` before clipping. Without adaptive
 clipping, `debug/gradient_clipped_fraction` is a per-update indicator and
@@ -76,7 +76,7 @@ duplicate them as application metrics.
 
 1. **Evaluation outcome** — `evaluation/finish_rate`,
    `evaluation/finish_time_median_s`, `evaluation/failure_progress_median_pct`
-   and `evaluation/collision_rate`, all on `eval/batch`.
+   and `evaluation/collision_detected_rate`, all on `eval/batch`.
 2. **Training episodes** — `episode/return`, `episode/progress_pct`,
    `episode/finish_time_s`, termination indicators and
    `episode/exploration_epsilon`, all on `env/episode`.
@@ -98,6 +98,42 @@ signal because it can hide stalls and non-finite spikes.
 The frequency below describes remote W&B projection. The complete neutral
 payload, including per-progress-bin diagnostics, remains in local JSONL.
 
+### Starts and unfinished runs
+
+Compare training and frozen-policy evaluation separately. In the first 50
+decisions of each episode, `start/gas_only_fraction`, `start/brake_only_fraction`,
+`start/both_fraction` and `start/coast_fraction` partition commands with both
+pedals recorded. An intensity of at least 0.5 counts as pressed. A brake tap
+counts as braking and also appears in `start/brake_tap_fraction`. Check
+`start/pedal_samples` before interpreting a short or interrupted start.
+
+The discrete value policy reports `start/greedy_fraction`,
+`start/neighbor_fraction`, `start/global_fraction` and `start/held_fraction`
+over `start/selection_samples`. These count the selected branch before action
+stabilization. A neighbor changes the steering bin by at most one while keeping
+the pedal mode. A global draw can still choose the greedy action. Missing
+selector evidence stays null, including for continuous policies.
+
+`start/first_progress_step` counts decisions through the first positive
+`progress_pct` in the episode. `start/first_progress_s` is the race-clock
+reading at that decision, if available. `start/reached_one_pct` records whether
+the car reached 1% progress within the first 50 decisions. This is a diagnostic
+threshold, independent of the reward and termination rules.
+
+Track `peak_progress_pct` alongside final `progress_pct` and termination.
+Frozen-policy batches summarize the distribution of per-trial peaks with
+`peak_progress_median_pct` and `peak_progress_p90_pct` (linear interpolation),
+plus departure rate and median time to first progress. Check the corresponding
+`*_trials` counts. A legacy trial with only final progress supplies no peak.
+W&B prefixes these episode metrics with `episode/` and replaces inner slashes
+with underscores.
+
+DNFs have no logged finish time. A batch with no finishes or incomplete race
+clock evidence reports null finish times. Check `race_clock_finishes` against
+`finished_trials`. Time-based early stopping and both evaluated policy leader
+files require a positive matching race clock for every finish. Legacy records
+without `finish_time_source` can still describe completion rates.
+
 ### Evaluation and episodes
 
 | Metric | Unit and frequency | Interpretation and decision |
@@ -106,8 +142,11 @@ payload, including per-progress-bin diagnostics, remains in local JSONL.
 | `evaluation/finish_rate` | fraction per evaluation batch | Primary reliability outcome, compare only identical maps, seeds and trial counts. |
 | `evaluation/finish_time_median_s` | seconds per batch, finishes only | Primary pace outcome, never treat zero as a fast finish. |
 | `evaluation/finish_time_mean_s`, `evaluation/finish_time_best_s` | seconds per batch, finishes only | Detect heavy tails and preserve the best observed deterministic run. |
-| `evaluation/failure_progress_mean_pct`, `evaluation/failure_progress_median_pct`, `evaluation/failure_progress_best_pct` | percent per batch, failed trials only | Distinguish an early-collapse regression from failures close to the finish. |
-| `evaluation/collision_rate`, `evaluation/off_track_rate`, `evaluation/telemetry_error_rate` | fraction per batch | Separate unsafe policy behavior from integration failure. Any telemetry error requires investigation before comparing policy quality. |
+| `evaluation/failure_progress_mean_pct`, `evaluation/failure_progress_median_pct`, `evaluation/failure_progress_best_pct` | percent per batch | Only completed trials without a finish and with measured progress contribute. No eligible trials gives null. |
+| `evaluation/failure_progress_trials` | count per distributed batch | Denominator for failure progress after excluding technical interruptions, cancellations and missing measurements. |
+| `evaluation/collision_rate`, `evaluation/collision_detected_rate` | fraction of distributed trials | The historical `collision_rate` counts trials with at least one collision penalty after cooldown. The detected rate counts trials with any raw detection, including those during cooldown. Each rate is null unless every step of every trial supplied the corresponding measurement. |
+| `evaluation/collision_signal_observed_steps`, `evaluation/collision_signal_coverage_complete` | steps and flag | Check raw sensor coverage before comparing collision rates. Keyboard controllers have no rumble sensor. Older summaries without coverage data cannot establish a zero rate. |
+| `evaluation/off_track_rate`, `evaluation/telemetry_error_rate` | fraction per batch | Separate unsafe policy behavior from integration failure. Any telemetry error requires investigation before comparing policy quality. |
 | `evaluation/projected_velocity_ratio_mean` | ratio per batch | Detect systematic under-speed or an invalid pace reference. |
 | `evaluation/q_margin_start_mean` | value units per batch | Track confidence at the common start state, a scale jump without outcome gain can indicate value drift. |
 | `evaluation/policy_version` | update index per batch | Binds results to the exact evaluated snapshot. |
@@ -141,6 +180,8 @@ Current timing metrics deliberately make no such claim.
 
 | Metric | Unit and frequency | Interpretation and decision |
 | --- | --- | --- |
+| `learner/actor_updates`, `learner/critic_updates` | completed optimizer steps per REDQ reporting window | Sum each series over the same transition range. One joint critic ensemble step counts once. |
+| `learner/loss_actor_per_update` | mean over actual REDQ actor steps | Missing when the actor did not step. Compare it with the actor count and policy lag. |
 | `learner/loss_<objective>` | objective units per metrics window | Algorithm-specific optimization loss. Check finiteness and trends, absolute scales are not comparable across objectives. |
 | `learner/gradients_norm`, `learner/gradient_norm`, `learner/gradient_norm_max` | L2 norm per window | Detect explosions or vanishing gradients relative to the run's own baseline. |
 | `learner/gradients_fraction_norm` | L2 norm per FQF window | Confirms the fraction proposal network receives an isolated gradient. |
@@ -183,10 +224,20 @@ Current timing metrics deliberately make no such claim.
 `imitation_train/{loss,accuracy,balanced_accuracy,learning_rate}` and
 `imitation_validation/{loss,accuracy,balanced_accuracy,weighted_accuracy,transition_accuracy,steering_accuracy,steering_transition_accuracy,intervention_accuracy,student_disagreement_accuracy,control_score,learning_rate,best}`
 are logged on `trainer/update`. Counts and per-action recall remain in local
-JSONL because they create high-cardinality W&B series. Promotion still depends
+JSONL because they create high-cardinality W&B series. For camera BC,
+`imitation_validation/masked_accuracy` measures predictions under the
+deployment mask. Per-lap values remain local. Promotion still depends
 on the closed-loop `bc-benchmark`, not supervised accuracy alone.
 
 ## Incident signals
+
+A completed off-policy run with no optimizer steps and less than one unit
+of update credit emits a warning and `train/no_updates`. The W&B projection
+counts these events under `health/zero_update_runs`. Check the recorded
+transition count, warmup, update ratio and pending credit. If at least one
+whole update is owed but replay cannot supply a valid batch, training fails
+with eligibility and episode-length diagnostics. A high reward during
+collection alone does not demonstrate learning.
 
 Configure alerts or external monitors from these explicit conditions:
 

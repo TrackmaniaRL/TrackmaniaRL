@@ -65,7 +65,7 @@ never force-push a rewritten history without maintainer agreement.
 
 Build release archives from a clean export of the intended commit; a build from
 a working directory can include untracked files before any validation runs.
-Run `uv run python scripts/check_distribution.py --dist-dir dist` against the
+Run `uv run python scripts/release/check_distribution.py --dist-dir dist` against the
 actual source archive and wheel. In a Git checkout, the validator compares the
 source members of both archives with committed `HEAD`; release jobs specify the
 exact commit. It also rebuilds from a clean export of that commit to verify

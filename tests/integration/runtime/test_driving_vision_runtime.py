@@ -7,12 +7,12 @@ import numpy as np
 import torch
 import yaml
 
-from trackmaniarl.core.runtime import resolve_run
-from trackmaniarl.core.runtime_validation import validate_resolved_run
-from trackmaniarl.core.spec import RunSpec
-from trackmaniarl.core.training import Trainer
-from trackmaniarl.trackmania.driving_vision import DrivingVisionFeaturePipeline
-from trackmaniarl.trackmania.reward_points import save_reward_points
+from trackmaniarl.core.config.spec import RunSpec
+from trackmaniarl.core.runtime.resolution import resolve_run
+from trackmaniarl.core.runtime.validation import validate_resolved_run
+from trackmaniarl.core.training.trainer import Trainer
+from trackmaniarl.trackmania.reward.points import save_reward_points
+from trackmaniarl.trackmania.vision.driving import DrivingVisionFeaturePipeline
 
 
 class DrivingEnvironment:

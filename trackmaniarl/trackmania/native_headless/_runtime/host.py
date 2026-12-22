@@ -12,10 +12,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from trackmaniarl.trackmania.native_headless._runtime import codec_v6 as SDK
 from trackmaniarl.trackmania.native_headless._runtime.posix_api import linux_os, linux_socket
 from trackmaniarl.trackmania.native_headless._runtime.shapes import RequestSpec, ResponseSpec
 from trackmaniarl.trackmania.native_headless._runtime.supervisor import spawn_supervised
+from trackmaniarl.trackmania.native_headless._runtime.wire.recorded_input import decode_v6_response
 
 
 @dataclass(frozen=True)
@@ -218,7 +218,7 @@ class NativeSession:
     def response(self, spec: ResponseSpec) -> Any:
         kind, seq, n, epoch = (spec.kind, spec.seq, spec.n, spec.epoch)
         b = self.exact(448)
-        d = SDK.decode_v6_response(b)
+        d = decode_v6_response(b)
         if not (d["kind"], d["sequence"], d["iterations"], d["epoch"]) == (kind, seq, n, epoch):
             raise ValueError("native host invariant 8")
         if not d["event"]["pid"] == self.pid:

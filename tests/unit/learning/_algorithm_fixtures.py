@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import replace
 from enum import StrEnum
 from typing import Any
 
+import pytest
 import torch
 from torch import nn
 
-from trackmaniarl.algorithms._torch import TorchPolicy
-from trackmaniarl.algorithms.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.common.execution import TorchExecutionConfig
+from trackmaniarl.algorithms.common.torch import TorchPolicy
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import TrainingBatch
 from trackmaniarl.models.actors import CategoricalActor, GaussianActor, GaussianActorConfig
@@ -23,16 +25,24 @@ from trackmaniarl.models.critics import (
 from trackmaniarl.models.encoders import ConvolutionalSensorEncoder
 
 
+def _tensor(value: object) -> torch.Tensor:
+    assert isinstance(value, torch.Tensor)
+    return value
+
+
 class Encoder(nn.Module):
     def __init__(self) -> None:
         super().__init__()
         self.layers = nn.Sequential(nn.Linear(4, 16), nn.SiLU())
 
     def forward(self, observation: torch.Tensor) -> torch.Tensor:
-        return self.layers(observation.float())
+        return _tensor(self.layers(observation.float()))
 
 
 class ContinuousModel(nn.Module):
+    q1: ContinuousQCritic | QuantileCritic
+    q2: ContinuousQCritic | QuantileCritic
+
     def __init__(self, *, quantiles: int | None = None, critic_count: int = 2) -> None:
         super().__init__()
         self.actor = GaussianActor(Encoder(), GaussianActorConfig(16, 2))
@@ -82,7 +92,7 @@ class _ColumnScalarCritic(nn.Module):
         self.critic = critic
 
     def forward(self, observations: torch.Tensor, actions: torch.Tensor) -> torch.Tensor:
-        return self.critic(observations, actions).unsqueeze(-1)
+        return _tensor(self.critic(observations, actions)).unsqueeze(-1)
 
 
 class _MappingEncoder(nn.Module):
@@ -96,7 +106,7 @@ class _MappingEncoder(nn.Module):
         **parts: torch.Tensor,
     ) -> torch.Tensor:
         values = observation if observation is not None else parts
-        return self.layers(torch.cat((values["track"], values["telemetry"]), dim=-1))
+        return _tensor(self.layers(torch.cat((values["track"], values["telemetry"]), dim=-1)))
 
 
 class DiscreteValue(nn.Module):
@@ -106,7 +116,7 @@ class DiscreteValue(nn.Module):
         self.head = nn.Linear(16, action_count)
 
     def forward(self, observation: torch.Tensor) -> torch.Tensor:
-        return self.head(self.encoder(observation))
+        return _tensor(self.head(self.encoder(observation)))
 
 
 class DiscreteSacModel(nn.Module):
@@ -196,3 +206,66 @@ def _assert_update(learner: Any, batch: TrainingBatch) -> None:
     assert priorities.transition_ids == batch.transition_ids
     assert len(priorities.priorities) == len(batch.transition_ids)
     assert "scaler" in learner.state_dict()
+
+
+def _assert_batch_guards(learner: Any, batch: TrainingBatch) -> None:
+    """Check all replay learners against the same malformed two-row batch."""
+    learner.setup({"seed": 17})
+    before = deepcopy(learner.model.state_dict())
+    target = deepcopy(learner.target_model.state_dict())
+    invalid = (
+        replace(batch, transition_ids=[0]),
+        replace(batch, importance_weights=torch.tensor([1.0])),
+        replace(batch, importance_weights=torch.tensor([torch.nan, 1.0])),
+        replace(batch, importance_weights=torch.tensor([torch.inf, 1.0])),
+        replace(batch, importance_weights=torch.tensor([-0.5, 1.0])),
+        replace(batch, importance_weights=torch.zeros(2)),
+        replace(batch, rewards=torch.tensor([1.0, torch.nan])),
+        replace(batch, bootstrap_discounts=torch.tensor([1.0, torch.inf])),
+        replace(batch, observations=batch.observations * torch.nan),
+        replace(batch, next_observations=batch.next_observations * torch.nan),
+        replace(batch, actions=batch.actions * torch.nan),
+    )
+    for sample in invalid:
+        with pytest.raises((ValueError, FloatingPointError, TypeError)):
+            learner.update(sample)
+        torch.testing.assert_close(learner.model.state_dict(), before, rtol=0, atol=0)
+        torch.testing.assert_close(learner.target_model.state_dict(), target, rtol=0, atol=0)
+        assert getattr(learner, "update_count", 0) == 0
+        for name in (
+            "optimizer",
+            "critic_optimizer",
+            "actor_optimizer",
+            "alpha_optimizer",
+            "fraction_optimizer",
+        ):
+            optimizer = getattr(learner, name, None)
+            assert optimizer is None or not optimizer.state
+
+    # A finite loss can still produce non-finite gradients in a custom module.
+    primary = getattr(learner, "critic_optimizer", None) or learner.optimizer
+    parameter = primary.param_groups[0]["params"][0]
+    hook = parameter.register_hook(lambda grad: torch.full_like(grad, torch.inf))
+    try:
+        with pytest.raises(RuntimeError, match="non-finite"):
+            learner.update(batch)
+    finally:
+        hook.remove()
+    assert not primary.state
+    assert getattr(learner, "update_count", 0) == 0
+    torch.testing.assert_close(learner.model.state_dict(), before, rtol=0, atol=0)
+    torch.testing.assert_close(learner.target_model.state_dict(), target, rtol=0, atol=0)
+
+    # Gamma zero also disables a bootstrap at truncation. Invalid values must
+    # never reach GaussianActor or contaminate train-mode normalization layers.
+    successors = batch.next_observations.clone()
+    successors[0] = torch.nan
+    valid = replace(
+        batch,
+        truncated=torch.tensor([True, False]),
+        bootstrap_discounts=torch.tensor([0.0, 0.9]),
+        next_observations=successors,
+    )
+    metrics, _ = learner.update(valid)
+    assert all(torch.isfinite(torch.tensor(value)) for value in metrics.values())
+    assert torch.isnan(successors[0]).all()

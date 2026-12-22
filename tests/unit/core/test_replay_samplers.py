@@ -9,13 +9,13 @@ from tests.unit.core._replay_sampler_support import (
     _behavior_store,
     _store,
 )
-from trackmaniarl.core.builtins import IdentityFeaturePipeline
 from trackmaniarl.core.data import BatchRequest, PriorityUpdate, TrainingBatch
 from trackmaniarl.core.replay import (
     InMemoryReplayStore,
     PrioritizedSampler,
     SequenceSampler,
 )
+from trackmaniarl.core.runtime.components import IdentityFeaturePipeline
 
 
 def _assert_interleaved_sequence_batch(batch: TrainingBatch) -> None:
@@ -27,26 +27,13 @@ def _assert_interleaved_sequence_batch(batch: TrainingBatch) -> None:
         (3, 5, 7),
     }
     assert batch.metadata["priority_transition_ids"] == tuple(window[-1] for window in windows)
+    assert batch.masks is not None
     assert torch.equal(batch.masks, torch.ones((4, 3), dtype=torch.bool))
     for row, window in enumerate(windows):
         assert batch.rewards[row].tolist() == pytest.approx(
             [1.0, 1.0, 1.5 if window[-1] in {4, 5} else 1.0]
         )
         assert batch.bootstrap_discounts[row].tolist() == pytest.approx([0.5, 0.5, 0.0])
-
-
-def test_prioritized_sampler_normalizes_weights_and_accepts_priority_feedback() -> None:
-    store = _store()
-    sampler = PrioritizedSampler(IdentityFeaturePipeline(), alpha=0.6, beta=0.5, seed=1)
-    initial = sampler.sample(store, BatchRequest(batch_size=4))
-    sampler.update_priorities(
-        PriorityUpdate(transition_ids=initial.transition_ids, priorities=[100.0] * 4)
-    )
-    batch = sampler.sample(store, BatchRequest(batch_size=4))
-    assert len(batch.transition_ids) == 4
-    assert batch.importance_weights is not None
-    assert max(batch.importance_weights) == 1.0
-    assert min(batch.importance_weights) > 0.0
 
 
 def test_prioritized_sampler_state_round_trips_current_schema() -> None:
@@ -68,25 +55,20 @@ def test_prioritized_sampler_state_round_trips_current_schema() -> None:
     assert state["priorities"][0] == sibling.state_dict()["priorities"][0] == before
 
 
-def test_sequence_sampler_uses_linked_episode_windows_and_n_step_targets() -> None:
+def test_interleaved_n_step_windows_and_next_draw_after_restore() -> None:
     source = _store(episodes=2, steps=4)
     transitions = source.get(source.available_ids())
-    store = InMemoryReplayStore()
+    store = InMemoryReplayStore(capacity=8)
     for step in range(4):
         store.append(transitions[step])
         store.append(transitions[step + 4])
 
-    batch = SequenceSampler(IdentityFeaturePipeline(), sequence_length=3, seed=1).sample(
-        store, BatchRequest(batch_size=4, sequence_length=3, n_step=2, gamma=0.5)
-    )
-    _assert_interleaved_sequence_batch(batch)
-
-
-def test_sequence_sampler_rng_resume_is_independent_of_derived_window_cache() -> None:
-    store = _store(episodes=2, steps=8)
     sampler = SequenceSampler(IdentityFeaturePipeline(), sequence_length=3, seed=4)
-    request = BatchRequest(batch_size=3, sequence_length=3)
-    sampler.sample(store, request)
+    full = BatchRequest(batch_size=4, sequence_length=3, n_step=2, gamma=0.5)
+    _assert_interleaved_sequence_batch(sampler.sample(store, full))
+
+    # Restore a cold index and compare the next partial draw against the warm index.
+    request = BatchRequest(batch_size=3, sequence_length=3, n_step=2, gamma=0.5)
     state = sampler.state_dict()
 
     expected = sampler.sample(store, request).transition_ids

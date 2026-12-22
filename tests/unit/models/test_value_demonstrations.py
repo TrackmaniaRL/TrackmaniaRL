@@ -27,13 +27,17 @@ def _assert_rejects_masked_action(objective: ValueObjective) -> None:
         objective.loss(context)
 
 
-def test_demonstration_objectives_reject_masked_expert_actions() -> None:
-    objectives = (DemonstrationMarginObjective(), DemonstrationCrossEntropyObjective())
-    for objective in objectives:
-        _assert_rejects_masked_action(objective)
+def test_demonstration_objectives_check_masks_only_for_valid_expert_actions(
+    subtests: pytest.Subtests,
+) -> None:
+    for objective in (DemonstrationMarginObjective, DemonstrationCrossEntropyObjective):
+        with subtests.test(objective=objective.__name__, row="expert"):
+            _assert_rejects_masked_action(objective())
+        with subtests.test(objective=objective.__name__, row="non-demo or padded"):
+            _assert_ignores_masked_actions(objective())
 
 
-def test_demonstration_objectives_ignore_masked_non_demo_and_padded_actions() -> None:
+def _assert_ignores_masked_actions(objective: ValueObjective) -> None:
     context = ValueObjectiveContext(
         expected_values=torch.tensor([[[4.0, 0.0], [0.0, 4.0], [0.0, 4.0]]]),
         actions=torch.tensor([[0, 1, 1]]),
@@ -42,11 +46,9 @@ def test_demonstration_objectives_ignore_masked_non_demo_and_padded_actions() ->
         action_mask=torch.tensor([True, False]),
     )
 
-    for objective in (DemonstrationMarginObjective(), DemonstrationCrossEntropyObjective()):
-        loss = objective.loss(context)
-
-        assert loss is not None
-        assert torch.isfinite(loss)
+    loss = objective.loss(context)
+    assert loss is not None
+    assert torch.isfinite(loss)
 
 
 def _progress_context() -> ValueObjectiveContext:

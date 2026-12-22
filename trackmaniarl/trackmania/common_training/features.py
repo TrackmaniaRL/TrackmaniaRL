@@ -23,7 +23,11 @@ from trackmaniarl.trackmania.common_training.contract import (
     finite_number,
     require_digest,
 )
-from trackmaniarl.trackmania.parity import COMMON_SCALES, from_connect33, from_native
+from trackmaniarl.trackmania.common_training.parity import (
+    COMMON_SCALES,
+    from_connect33,
+    from_native,
+)
 
 COMMON_INTERVAL_KEY = "_trackmaniarl_common_interval"
 INTERVAL_SCHEMA = "tmrl.common-kinematics.actual-interval/v1"
@@ -125,7 +129,7 @@ class CommonFeaturePipeline:
         if values.shape != (6,) or not np.isfinite(values).all():
             raise ValueError("six actual finite kinematics fields required")
         with np.errstate(over="ignore"):
-            result = (values / COMMON_SCALES[:6]).astype(np.float32)
+            result = np.asarray(values / COMMON_SCALES[:6], dtype=np.float32)
         if not np.isfinite(result).all():
             raise ValueError("common6 observation overflows float32")
         return result

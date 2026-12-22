@@ -9,8 +9,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from trackmaniarl.trackmania.environment import _validated_live_map_uid
-from trackmaniarl.trackmania.session import PLUGIN_PROTOCOL_VERSION, OpenPlanetSessionClient
+from trackmaniarl.trackmania.environment.openplanet import _validated_live_map_uid
+from trackmaniarl.trackmania.openplanet_client.session import (
+    PLUGIN_PROTOCOL_VERSION,
+    OpenPlanetSessionClient,
+)
 
 
 def _serve_session(server: socket.socket, commands: list[str]) -> None:

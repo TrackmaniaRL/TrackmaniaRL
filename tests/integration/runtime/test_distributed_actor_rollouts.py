@@ -10,8 +10,8 @@ import numpy as np
 from tests.integration.runtime.distributed_runtime_support import _Pipeline
 from trackmaniarl.core.contracts import PolicyMode
 from trackmaniarl.core.data import Transition
-from trackmaniarl.distributed.actor import ActorRuntime
-from trackmaniarl.distributed.actor_requests import SpoolRequest
+from trackmaniarl.distributed.actor.requests import SpoolRequest
+from trackmaniarl.distributed.actor.runtime import ActorRuntime
 
 
 class _InterruptPolicy:
@@ -43,9 +43,11 @@ class _InterruptedEnvironment:
 @dataclass(slots=True)
 class _InterruptionProbe:
     transitions: list[list[Transition]] = field(default_factory=list)
+    summaries: list[dict[str, Any]] = field(default_factory=list)
 
     def spool(self, request: SpoolRequest) -> None:
         self.transitions.append(list(request.transitions))
+        self.summaries.extend(request.summaries)
 
 
 def _interruption_actor(probe: _InterruptionProbe) -> ActorRuntime:
@@ -61,7 +63,7 @@ def _interruption_actor(probe: _InterruptionProbe) -> ActorRuntime:
     actor.stop = threading.Event()
     actor.evaluate = threading.Event()
     actor._actor_seed = lambda: 7
-    actor._policy = lambda: (_InterruptPolicy(), 0.0, 1)
+    actor._policy = lambda: (_InterruptPolicy(), 0.0, 1, "current")
     actor._spool = probe.spool
     return actor
 
@@ -76,10 +78,36 @@ def test_actor_marks_mid_episode_telemetry_interruption_as_truncated() -> None:
     assert not transition.terminated
     assert transition.truncated
     assert transition.info["termination_reason"] == "telemetry_interruption"
+    assert probe.summaries[0]["termination"] == "telemetry_interruption"
+    assert probe.summaries[0]["trial_status"] == "interrupted"
+    _assert_wait_releases_before_prewarm()
+
+
+def _assert_wait_releases_before_prewarm() -> None:
+    actor = _interruption_actor(_InterruptionProbe())
+    actor.spec.distributed.strict_update_budget = True
+    actor.collect_allowed = threading.Event()
+    calls: list[str] = []
+
+    def release_idle_session() -> None:
+        calls.append("release")
+
+    def wait(seconds: float) -> bool:
+        assert seconds == 0.2
+        calls.append("wait")
+        if len(calls) == 246:
+            actor.stop.set()
+            return True
+        return False
+
+    actor.stop.wait = wait
+    environment = SimpleNamespace(release_idle_session=release_idle_session)
+    actor._collect(environment, _Pipeline())
+    assert calls == ["release", *(["wait"] * 245)]
 
 
 def test_capture_pause_restarts_episode_without_fabricating_failed_step() -> None:
-    from trackmaniarl.core.environment_errors import EnvironmentPausedError
+    from trackmaniarl.core.collection.environment_errors import EnvironmentPausedError
 
     probe = _InterruptionProbe()
     actor = _interruption_actor(probe)
@@ -109,3 +137,5 @@ def test_capture_pause_restarts_episode_without_fabricating_failed_step() -> Non
     assert transitions[0].episode_id != transitions[1].episode_id
     assert transitions[1].step == 0
     assert env.resets == 3
+    assert [s["termination"] for s in probe.summaries] == ["capture_interruption", "actor_shutdown"]
+    assert [s["trial_status"] for s in probe.summaries] == ["interrupted", "cancelled"]

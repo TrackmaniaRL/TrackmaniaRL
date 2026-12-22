@@ -21,8 +21,8 @@ from trackmaniarl.trackmania.native_headless.full_qr.native_features import (
     NativeGraphFrame,
 )
 from trackmaniarl.trackmania.reward import TrajectoryReward
-from trackmaniarl.trackmania.reward_config import RewardConfig
-from trackmaniarl.trackmania.reward_types import RewardResult, TransitionInput
+from trackmaniarl.trackmania.reward.config import RewardConfig
+from trackmaniarl.trackmania.reward.types import RewardResult, TransitionInput
 
 if TYPE_CHECKING:
     from trackmaniarl.trackmania.native_headless.full_qr.reward_events import (

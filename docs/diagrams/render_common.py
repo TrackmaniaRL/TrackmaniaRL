@@ -105,11 +105,6 @@ def node_content_layouts(node: dict[str, Any]) -> list[tuple[str, str, TextLayou
     return layouts
 
 
-def node_text_layouts(node: dict[str, Any]) -> list[tuple[str, TextLayout]]:
-    """Compatibility view containing the editable text representation."""
-    return [(label, layout) for _, label, layout in node_content_layouts(node)]
-
-
 def edge_points(edge: dict[str, Any], nodes: dict[str, dict[str, Any]]) -> list[list[float]]:
     if points := edge.get("points"):
         return cast(list[list[float]], points)

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
-from math import ceil
 from pathlib import Path
 from typing import Any
 
 from trackmaniarl.commands.evaluation import (
-    _artifact_trials,
+    _benchmark_gate,
+    _benchmark_gate_passed,
+    _checked_artifact_trials,
     _has_runtime_errors,
     _load_evaluation_artifact,
     _median_requirement,
@@ -17,9 +18,9 @@ from trackmaniarl.commands.evaluation import (
     _require_evaluation,
 )
 from trackmaniarl.commands.trajectory import _with_environment_decision_interval
+from trackmaniarl.core.config.spec import EvaluationSuiteSpec, RunSpec
 from trackmaniarl.core.contracts import Policy
-from trackmaniarl.core.runtime import ResolvedRun, resolve_run
-from trackmaniarl.core.spec import EvaluationSuiteSpec, RunSpec
+from trackmaniarl.core.runtime.resolution import ResolvedRun, resolve_run
 from trackmaniarl.trackmania.demonstrations import (
     demonstration_timing_summary,
     load_demonstration,
@@ -33,10 +34,10 @@ from trackmaniarl.trackmania.guidance import (
     PhaseLockedDemonstrationPolicy,
     TrajectoryTrackingDemonstrationPolicy,
 )
-from trackmaniarl.trackmania.guidance_phase import PhaseLockedPathRequest
-from trackmaniarl.trackmania.guidance_replay import ReplayPathRequest, ReplaySamplingConfig
-from trackmaniarl.trackmania.guidance_tracking import TrajectoryTrackingPathRequest
-from trackmaniarl.trackmania.trajectory_optimization import (
+from trackmaniarl.trackmania.guidance.phase import PhaseLockedPathRequest
+from trackmaniarl.trackmania.guidance.replay import ReplayPathRequest, ReplaySamplingConfig
+from trackmaniarl.trackmania.guidance.tracking import TrajectoryTrackingPathRequest
+from trackmaniarl.trackmania.trajectory.optimization import (
     TrajectorySchedule,
     TrajectoryTrackerConfig,
     build_scheduled_policy,
@@ -107,7 +108,7 @@ def _prepare_replay(args: argparse.Namespace) -> _PreparedReplay:
     evaluation = _require_evaluation(spec, "demo-benchmark")
     updates = _replay_evaluation_overrides(args)
     if updates:
-        evaluation = evaluation.model_copy(update=updates)
+        evaluation = EvaluationSuiteSpec.model_validate({**evaluation.model_dump(), **updates})
         spec = spec.model_copy(update={"evaluation": evaluation})
     settings = _replay_settings(spec, args)
     spec, demonstration = _align_replay_interval(spec, settings, args)
@@ -183,7 +184,7 @@ def _evaluate_replay(
         artifact = _load_evaluation_artifact(run.run_dir)
     finally:
         run.logger.close()
-    return policy, _artifact_trials(artifact), metrics
+    return policy, _checked_artifact_trials(artifact, prepared.evaluation, args.demo), metrics
 
 
 def _build_replay_policy(
@@ -282,20 +283,16 @@ def _print_open_loop_timing(
 def _apply_replay_gate(gate: _ReplayGate) -> None:
     trials = gate.trials
     evaluation = gate.evaluation
-    completed = [trial for trial in trials if trial["finished"]]
-    required = ceil(evaluation.min_finish_rate * len(trials))
-    median = float(gate.metrics["eval/median_finish_time_s"])
-    target = evaluation.target_median_s
-    failed = len(completed) < required or (target is not None and median >= target)
-    failed |= _has_runtime_errors(trials)
+    outcome = _benchmark_gate(trials, gate.metrics, evaluation)
+    failed = not _benchmark_gate_passed(outcome) or _has_runtime_errors(trials)
     if failed and gate.report_only:
         print("Demonstration replay gate failed; --report-only keeps the diagnostic run successful")
         return
     if failed:
-        raise RuntimeError(_replay_failure(required, len(trials), evaluation))
+        raise RuntimeError(_replay_failure(outcome.required, len(trials), evaluation))
+    timing = f"{outcome.median_s:.3f}s" if outcome.median_s is not None else "unavailable"
     print(
-        f"Demonstration replay passed: {len(completed)}/{len(trials)} finishes, "
-        f"median {median:.3f}s"
+        f"Demonstration replay passed: {outcome.completed}/{len(trials)} finishes, median {timing}"
     )
 
 

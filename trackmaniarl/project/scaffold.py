@@ -4,27 +4,39 @@ from __future__ import annotations
 
 import keyword
 import re
+from importlib.resources import files
 from pathlib import Path
+
+import yaml
 
 from trackmaniarl.project.scaffold_run_templates import (
     _config,
-    _trackmania_actor_critic_config,
+    _trackmania_bc_lidar_config,
     _trackmania_bc_vision_config,
     _trackmania_config,
     _trackmania_ppo_config,
+    _trackmania_sd_sac_comparison,
     _trackmania_sensor_config,
+    _trackmania_telemetry_config,
     _trackmania_vision_config,
 )
 from trackmaniarl.project.scaffold_templates import (
     COMPONENTS,
     _project_readme,
     _pyproject,
-    _uv_options,
 )
+from trackmaniarl.recipes import GRAPH_RECIPES
 
 
-def create_project(directory: str | Path, package: str, *, template: str = "starter") -> Path:
-    """Create an installable, editable project without overwriting user files."""
+def create_project(  # noqa: PLR0913 - template and hardware are independent
+    directory: str | Path,
+    package: str,
+    *,
+    template: str = "starter",
+    device: str | None = None,
+    control: str = "gamepad",
+) -> Path:
+    """Create a project without overwriting files. Control applies only to Trackmania."""
 
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", package) or keyword.iskeyword(package):
         raise ValueError(
@@ -32,12 +44,45 @@ def create_project(directory: str | Path, package: str, *, template: str = "star
         )
     if package.lower() == "trackmaniarl":
         raise ValueError("Project package must not shadow the installed trackmaniarl library")
+    device = device or ("cpu" if template == "starter" else "cuda")
+    if device not in {"cpu", "cuda"}:
+        raise ValueError("device must be cpu or cuda")
+    if control not in {"gamepad", "keyboard"}:
+        raise ValueError("control must be gamepad or keyboard")
     target, package_dir = _create_directories(directory, package, template)
-    _write_project_metadata(target, package, template)
+    _write_project_metadata(target, package, template, device=device, control=control)
     if template == "trackmania":
         _write_trackmania_assets(target)
+        for filename in GRAPH_RECIPES.values():
+            resource = files("trackmaniarl.recipes").joinpath(filename)
+            (target / f"run-{filename}").write_bytes(resource.read_bytes())
+    for path in target.glob("run*.yaml"):
+        _configure_hardware(
+            path, device, keyboard=template == "trackmania" and control == "keyboard"
+        )
     _write_package(target, package_dir, package)
     return target
+
+
+def _configure_hardware(path: Path, device: str, *, keyboard: bool) -> None:
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    components = config["components"]
+    learner = components["learner"]["kwargs"]
+    if "execution" in learner or device == "cpu":
+        execution = learner.setdefault("execution", {})
+        execution["device"] = device
+        if device == "cpu":
+            execution["precision"] = "float32"
+    if keyboard:
+        environment = components["environment"]["kwargs"]["config"]
+        environment.update(
+            control_backend="keyboard",
+            restart_input="keyboard",
+            demonstration_control_aggregation=False,
+        )
+        environment.pop("steering_curve_path", None)
+    if keyboard or "execution" in learner:
+        path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
 
 
 def _create_directories(directory: str | Path, package: str, template: str) -> tuple[Path, Path]:
@@ -51,9 +96,12 @@ def _create_directories(directory: str | Path, package: str, template: str) -> t
     return target, package_dir
 
 
-def _write_project_metadata(target: Path, package: str, template: str) -> None:
+def _write_project_metadata(  # noqa: PLR0913 - mirrors create_project
+    target: Path, package: str, template: str, *, device: str, control: str
+) -> None:
     (target / "pyproject.toml").write_text(
-        _generated_pyproject(package, template), encoding="utf-8"
+        _pyproject(package.replace("_", "-"), template=template, device=device, control=control),
+        encoding="utf-8",
     )
     (target / ".gitignore").write_text(
         ".env\n.venv/\nartifacts/\n__pycache__/\n.pytest_cache/\n.ruff_cache/\n"
@@ -64,7 +112,7 @@ def _write_project_metadata(target: Path, package: str, template: str) -> None:
         "TRACKMANIARL_DISTRIBUTED_TOKEN=\n",
         encoding="utf-8",
     )
-    (target / "README.md").write_text(_project_readme(template), encoding="utf-8")
+    (target / "README.md").write_text(_project_readme(template, control), encoding="utf-8")
     config = _config(package) if template == "starter" else _trackmania_config()
     (target / "run.yaml").write_text(config, encoding="utf-8")
     if template == "trackmania":
@@ -76,9 +124,13 @@ def _write_project_metadata(target: Path, package: str, template: str) -> None:
         (target / "run-ppo-vision.yaml").write_text(
             _trackmania_ppo_config(vision=True), encoding="utf-8"
         )
-        for algorithm in ("sac", "redq", "tqc", "sd-sac"):
+        (target / "run-sd-sac-comparison-v1.yaml").write_text(
+            _trackmania_sd_sac_comparison(), encoding="utf-8"
+        )
+        (target / "run-bc-lidar.yaml").write_text(_trackmania_bc_lidar_config(), encoding="utf-8")
+        for algorithm in ("q", "qr", "iqn", "fqf", "sac", "redq", "tqc", "sd-sac"):
             (target / f"run-{algorithm}.yaml").write_text(
-                _trackmania_actor_critic_config(algorithm), encoding="utf-8"
+                _trackmania_telemetry_config(algorithm), encoding="utf-8"
             )
         for algorithm in ("q", "qr", "iqn", "fqf", "sac", "redq", "tqc", "sd-sac"):
             (target / f"run-{algorithm}-vision.yaml").write_text(
@@ -90,16 +142,6 @@ def _write_project_metadata(target: Path, package: str, template: str) -> None:
                 (target / f"run-{algorithm}-{suffix}.yaml").write_text(
                     _trackmania_sensor_config(algorithm, fusion=fusion), encoding="utf-8"
                 )
-
-
-def _generated_pyproject(package: str, template: str) -> str:
-    extras = "[trackmania,distributed]" if template == "trackmania" else "[distributed]"
-    project = _pyproject(
-        package.replace("_", "-"),
-        trackmaniarl_extras=extras,
-        template=template,
-    )
-    return project + _uv_options(template)
 
 
 def _write_trackmania_assets(target: Path) -> None:
@@ -128,8 +170,8 @@ def _write_package(target: Path, package_dir: Path, package: str) -> None:
     tests_dir = target / "tests"
     tests_dir.mkdir()
     (tests_dir / "test_components.py").write_text(
-        f"from {package}.components import StarterMlpLearner\n\n\n"
-        "def test_policy_is_constructible() -> None:\n"
-        "    assert StarterMlpLearner().policy() is not None\n",
+        f"from {package}.components import StarterEncoder\nimport torch\n\n\n"
+        "def test_encoder_dimensions() -> None:\n"
+        "    assert StarterEncoder()(torch.eye(3)).shape == (3, 16)\n",
         encoding="utf-8",
     )

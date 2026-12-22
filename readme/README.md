@@ -2,15 +2,8 @@
 
 ![TrackmaniaRL logo](../docs/assets/trackmaniarl-logo.png)
 
-Configuration and checkpoint schemas are 2.0. See the [changelog](../CHANGELOG.md)
-for package versions.
-These numbers describe different contracts. Historical benchmark and review pages
-retain the versions and dates of the runs they describe.
-
-## Start here
-
-Choose a section by what you want to do. Some linked guides combine instructions,
-reference material and explanations; they may appear in more than one section.
+The [changelog](../CHANGELOG.md) tracks releases. See the [support matrix](../docs/support-status.md)
+for compatibility and the [diagram gallery](../docs/diagrams/README.md) for a visual overview.
 
 ## Tutorials: learn by doing
 
@@ -19,6 +12,9 @@ reference material and explanations; they may appear in more than one section.
 - [Game quickstart](quickstart.md): set up Trackmania, train on your own map and
   evaluate a checkpoint. Read the driver warning before installing on Windows.
 - [Python examples](../examples/README.md): explore runnable examples after the quickstart.
+
+- [Graph QR-DQN and IQN](graph-recipes.md) for a one-step reference on your map.
+- [Reward audit](reward-audit.md) for comparing returns with race times on the same laps.
 
 ## How-to guides: complete a task
 
@@ -32,21 +28,14 @@ reference material and explanations; they may appear in more than one section.
   train with demonstrations.
 - [Camera policies and evaluation](driving-workflows.md) cover IQN initialization,
   nearest-neighbor action filtering and checking saved benchmark trials.
-- [Benchmark reproductions](../benchmarks/README.md) include map-specific settings,
-  run planning and report generation for use from a source checkout.
+- [Compare training runs](../scripts/study/README.md) on your own maps from a source checkout.
 - [Imitation learning](imitation-learning.md): record demonstrations and use BC,
   DAgger or recovery workflows.
 - [Performance](performance.md), [observability](observability.md) and
   [troubleshooting](../docs/troubleshooting.md): investigate training, capture,
   telemetry, controller and device problems.
-- [Recording](../docs/recording.md): capture optional video evidence of a benchmark.
-- [Development](development.md): add components, run checks and prepare releases.
-- [Roadmap](../docs/roadmap.md): proposed multi-map evaluation and maintenance work.
-
-## Extending and maintaining the library
-
-Use the [SDK guide](sdk.md) for component contracts and the [development
-guide](development.md) for testing and release workflows.
+- [Benchmark recording](driving-workflows.md#record-a-benchmark) covers video capture on Windows.
+- [Development](development.md) covers the repository map, scripts and release checks.
 
 ## Reference: look up details
 
@@ -59,8 +48,8 @@ guide](development.md) for testing and release workflows.
   component factories, model composition and checkpoint handling.
 - [Observability](observability.md): metrics and incident signals.
 - [Support matrix](../docs/support-status.md): supported paths and their contracts.
-- [Repository layout](../docs/repository-layout.md): where to find the package,
-  examples, tests and local experiment data.
+- [Episode metrics and recovery](../docs/episode-metric-provenance.md) explains how
+  distributed training records map to rollouts and checkpoints.
 
 ## Explanations: understand how it works
 

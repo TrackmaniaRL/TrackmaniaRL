@@ -6,17 +6,17 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from trackmaniarl.trackmania.demonstration_data import save_demonstration
-from trackmaniarl.trackmania.environment import OpenPlanetEnvironmentFactory
-from trackmaniarl.trackmania.features import LidarFeaturePipeline
-from trackmaniarl.trackmania.geometry import BoundaryGeometry
-from trackmaniarl.trackmania.ghost_import import (
+from trackmaniarl.trackmania.demonstrations.data import save_demonstration
+from trackmaniarl.trackmania.demonstrations.ghost import (
     GhostAssetRequest,
     build_ghost_assets,
     ghost_demonstration,
     load_ghost_lap,
 )
-from trackmaniarl.trackmania.lidar_feature_setup import LidarFeatureConfig
+from trackmaniarl.trackmania.environment import OpenPlanetEnvironmentFactory
+from trackmaniarl.trackmania.features import LidarFeaturePipeline
+from trackmaniarl.trackmania.features.lidar_config import LidarFeatureConfig
+from trackmaniarl.trackmania.geometry import BoundaryGeometry
 
 RADIUS_M = 60.0
 SPEED_MPS = 20.0
@@ -98,20 +98,23 @@ def test_ghost_demonstration_loads_as_finishing_transitions(tmp_path: Path) -> N
     assert transitions[-1].terminated
 
 
-@pytest.mark.parametrize("uid", ["../escaped", r"..\escaped"])
-def test_ghost_import_rejects_unsafe_uid_before_writing(tmp_path: Path, uid: str) -> None:
+def test_ghost_import_rejects_unsafe_uid_before_writing(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
     ghost = _left_turn_ghost(tmp_path / "ghost.json")
     document = json.loads(ghost.read_text(encoding="utf-8"))
-    document["map_uid"] = uid
-    ghost.write_text(json.dumps(document), encoding="utf-8")
-    for override in (None, uid):
-        with pytest.raises(ValueError, match=r"map UID|asset path"):
-            build_ghost_assets(
-                GhostAssetRequest(
-                    ghost, tmp_path / "map.Map.Gbx", tmp_path / "assets", map_uid=override
-                )
-            )
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["ghost.json"]
+    for uid in ("../escaped", r"..\escaped"):
+        document["map_uid"] = uid
+        ghost.write_text(json.dumps(document), encoding="utf-8")
+        for override in (None, uid):
+            with subtests.test(uid=uid, override=override):
+                with pytest.raises(ValueError, match=r"map UID|asset path"):
+                    build_ghost_assets(
+                        GhostAssetRequest(
+                            ghost, tmp_path / "map.Map.Gbx", tmp_path / "assets", map_uid=override
+                        )
+                    )
+                assert sorted(path.name for path in tmp_path.iterdir()) == ["ghost.json"]
 
 
 def test_ghost_import_rejects_output_symlink_before_any_write(tmp_path: Path) -> None:
