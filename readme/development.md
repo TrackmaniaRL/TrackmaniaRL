@@ -131,16 +131,14 @@ commands run without the game. Use `--help` to see the available options.
 ### README media and package metadata
 
 The root README is also the PyPI package description. Keep its links absolute
-HTTPS URLs. Repository documentation uses `blob/main/` and media uses
-`raw.githubusercontent.com/TrackmaniaRL/TrackmaniaRL/main/` so bumping the package
-version before creating a release tag does not break the published page.
-These links follow the current documentation and artwork; they are not frozen
-release snapshots. Historical benchmark evidence keeps its own provenance.
+HTTPS URLs. Pin repository documentation and raw media to the release tag
+matching the version in `pyproject.toml`. Use the stable
+[GitHub Pages URL](https://trackmaniarl.github.io/TrackmaniaRL/) for interactive
+examples and check that each linked section exists on the live site.
 
-Before publishing, verify that every new linked file has been pushed to `main`.
-Check image URLs with an unauthenticated request and confirm the response is an
-image, not an HTML page or a Git LFS pointer. The documentation tests check local
-targets and prevent version-derived media links from returning.
+Before tagging, check each versioned path against the release commit.
+After tagging, verify that the public media URLs return images rather than
+HTML or Git LFS pointers.
 
 Build the package and check the wheel's `METADATA` description as well as the
 repository README. Changing the repository does not update the description of an
