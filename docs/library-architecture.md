@@ -1,6 +1,6 @@
 # Library architecture and data contracts
 
-TrackmaniaRL 1.5.0 keeps version 2.0 of both the RunSpec and checkpoint schemas.
+TrackmaniaRL 1.5.1 keeps version 2.0 of both the RunSpec and checkpoint schemas.
 
 The supported entry points are `RunSpec`, `resolve_run`, `Trainer` and
 `__version__` from `trackmaniarl`, the contracts in `trackmaniarl.core` and the

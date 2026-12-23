@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.1
+
+- Refresh the GitHub and PyPI overview with a recorded QR-DQN corner,
+  synchronized steering and pedal commands, and links to the interactive
+  training curves and 270 evaluation attempts.
+- Put the CPU example and game setup steps next to the results.
+  The Python API, dependencies and checkpoint format are unchanged.
+
 ## 1.5.0
 
 See the [support matrix](docs/support-status.md) for platform requirements

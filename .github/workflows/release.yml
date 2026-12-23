@@ -375,9 +375,10 @@ jobs:
         run: |
           cp docs/assets/trackmaniarl-neural-flow.gif dist/
           cp docs/assets/trackmaniarl-logo.png dist/
+          cp docs/assets/trackmaniarl-cover.jpg docs/assets/trackmaniarl-corner.gif docs/assets/GAMEPAD-LICENSE.txt dist/
           cd dist
           sha256sum --check SHA256SUMS
-          sha256sum trackmaniarl-neural-flow.gif trackmaniarl-logo.png > SHA256SUMS.media
+          sha256sum trackmaniarl-neural-flow.gif trackmaniarl-logo.png trackmaniarl-cover.jpg trackmaniarl-corner.gif GAMEPAD-LICENSE.txt > SHA256SUMS.media
 
       - name: Create or refresh the GitHub release
         shell: bash
@@ -392,6 +393,9 @@ jobs:
             dist/SHA256SUMS
             dist/trackmaniarl-neural-flow.gif
             dist/trackmaniarl-logo.png
+            dist/trackmaniarl-cover.jpg
+            dist/trackmaniarl-corner.gif
+            dist/GAMEPAD-LICENSE.txt
             dist/SHA256SUMS.media
           )
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1

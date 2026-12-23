@@ -1,6 +1,6 @@
 # Algorithms
 
-TrackmaniaRL 1.5.0 supports DQN, QR-DQN, IQN, FQF, PPO, SAC, TQC and base
+TrackmaniaRL 1.5.1 supports DQN, QR-DQN, IQN, FQF, PPO, SAC, TQC and base
 SD-SAC with RunSpec 2.0. REDQ remains experimental. See the
 [support guide](../docs/support-status.md) for validation requirements.
 Performance can change with the training seed, sensor or backend.
