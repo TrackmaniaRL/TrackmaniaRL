@@ -5,7 +5,7 @@
 ## Run without the game
 
 In a fresh Python 3.12 environment with CPU PyTorch, install TrackmaniaRL
-from PyPI with `python -m pip install trackmaniarl==1.5.0`.
+from PyPI with `python -m pip install trackmaniarl==1.5.1`.
 
 A DQN learns to select the lit position among three cues. A correct action earns
 two points and a miss costs one. Each evaluation episode has 12 decisions, so

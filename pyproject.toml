@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "TrackmaniaRL"
-version = "1.5.0"
+version = "1.5.1"
 description = "Reinforcement-learning library for training agents in Trackmania 2020"
 readme = "README.md"
 license = "MIT"
@@ -139,10 +139,10 @@ trackmaniarl = "trackmaniarl.__main__:entrypoint"
 [project.urls]
 Homepage = "https://github.com/TrackmaniaRL/TrackmaniaRL"
 Repository = "https://github.com/TrackmaniaRL/TrackmaniaRL"
-Documentation = "https://github.com/TrackmaniaRL/TrackmaniaRL/tree/v1.5.0/readme"
+Documentation = "https://github.com/TrackmaniaRL/TrackmaniaRL/tree/v1.5.1/readme"
 Issues = "https://github.com/TrackmaniaRL/TrackmaniaRL/issues"
-Changelog = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/CHANGELOG.md"
-Security = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/SECURITY.md"
+Changelog = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/CHANGELOG.md"
+Security = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/SECURITY.md"
 
 [tool.setuptools.packages.find]
 where = ["."]

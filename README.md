@@ -1,6 +1,6 @@
-[![TrackmaniaRL. Reinforcement learning for Trackmania 2020.](https://cdn.jsdelivr.net/gh/TrackmaniaRL/TrackmaniaRL@943a7c722d7467d2081a81ebbab9b26e9b027f72/docs/assets/trackmaniarl-cover.jpg)](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/)
+[![TrackmaniaRL. Reinforcement learning for Trackmania 2020.](https://raw.githubusercontent.com/TrackmaniaRL/TrackmaniaRL/v1.5.1/docs/assets/trackmaniarl-cover.jpg)](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/)
 
-[Watch the replay](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/#demo) · [Python quickstart](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/python-quickstart.md) · [Game setup](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/quickstart.md) · [Documentation](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/README.md) · [PyPI](https://pypi.org/project/TrackmaniaRL/)
+[Watch the replay](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/#demo) · [Python quickstart](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/python-quickstart.md) · [Game setup](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/quickstart.md) · [Documentation](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/README.md) · [PyPI](https://pypi.org/project/TrackmaniaRL/)
 
 **TrackmaniaRL** is a Python library for training and evaluating reinforcement learning agents in Trackmania 2020. Train from recorded laps or let an agent learn by driving. Swap the learner, keep the same map and compare every attempt.
 
@@ -17,7 +17,7 @@ These results cover one training seed per algorithm on one map, using earlier re
 Start in a fresh **Python 3.12** environment with [CPU PyTorch](https://pytorch.org/get-started/locally/). This example runs without the game, map files or a GPU.
 
 ```bash
-python -m pip install trackmaniarl==1.5.0
+python -m pip install trackmaniarl==1.5.1
 ```
 
 The agent learns to pick the lit position out of three. Compare the same network before training and after loading the saved policy.
@@ -34,19 +34,19 @@ agent = load_policy(run.policy_path)
 print(evaluate(agent, CueEnvironment()))
 ```
 
-With the default seed the trained agent scores **24/24 after 192 transitions**. [Change the reward](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/python-quickstart.md), [replace the encoder](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/examples/custom_model.py) or [resume from a checkpoint](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/examples/game_free.py).
+With the default seed the trained agent scores **24/24 after 192 transitions**. [Change the reward](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/python-quickstart.md), [replace the encoder](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/examples/custom_model.py) or [resume from a checkpoint](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/examples/game_free.py).
 
 ## From road geometry to steering
 
-[![QR-DQN lap with road geometry and a virtual gamepad showing steering, braking and throttle.](https://cdn.jsdelivr.net/gh/TrackmaniaRL/TrackmaniaRL@943a7c722d7467d2081a81ebbab9b26e9b027f72/docs/assets/trackmaniarl-corner.gif)](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/#driver)
+[![QR-DQN lap with road geometry and a virtual gamepad showing steering, braking and throttle.](https://raw.githubusercontent.com/TrackmaniaRL/TrackmaniaRL/v1.5.1/docs/assets/trackmaniarl-corner.gif)](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/#driver)
 
 QR-DQN scores 78 moves every 50 ms. The virtual gamepad reconstructs each command from the replay. Watch the first left turn at 3.5 s, when the driver holds both triggers at full left lock.
 
-[Inspect the 78 action scores](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/#driver) · [Model architecture](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/architecture.md#composed-value-model)
+[Inspect the 78 action scores](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/#driver) · [Model architecture](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/architecture.md#composed-value-model)
 
 ## Drive in Trackmania 2020
 
-Install [uv](https://docs.astral.sh/uv/) and follow the [game setup guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/quickstart.md) for Openplanet, map boundaries and your first run.
+Install [uv](https://docs.astral.sh/uv/) and follow the [game setup guide](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/quickstart.md) for Openplanet, map boundaries and your first run.
 
 On Windows, `uv sync` may install or repair the system-wide ViGEmBus driver. Add `--control keyboard` to the first command to skip that dependency. For CPU training, add `--device cpu`.
 
@@ -56,18 +56,18 @@ cd my-agent
 uv sync
 ```
 
-Desktop Linux game support through Proton is experimental. WSL cannot host the game. The [Linux headless backend](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/headless-full-qr.md) requires separate native assets.
+Desktop Linux game support through Proton is experimental. WSL cannot host the game. The [Linux headless backend](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/headless-full-qr.md) requires separate native assets.
 
 ## Choose a workflow
 
 | Goal | Guides |
 | --- | --- |
-| Train on your map | [Map configuration](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/examples/own-map.yaml) · [QR-DQN and IQN](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/graph-recipes.md) |
-| Learn from recordings | [Imitation learning](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/imitation-learning.md) · [Camera observations](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/vision.md) |
-| Change the learner | [Algorithms](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/algorithms.md) · [Public API](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/public-api.md) · [Configuration](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/configuration.md) |
-| Scale a run | [Distributed actors](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/distributed-setup.md) · [Performance](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/performance.md) |
-| Check compatibility | [Support matrix](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/docs/support-status.md) · [Troubleshooting](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/docs/troubleshooting.md) |
+| Train on your map | [Map configuration](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/examples/own-map.yaml) · [QR-DQN and IQN](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/graph-recipes.md) |
+| Learn from recordings | [Imitation learning](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/imitation-learning.md) · [Camera observations](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/vision.md) |
+| Change the learner | [Algorithms](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/algorithms.md) · [Public API](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/public-api.md) · [Configuration](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/configuration.md) |
+| Scale a run | [Distributed actors](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/distributed-setup.md) · [Performance](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/performance.md) |
+| Check compatibility | [Support matrix](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/docs/support-status.md) · [Troubleshooting](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/docs/troubleshooting.md) |
 
-[Examples](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/examples/README.md) · [Development](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/development.md) · [Contributing](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/CONTRIBUTING.md) · [Releases](https://github.com/TrackmaniaRL/TrackmaniaRL/releases/latest)
+[Examples](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/examples/README.md) · [Development](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/readme/development.md) · [Contributing](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/CONTRIBUTING.md) · [Releases](https://github.com/TrackmaniaRL/TrackmaniaRL/releases/latest)
 
-TrackmaniaRL grew out of TMRL and is distributed under the [MIT license](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/LICENSE). See [NOTICE](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/NOTICE) for attribution. This project is independent of Ubisoft and Nadeo.
+TrackmaniaRL grew out of TMRL and is distributed under the [MIT license](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/LICENSE). See [NOTICE](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/NOTICE) for attribution. This project is independent of Ubisoft and Nadeo.
