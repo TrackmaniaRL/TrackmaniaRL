@@ -1,4 +1,4 @@
-[![TrackmaniaRL. Reinforcement learning for Trackmania 2020.](https://cdn.jsdelivr.net/gh/TrackmaniaRL/TrackmaniaRL@54102db46c1fa022f447a2e2da87acf7d327f26c/docs/assets/trackmaniarl-cover.jpg)](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/)
+[![TrackmaniaRL. Reinforcement learning for Trackmania 2020.](https://cdn.jsdelivr.net/gh/TrackmaniaRL/TrackmaniaRL@943a7c722d7467d2081a81ebbab9b26e9b027f72/docs/assets/trackmaniarl-cover.jpg)](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/)
 
 [Watch the replay](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/#demo) · [Python quickstart](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/python-quickstart.md) · [Game setup](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/quickstart.md) · [Documentation](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/README.md) · [PyPI](https://pypi.org/project/TrackmaniaRL/)
 
@@ -38,9 +38,9 @@ With the default seed the trained agent scores **24/24 after 192 transitions**. 
 
 ## From road geometry to steering
 
-[![QR-DQN turns left while the road points, steering, throttle and brake update alongside the replay.](https://cdn.jsdelivr.net/gh/TrackmaniaRL/TrackmaniaRL@54102db46c1fa022f447a2e2da87acf7d327f26c/docs/assets/trackmaniarl-corner.gif)](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/#driver)
+[![QR-DQN lap with road geometry and a virtual gamepad showing steering, braking and throttle.](https://cdn.jsdelivr.net/gh/TrackmaniaRL/TrackmaniaRL@943a7c722d7467d2081a81ebbab9b26e9b027f72/docs/assets/trackmaniarl-corner.gif)](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/#driver)
 
-Watch the first left turn at **⅔ speed**. QR-DQN reads 44 points on each of three road lines and scores 78 moves every 50 ms. At full left lock, it briefly applies throttle and brake together.
+QR-DQN scores 78 moves every 50 ms. The virtual gamepad reconstructs each command from the replay. Watch the first left turn at 3.5 s, when the driver holds both triggers at full left lock.
 
 [Inspect the 78 action scores](https://trackmaniarl-portfolio-v7.kubston20004.chatgpt.site/#driver) · [Model architecture](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.0/readme/architecture.md#composed-value-model)
 
