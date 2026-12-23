@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.2
+
+- Point the README and PyPI homepage to the [interactive portfolio](https://trackmaniarl.github.io/TrackmaniaRL/).
+- Link the training curves, reward comparison and lap telemetry. Distinguish the recorded QR-DQN lap from the fastest IQN test lap.
+- This release updates documentation and metadata only. Library code, dependencies and checkpoint formats are unchanged.
+
 ## 1.5.1
 
 - Refresh the GitHub and PyPI overview with a recorded QR-DQN corner,

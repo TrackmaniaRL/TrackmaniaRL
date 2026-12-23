@@ -1,4 +1,4 @@
-# Support status for 1.5.1
+# Support status for 1.5.2
 
 Use the [algorithm matrix](../readme/algorithms.md) to choose a compatible
 learner, replay store and model. The [release checklist](../readme/development.md#release-checklist)

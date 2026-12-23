@@ -4,18 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "TrackmaniaRL"
-version = "1.5.1"
-description = "Reinforcement-learning library for training agents in Trackmania 2020"
+version = "1.5.2"
+description = "Python library for training and evaluating reinforcement learning agents in Trackmania 2020 with PyTorch."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Jakub Szulc" }]
 keywords = [
     "reinforcement learning",
-    "robot learning",
     "trackmania",
-    "self driving",
-    "roborace",
+    "pytorch",
+    "imitation learning",
+    "racing",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -137,12 +137,12 @@ dev = [
 trackmaniarl = "trackmaniarl.__main__:entrypoint"
 
 [project.urls]
-Homepage = "https://github.com/TrackmaniaRL/TrackmaniaRL"
+Homepage = "https://trackmaniarl.github.io/TrackmaniaRL/"
 Repository = "https://github.com/TrackmaniaRL/TrackmaniaRL"
-Documentation = "https://github.com/TrackmaniaRL/TrackmaniaRL/tree/v1.5.1/readme"
+Documentation = "https://github.com/TrackmaniaRL/TrackmaniaRL/tree/v1.5.2/readme"
 Issues = "https://github.com/TrackmaniaRL/TrackmaniaRL/issues"
-Changelog = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/CHANGELOG.md"
-Security = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.1/SECURITY.md"
+Changelog = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/CHANGELOG.md"
+Security = "https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/SECURITY.md"
 
 [tool.setuptools.packages.find]
 where = ["."]

@@ -1,6 +1,6 @@
 # TrackmaniaRL SDK Guide
 
-For a first run with the 1.5.1 SDK, follow the [Python quickstart](python-quickstart.md).
+For a first run with the 1.5.2 SDK, follow the [Python quickstart](python-quickstart.md).
 The [public API guide](public-api.md) distinguishes supported imports and
 extension contracts from internal implementation and research tooling.
 

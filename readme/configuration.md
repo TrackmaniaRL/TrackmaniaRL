@@ -18,7 +18,7 @@ an immediate emergency stop with a 120-second learner grace period.
 An unclean shutdown returns an error. Remove an existing stop file
 before resuming. Check checkpoint completion before relying on it.
 
-A RunSpec YAML file is the public runtime configuration boundary in 1.5.1.
+A RunSpec YAML file is the public runtime configuration boundary in 1.5.2.
 Generated choices include `run.yaml`, `run-sac.yaml`, `run-redq.yaml`,
 `run-tqc.yaml`, `run-sd-sac.yaml`, `run-ppo.yaml`, `run-ppo-vision.yaml`
 and [two graph profiles](graph-recipes.md).
