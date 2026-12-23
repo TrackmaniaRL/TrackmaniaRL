@@ -1,0 +1,76 @@
+#diagnostics > summary {
+  cursor:pointer;
+  font-size:16px;
+  font-weight:530;
+  line-height:1.55;
+  letter-spacing:-.02em;
+  color:#17191c;
+  padding:12px 0;
+}
+#loss-chart {
+  color:#17191c;
+  padding:12px 0 6px;
+  font-size:15px;
+  line-height:1.55;
+  text-align:left;
+  font-variant-numeric:tabular-nums;
+}
+#loss-chart .dg-tools, #loss-chart label, #loss-chart .dg-read {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:10px 24px;
+}
+#loss-chart :focus-visible { outline:2px solid #637b12; outline-offset:3px }
+#loss-chart label { gap:10px; font-size:15px; color:#5e6369; font-weight:450 }
+#loss-chart select {
+  font:500 16px/1.35 Inter,Arial,sans-serif;
+  letter-spacing:-.02em;
+  color:#17191c;
+  background:white;
+  border:0;
+  border-bottom:1px solid #95999c;
+  border-radius:0;
+  cursor:pointer;
+  padding:8px 0;
+  min-width:106px;
+}
+#loss-chart .dg-tools label:last-child { margin-left:auto }
+#loss-chart input[type=range] {
+  flex:none;
+  appearance:auto;
+  width:118px;
+  height:30px;
+  margin:0;
+  background:transparent;
+  accent-color:#17191c;
+  cursor:pointer;
+}
+#loss-chart output { min-width:3.5ch; font:inherit; color:#17191c }
+#loss-chart p { margin:12px 0; color:#5e6369; font:inherit; line-height:1.55; letter-spacing:-.01em }
+#loss-chart .dg-blurb { font-size:16px; color:#34383c; max-width:76ch; margin-top:20px }
+#loss-chart .dg-canvas { margin:16px 0 4px; position:relative; touch-action:pan-y; user-select:none; cursor:crosshair }
+#loss-chart .dg-canvas svg { width:100%; height:auto; display:block; font:14px Inter,Arial,sans-serif; fill:#5e6369 }
+#loss-chart .dg-read { gap:6px 24px; padding:14px 0; margin:0; border-block:1px solid #e0e2e4; color:#5e6369; font-size:14px }
+#loss-chart .dg-read b { font-size:15px; font-weight:530; color:#17191c; margin-left:6px }
+#loss-chart .dg-legend { font-size:14px; color:#5e6369 }
+#loss-chart .dg-legend code { font:inherit; color:#17191c }
+#loss-chart .dg-legend strong { color:#8e4a1b; font-weight:520 }
+#loss-chart summary { cursor:pointer; font:500 15px/1.5 Inter,Arial,sans-serif; color:#17191c }
+#loss-chart details { margin:18px 0 0 }
+#loss-chart details p { max-width:76ch }
+#loss-chart a { color:#17191c; text-decoration:underline; text-underline-offset:3px }
+@media(max-width:850px) {
+  #loss-chart .dg-tools label:last-child { margin-left:0 }
+  #loss-chart .dg-tools { gap:10px 20px }
+}
+@media(max-width:540px) {
+  #loss-chart .dg-tools { display:grid; grid-template-columns:1fr 1fr; gap:12px 14px }
+  #loss-chart label { display:grid; gap:0 }
+  #loss-chart .dg-tools label:last-child { display:flex; grid-column:1/-1; gap:12px }
+  #loss-chart input[type=range] { width:100%; flex:1; min-width:0 }
+  #loss-chart .dg-read { gap:4px 14px }
+  #loss-chart .dg-read span:first-child { width:100% }
+  #loss-chart .dg-read b { font-size:14px; margin-left:2px }
+  #loss-chart .dg-canvas svg { font-size:12px }
+}
