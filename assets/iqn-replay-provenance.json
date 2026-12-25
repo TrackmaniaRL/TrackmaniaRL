@@ -34,5 +34,9 @@
   ],
   "activation_display_method": "Signed outputs clipped at each layer's 99th percentile of absolute value; 128 is zero.",
   "comparison": "Same historical human telemetry, IQN positions projected onto 501 points of original course, then interpolated. Official finish time used; final position is last measured position. The last raw observation was at 33.97s.",
-  "alignment": "Captured video and data from same lap; displayed clock verified within roughly 40ms at 10 and 20 seconds."
+  "alignment": "Captured video and data from same lap; displayed clock verified within roughly 40ms at 10 and 20 seconds.",
+  "published_video_duration_s": 34.22,
+  "published_hls_duration_s": 34.2,
+  "published_video_sha256": "2d50a760c077b83c856827776805f655b5e91c7655b35e3a37eebda4caf053ba",
+  "published_video_edit": "Stream-copy trim after the official finish but before the next race reset; final frame visibly shows 33.995 s."
 }

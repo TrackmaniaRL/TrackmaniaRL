@@ -244,3 +244,6 @@
 #learning-chart .lc-agents .isolate{font-weight:550;text-decoration:underline;text-underline-offset:3px}
 #learning-chart .lc-agents button:disabled{opacity:.5;cursor:default}
 @media(max-width:450px){.zoom-tools{font-size:12px;gap:8px}}
+
+.agent-choice-note{margin:8px 0 0;text-align:right;font-size:13px;color:#686e75;line-height:1.45}
+.phone .agent-choice-note{text-align:left}

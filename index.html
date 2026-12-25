@@ -15,21 +15,21 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/png" href="assets/trackmaniarl-avatar-square.png">
-<link rel="stylesheet" href="base.css?v=15.0"><link rel="stylesheet" href="article.css?v=15.0"><link rel="stylesheet" href="learning.css?v=15.0"><link rel="stylesheet" href="diagnostics.css?v=15.0">
-<link rel="stylesheet" href="system.css?v=15.0"><link rel="stylesheet" href="story.css?v=15.0">
+<link rel="stylesheet" href="base.css?v=15.1"><link rel="stylesheet" href="article.css?v=15.1"><link rel="stylesheet" href="learning.css?v=15.1"><link rel="stylesheet" href="diagnostics.css?v=15.1">
+<link rel="stylesheet" href="system.css?v=15.1"><link rel="stylesheet" href="story.css?v=15.1">
 <script>
 window.phoneLayout=matchMedia('(max-width:760px), (pointer:coarse) and (max-width:960px) and (max-height:540px)');
 const setLayout=()=>document.documentElement.classList.toggle('phone',phoneLayout.matches);
 setLayout();phoneLayout.addEventListener('change',setLayout);
 </script>
-<script src="view.js?v=15.0" defer></script>
-<script src="assets/lap-data.js?v=15.0" defer></script><script src="replay.js?v=15.0" defer></script>
-<script src="network.js?v=15.0" defer></script><script src="gamepad.js?v=15.0" defer></script><script src="journey.js?v=15.0" defer></script><script src="zoom.js?v=15.0" defer></script><script src="article.js?v=15.0" defer></script><script src="learning.js?v=15.0" defer></script><script src="diagnostics.js?v=15.0" defer></script>
-<script src="system.js?v=15.0" defer></script><script src="story.js?v=15.0" defer></script>
-<link rel="stylesheet" href="study.css?v=15.0">
-<script src="study.js?v=15.0" defer></script>
-<link rel="stylesheet" href="mobile.css?v=15.0">
-<script src="mobile.js?v=15.0" defer></script>
+<script src="view.js?v=15.1" defer></script>
+<script src="assets/lap-data.js?v=15.1" defer></script><script src="replay.js?v=15.1" defer></script>
+<script src="network.js?v=15.1" defer></script><script src="gamepad.js?v=15.1" defer></script><script src="journey.js?v=15.1" defer></script><script src="zoom.js?v=15.1" defer></script><script src="article.js?v=15.1" defer></script><script src="learning.js?v=15.1" defer></script><script src="diagnostics.js?v=15.1" defer></script>
+<script src="system.js?v=15.1" defer></script><script src="story.js?v=15.1" defer></script>
+<link rel="stylesheet" href="study.css?v=15.1">
+<script src="study.js?v=15.1" defer></script>
+<link rel="stylesheet" href="mobile.css?v=15.1">
+<script src="mobile.js?v=15.1" defer></script>
 </head>
 <body id="top">
 <a class="skip" href="#start">Skip the replay</a>
@@ -45,7 +45,7 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
 </div>
 <div class="story"><figure class="wide" id="demo">
 <div class="screen" data-step="0">
-<div class="game"><video data-src="assets/iqn-33.995.mp4" data-playlist="assets/drive-iqn/index.m3u8" poster="assets/iqn-start.jpg" aria-label="Recorded IQN drive" playsinline muted loop preload="none"></video>
+<div class="game"><video data-src="assets/iqn-33.995.mp4?v=15.1" data-playlist="assets/drive-iqn/index-finish.m3u8" poster="assets/iqn-start.jpg" aria-label="Recorded IQN drive" playsinline muted loop preload="none"></video>
 <svg class="outline" aria-label="TMRL-TEST circuit" role="img" viewBox="0 0 568 440"><path class="circuit" stroke="white" stroke-width="13" fill="none" stroke-linecap="round"/><circle id="liveCar" cx="252" cy="221.4" r="27" stroke="#15171a" stroke-width="10" fill="#c5f336"/></svg>
 </div>
 <div class="road">
@@ -54,7 +54,7 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
 <div class="layer" hidden><canvas id="pad" width="1120" height="720" role="img" aria-label="Recorded steering and pedal commands"></canvas></div>
 <div class="shutter" aria-hidden="true"></div></div>
 </div>
-<div class="controls"><button class="play" aria-label="Play drive"></button><button class="restart" aria-label="Restart drive"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg></button><output></output><input type="range" min="0" max="35.2" value="0" step=".01" aria-label="Drive position"><button class="sound" aria-label="Unmute game sound" aria-pressed="false">Sound off</button><button class="speed" aria-label="Playback speed">1×</button><button class="expand" aria-label="Full screen"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button></div>
+<div class="controls"><button class="play" aria-label="Play drive"></button><button class="restart" aria-label="Restart drive"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg></button><output></output><input type="range" min="0" max="34.2" value="0" step=".01" aria-label="Drive position"><button class="sound" aria-label="Unmute game sound" aria-pressed="false">Sound off</button><button class="speed" aria-label="Playback speed">1×</button><button class="expand" aria-label="Full screen"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button></div>
 <div id="steps" role="group" aria-label="Explore the agent">
 <button aria-pressed="true">Replay</button><button aria-pressed="false">Road</button><button aria-pressed="false">Network</button><button aria-pressed="false">Controls</button>
 </div>
@@ -107,16 +107,17 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
 <button data-step="57"><time>2.87 s</time>Turn-in</button><button data-step="60" aria-pressed="true"><time>3.02 s</time>Both pedals</button><button data-step="170"><time>8.62 s</time>Brake tap</button><button data-step="670"><time>33.62 s</time>Final turn</button>
 </div>
 <div class="split">
-<video data-src="assets/iqn-33.995.mp4" data-playlist="assets/drive-iqn/index.m3u8" data-poster="assets/iqn-start.jpg" muted playsinline preload="none" aria-label="IQN test lap"></video>
+<video data-src="assets/iqn-33.995.mp4?v=15.1" data-playlist="assets/drive-iqn/index-finish.m3u8" data-poster="assets/iqn-start.jpg" muted playsinline preload="none" aria-label="IQN test lap"></video>
 <div class="actions"><div class="row"><div class="toggle score-mode" role="group" aria-label="Score display"><button data-score="q" aria-pressed="true">Q-value</button><button data-score="diff" aria-pressed="false">Gap to best</button></div><small id="number"></small></div>
 <div class="matrix"><div class="pedals"><span>Coast</span><span>Brake</span><span>Tap brake</span><span>Gas</span><span>Both pedals</span><span>Gas and tap</span></div><div id="cells"></div>
 <div class="direction"><button id="steerLeft" aria-label="Select one steering position to the left">‹</button><span>Left</span><span>Straight</span><span>Right</span><button id="steerRight" aria-label="Select one steering position to the right">›</button></div></div>
 <div id="pedalKey" role="group" aria-label="Pedal combination"></div><button id="enlarge-actions" class="phone-only">Enlarge action grid</button><div id="q-range"></div><div class="row read"><span id="choice"></span><strong id="score"></strong></div>
 </div></div>
-<div class="controls"><button class="play" aria-label="Play decision recording"></button><button id="prev" aria-label="Previous decision">‹</button><button id="next" aria-label="Next decision">›</button><output></output><input type="range" aria-label="Inspect the lap" min="0" max="35.2" step=".01" value="3.04"><button class="sound" aria-label="Unmute game sound" aria-pressed="false">Sound off</button><button id="follow">Follow agent</button></div>
+<div class="controls"><button class="play" aria-label="Play decision recording"></button><button id="prev" aria-label="Previous decision">‹</button><button id="next" aria-label="Next decision">›</button><output></output><input type="range" aria-label="Inspect the lap" min="0" max="34.2" step=".01" value="3.04"><button class="sound" aria-label="Unmute game sound" aria-pressed="false">Sound off</button><button id="follow" aria-label="Show the action chosen by IQN">Agent’s choice</button></div>
+<p class="agent-choice-note">Agent&rsquo;s choice returns to the move IQN selected at that decision.</p>
 <div id="decisionNote" aria-live="polite"></div><a id="backToLines" hidden href="#lines">Back to lap comparison</a>
 <figcaption>Lime marks the agent’s move. Darker squares score higher. <button class="hint" popovertarget="scale-help">How the scale works</button></figcaption>
-<div popover id="scale-help">Select a square to compare moves. The Q-value scale adjusts at each decision. “Gap to best” uses a fixed scale so you can compare decisions.</div>
+<div popover id="scale-help">Select a square to compare moves. The Q-value scale adjusts at each decision. “Gap to best” shows Q(action) minus the highest Q-value at that decision. Zero is the highest-scoring action; negative values mean lower expected future reward, not a time gap. The scale is fixed for comparison.</div>
 </figure>
 <div class="text method-note">
 <p>The agent chose its highest-rated move every time, across all 678 decisions. For nine steps in a row, that meant holding down both the throttle and the brake.</p>
