@@ -361,3 +361,8 @@ html:not(.phone) #telemetryCharts{display:contents}
  .phone #lines .t-controls [data-pos]{font-size:13px;padding-inline:4px}
  .phone #learning-chart button.compare-series{font-size:13px}
 }
+
+.phone #demo .screen[data-step="0"]{height:auto;aspect-ratio:43/18;min-height:0}
+.phone #demo:fullscreen .screen[data-step="0"]{height:calc(100dvh - 210px);aspect-ratio:auto}
+.phone #demo .controls .sound,.phone #inspect .controls .sound{min-width:53px;font-size:11px}
+.phone #inspect .footage{aspect-ratio:43/18}

@@ -310,3 +310,11 @@ select,option{font-family:inherit}
 #switchpoint,#checkpoints,#learning-chart,.telemetry,#system,#quickstart,#lines,#inspect,#ranking,#rewards,#headToHead,#augment,#algorithms,#demo{scroll-margin-top:78px}
 .phone #times .tab span:first-child{gap:4px}
 .phone #times .tab span:first-child:before{width:8px;height:8px}
+
+/* Native ultrawide IQN capture with explicit opt-in audio. */
+#demo .screen[data-step="0"]{aspect-ratio:43/18}
+#demo .screen[data-step="0"] video{object-fit:contain;object-position:center}
+#inspect .footage{aspect-ratio:43/18}
+#demo .controls .sound,#inspect .controls .sound{font-size:12px;white-space:nowrap;min-width:61px}
+.sound[aria-pressed="true"]{color:#668018}
+@media(min-width:761px){#demo:fullscreen .screen[data-step="0"]{aspect-ratio:auto}}

@@ -20,7 +20,7 @@
   ctx.clearRect(0,0,460,292);
   if(!bytes){if(!loading)load();label(failed?'Network data unavailable':'Loading network activity…',230,146);return}
   const offset=frameIds.get(f)*1536;
-  ['Road GNN','Conv1D*','Car','Context','Block 1','Block 2','Block 3','Block 4'].forEach((name,l)=>{
+  ['Road Conv1D','Car','Context','Recovery','Block 1','Block 2','Block 3','Block 4'].forEach((name,l)=>{
    const x=68+(l%4)*108,y=l<4?20:115;
    label(name,x,y);
    for(let j=0;j<192;j++){
@@ -42,12 +42,12 @@
   label('Chosen action',337,209);
   label(f.steer?Math.round(Math.abs(f.steer)*100)+'% '+(f.steer<0?'left':'right'):'Straight',337,244,24,'#c6ef42',550);
   label(['Coast','Brake','Tap brake','Gas','Gas + brake','Gas + tap'][f.action%6],337,270,17);
-  canvas.setAttribute('aria-label','QR-DQN, four inputs, four SimBaV2 blocks, selected action '+(f.action+1)+' of 78');
+  canvas.setAttribute('aria-label','IQN, four captured feature branches, four SimBaV2 blocks, selected action '+(f.action+1)+' of 78');
  }
  window.drawNetwork=draw;
  function load(){
  loading=true;
- fetch('assets/network.bin').then(r=>r.arrayBuffer()).then(buf=>{
+ fetch('assets/network.bin?v=15.0').then(r=>r.arrayBuffer()).then(buf=>{
   if(buf.byteLength!==frameIds.size*1536)throw Error('Missing activations');
   bytes=new Uint8Array(buf);if(current)draw(current);
  }).catch(()=>{failed=true;draw(current)});

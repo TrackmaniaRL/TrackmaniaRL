@@ -147,12 +147,12 @@
  const slider=$('#t-slider'),chart=$('#t-chart'),plot=$('#t-plot');
  let data;
  try{
-  const response=await fetch('assets/telemetry.csv');
+  const response=await fetch('assets/telemetry.csv?v=15.0');
   if(!response.ok)throw Error('Missing data');
   data=(await response.text()).trim().split(/\r?\n/).slice(1).map(row=>row.split(',').slice(1).map(Number));
   if(data.length!==501||data.some(r=>r.length!==14||!r.every(Number.isFinite)))throw Error('Bad data');
  }catch{
-  $('.telemetry').innerHTML='<a href="assets/telemetry.csv" download>Download the lap data</a>';
+  $('.telemetry').innerHTML='<a href="assets/telemetry.csv?v=15.0" download>Download the lap data</a>';
   $('figcaption').hidden=true;return;
  }
  const path=(values,j=0)=>'M'+values.map(p=>p[j]+','+p[j+1]).join(' ');
@@ -202,7 +202,7 @@
   const levels=win.zoomed?zoomTicks(win.ymin,win.ymax,4):speed?[0,100,200,300]:[0,.5,1,1.5,2];
   const ticks=win.zoomed?zoomTicks(from,to,compact?3:7):analysis?(compact?[0,25,50,75,100]:[0,10,20,30,40,50,60,70,80,90,100]):compact?[0,9,18,27,36]:[0,4,8,12,16,20,24,28,32,36];
   chart.setAttribute('viewBox','0 0 '+width+' '+h);
-  chart.setAttribute('aria-label',(speed?'Speeds in kilometres per hour':'QR-DQN lead in seconds')+(analysis?' by course progress':' by elapsed time'));
+  chart.setAttribute('aria-label',(speed?'Speeds in kilometres per hour':'IQN lead in seconds')+(analysis?' by course progress':' by elapsed time'));
   chart.style.height=h+'px';
   const traces=speed?[[white,r=>r[5],r=>r[4]],[lime,r=>r[9],r=>r[8]]]:[[lime,r=>r[4]-r[8],r=>Math.max(r[4],r[8])]];
   const curve=(fn,time)=>'M'+data.map((r,i)=>x(analysis?i/5:time(r)).toFixed(2)+','+y(fn(r)).toFixed(2)).join(' ');
@@ -241,20 +241,20 @@
   slider.value=index;
   seek.max=raceEnd();seek.value=index;
   seek.style.setProperty('--p',100*index/raceEnd()+'%');
-  $('#t-leader').textContent=arrived?'Final margin':Math.abs(lead)<.0005?'Level':lead>0?'QR-DQN leads by':'I lead by';
+  $('#t-leader').textContent=arrived?'Final margin':Math.abs(lead)<.0005?'Level':lead>0?'IQN leads by':'I lead by';
   $('#t-gap').textContent=(arrived?end-finish:Math.abs(lead)).toFixed(3);
   $('#t-progress').textContent=analysis?index.toFixed(1)+'%':index.toFixed(3)+' s';
   $('#lapTime').textContent=analysis?index.toFixed(1)+'%':index.toFixed(2)+' s';
   seek.setAttribute('aria-valuetext',$('#t-progress').textContent);
-  read.innerHTML=view==='gap'?'<span>Gap at shared distance</span><b>'+(lead>0?'+':'')+lead.toFixed(3)+' s</b>':'<span>My lap '+(done?'Finished':Math.round(a[5])+' km/h')+'</span><span>QR-DQN '+(arrived?'Finished':Math.round(b[9])+' km/h')+'</span>';
+  read.innerHTML=view==='gap'?'<span>Gap at shared distance</span><b>'+(lead>0?'+':'')+lead.toFixed(3)+' s</b>':'<span>My lap '+(done?'Finished':Math.round(a[5])+' km/h')+'</span><span>IQN '+(arrived?'Finished':Math.round(b[9])+' km/h')+'</span>';
   $('#h-speed').textContent=done?'Finished':Math.round(a[5]);
   $('#q-speed').textContent=arrived?'Finished':Math.round(b[9]);
   $('#h-speed + span').hidden=done; $('#q-speed + span').hidden=arrived;
   $('#h-time').textContent=done?'36.035 s ✓':analysis?a[4].toFixed(3)+' s':(h.pos/5).toFixed(1)+'%';
-  $('#q-time').textContent=arrived?'34.228 s ✓':analysis?b[8].toFixed(3)+' s':(q.pos/5).toFixed(1)+'%';
+  $('#q-time').textContent=arrived?'33.995 s ✓':analysis?b[8].toFixed(3)+' s':(q.pos/5).toFixed(1)+'%';
   const diff=Math.round(b[9]-a[5]);
-  $('#speed-diff').textContent=arrived?(done?'Both finished':'QR-DQN finished'):!diff?'Equal speed':(diff>0?'QR-DQN':'My lap')+' +'+Math.abs(diff)+' km/h';
-  slider.setAttribute('aria-valuetext',$('#t-progress').textContent+', human '+$('#h-time').textContent+', QR-DQN '+$('#q-time').textContent);
+  $('#speed-diff').textContent=arrived?(done?'Both finished':'IQN finished'):!diff?'Equal speed':(diff>0?'IQN':'My lap')+' +'+Math.abs(diff)+' km/h';
+  slider.setAttribute('aria-valuetext',$('#t-progress').textContent+', human '+$('#h-time').textContent+', IQN '+$('#q-time').textContent);
   const cx=(a[2]+b[6])/2,cy=(a[3]+b[7])/2;
   const bounds=$('#detail').getBoundingClientRect();
   const aspect=bounds.height?bounds.width/bounds.height:116/96;
@@ -300,7 +300,7 @@
   all('[data-sync]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.sync===mode)));
   $('[data-pos="500"]').hidden=analysis;
   slider.setAttribute('aria-label',analysis?'Course progress in percent':'Race clock in seconds');
-   $('#t-context').textContent=analysis?'Entry and Exit mark 80% and 85% of the course. A positive gap puts QR-DQN ahead.':'The gap compares arrival times at the last shared point. Once QR-DQN finishes, the gap shows the final margin.';
+   $('#t-context').textContent=analysis?'Entry and Exit mark 80% and 85% of the course. A positive gap puts IQN ahead.':'The gap compares arrival times at the last shared point. Once IQN finishes, the gap shows the final margin.';
   drawChart();
  }
  all('[data-sync]').forEach(b=>b.onclick=()=>{switchMode(b.dataset.sync);viewState.save('lines',{sync:b.dataset.sync,point:null})});

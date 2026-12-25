@@ -1,0 +1,38 @@
+{
+  "algorithm": "IQN",
+  "map_uid": "oqIJ5rQDRrNwLPTh9H2p_W4tLof",
+  "checkpoint_sha256": "c288cfd887a91c835ec06c4afdf585c5fdee6c191f6dee29f59689bf80ef1beb",
+  "in_game_finish_s": 33.995,
+  "telemetry_finish_s": 34.0,
+  "decision_count": 678,
+  "capture_resolution": [
+    3440,
+    1440
+  ],
+  "fps": 60,
+  "recording_duration_s": 35.2,
+  "source_video_sha256": "cc2e7feea9e0607ef18d78c8e5d43979e43233625660a2f0c001a75a8bba5a42",
+  "network_display_layers": [
+    "encoder.track_conv",
+    "encoder.physics_proj",
+    "encoder.context_adapter",
+    "encoder.recovery_adapter",
+    "encoder.backbone.blocks.0",
+    "encoder.backbone.blocks.1",
+    "encoder.backbone.blocks.2",
+    "encoder.backbone.blocks.3"
+  ],
+  "activation_display_scales": [
+    0.41428932547569275,
+    0.4979677200317383,
+    23.205833435058594,
+    3.3570828437805176,
+    0.29104185104370117,
+    0.3061962127685547,
+    0.34862008690834045,
+    0.13310742378234863
+  ],
+  "activation_display_method": "Signed outputs clipped at each layer's 99th percentile of absolute value; 128 is zero.",
+  "comparison": "Same historical human telemetry, IQN positions projected onto 501 points of original course, then interpolated. Official finish time used; final position is last measured position. The last raw observation was at 33.97s.",
+  "alignment": "Captured video and data from same lap; displayed clock verified within roughly 40ms at 10 and 20 seconds."
+}

@@ -15,21 +15,21 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/png" href="assets/trackmaniarl-avatar-square.png">
-<link rel="stylesheet" href="base.css?v=14.0"><link rel="stylesheet" href="article.css?v=14.0"><link rel="stylesheet" href="learning.css?v=14.0"><link rel="stylesheet" href="diagnostics.css?v=14.0">
-<link rel="stylesheet" href="system.css?v=14.0"><link rel="stylesheet" href="story.css?v=14.0">
+<link rel="stylesheet" href="base.css?v=15.0"><link rel="stylesheet" href="article.css?v=15.0"><link rel="stylesheet" href="learning.css?v=15.0"><link rel="stylesheet" href="diagnostics.css?v=15.0">
+<link rel="stylesheet" href="system.css?v=15.0"><link rel="stylesheet" href="story.css?v=15.0">
 <script>
 window.phoneLayout=matchMedia('(max-width:760px), (pointer:coarse) and (max-width:960px) and (max-height:540px)');
 const setLayout=()=>document.documentElement.classList.toggle('phone',phoneLayout.matches);
 setLayout();phoneLayout.addEventListener('change',setLayout);
 </script>
-<script src="view.js?v=14.0" defer></script>
-<script src="assets/lap-data.js" defer></script><script src="replay.js?v=14.0" defer></script>
-<script src="network.js?v=14.0" defer></script><script src="gamepad.js?v=14.0" defer></script><script src="journey.js?v=14.0" defer></script><script src="zoom.js?v=14.0" defer></script><script src="article.js?v=14.0" defer></script><script src="learning.js?v=14.0" defer></script><script src="diagnostics.js?v=14.0" defer></script>
-<script src="system.js?v=14.0" defer></script><script src="story.js?v=14.0" defer></script>
-<link rel="stylesheet" href="study.css?v=14.0">
-<script src="study.js?v=14.0" defer></script>
-<link rel="stylesheet" href="mobile.css?v=14.0">
-<script src="mobile.js?v=14.0" defer></script>
+<script src="view.js?v=15.0" defer></script>
+<script src="assets/lap-data.js?v=15.0" defer></script><script src="replay.js?v=15.0" defer></script>
+<script src="network.js?v=15.0" defer></script><script src="gamepad.js?v=15.0" defer></script><script src="journey.js?v=15.0" defer></script><script src="zoom.js?v=15.0" defer></script><script src="article.js?v=15.0" defer></script><script src="learning.js?v=15.0" defer></script><script src="diagnostics.js?v=15.0" defer></script>
+<script src="system.js?v=15.0" defer></script><script src="story.js?v=15.0" defer></script>
+<link rel="stylesheet" href="study.css?v=15.0">
+<script src="study.js?v=15.0" defer></script>
+<link rel="stylesheet" href="mobile.css?v=15.0">
+<script src="mobile.js?v=15.0" defer></script>
 </head>
 <body id="top">
 <a class="skip" href="#start">Skip the replay</a>
@@ -45,24 +45,24 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
 </div>
 <div class="story"><figure class="wide" id="demo">
 <div class="screen" data-step="0">
-<div class="game"><video data-src="assets/study.mp4" poster="assets/start-frame.jpg" aria-label="Recorded QR-DQN drive" playsinline muted loop preload="none"></video>
+<div class="game"><video data-src="assets/iqn-33.995.mp4" data-playlist="assets/drive-iqn/index.m3u8" poster="assets/iqn-start.jpg" aria-label="Recorded IQN drive" playsinline muted loop preload="none"></video>
 <svg class="outline" aria-label="TMRL-TEST circuit" role="img" viewBox="0 0 568 440"><path class="circuit" stroke="white" stroke-width="13" fill="none" stroke-linecap="round"/><circle id="liveCar" cx="252" cy="221.4" r="27" stroke="#15171a" stroke-width="10" fill="#c5f336"/></svg>
 </div>
 <div class="road">
 <div class="layer"><span>Model input</span><svg id="map" viewBox="0 0 560 360" role="img" aria-label="Road edges and centre sampled ahead of the car"></svg><small id="turn"></small></div>
-<div class="layer" hidden><canvas id="signals" width="1380" height="876" role="img" aria-label="QR-DQN network activity"></canvas><button id="enlarge" aria-label="Enlarge network activity">Enlarge network</button></div>
+<div class="layer" hidden><canvas id="signals" width="1380" height="876" role="img" aria-label="IQN network activity"></canvas><button id="enlarge" aria-label="Enlarge network activity">Enlarge network</button></div>
 <div class="layer" hidden><canvas id="pad" width="1120" height="720" role="img" aria-label="Recorded steering and pedal commands"></canvas></div>
 <div class="shutter" aria-hidden="true"></div></div>
 </div>
-<div class="controls"><button class="play" aria-label="Play drive"></button><button class="restart" aria-label="Restart drive"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg></button><output></output><input type="range" min="0" max="34.4" value="0" step=".01" aria-label="Drive position"><button class="speed" aria-label="Playback speed">1×</button><button class="expand" aria-label="Full screen"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button></div>
+<div class="controls"><button class="play" aria-label="Play drive"></button><button class="restart" aria-label="Restart drive"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg></button><output></output><input type="range" min="0" max="35.2" value="0" step=".01" aria-label="Drive position"><button class="sound" aria-label="Unmute game sound" aria-pressed="false">Sound off</button><button class="speed" aria-label="Playback speed">1×</button><button class="expand" aria-label="Full screen"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button></div>
 <div id="steps" role="group" aria-label="Explore the agent">
 <button aria-pressed="true">Replay</button><button aria-pressed="false">Road</button><button aria-pressed="false">Network</button><button aria-pressed="false">Controls</button>
 </div>
 <figcaption>
-<span>QR-DQN completed this lap of TMRL-TEST in 34.228 seconds.</span>
+<span>IQN completed this live lap of TMRL-TEST in <strong>33.995 seconds</strong>. Recorded at native 3440 × 1440, 60 FPS with game audio.</span>
 <span hidden>The agent samples 44 points on each edge and 44 down the centre.</span>
-<span hidden>I reconstructed the Conv1D values. Lime is positive, blue is negative and white marks the top score.</span>
-<span hidden>I used the steering commands to reconstruct the stick position. LT brakes and RT accelerates.</span>
+<span hidden>These are the actual IQN activations captured during the filmed lap. Lime is positive, blue is negative and white marks the chosen action.</span>
+<span hidden>The controller shows the recorded action for each decision. LT brakes and RT accelerates.</span>
 </figcaption>
 </figure></div>
 <section id="start" class="text">
@@ -99,32 +99,32 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
 <section id="driver">
 <div class="text">
 <h2>Braking at full throttle</h2>
-<p>On the first left turn, QR-DQN kept the throttle wide open and hit the brakes for half a second.</p>
+<p>On the first left turn, IQN kept the throttle wide open and applied both pedals for nine consecutive decisions.</p>
 <p>During training, the agent sometimes picked a move at random. That may be how it discovered this combination. For this run, I logged the scores for all 78 possible moves at each step.</p>
 </div>
 <figure class="wide" id="inspect">
 <div id="moments" role="group" aria-label="Jump to a recorded decision">
-<button data-step="52"><time>3.00 s</time>Turn-in</button><button data-step="62" aria-pressed="true"><time>3.50 s</time>Both pedals</button><button data-step="142"><time>7.50 s</time>Brake tap</button><button data-step="670"><time>33.90 s</time>Final turn</button>
+<button data-step="57"><time>2.87 s</time>Turn-in</button><button data-step="60" aria-pressed="true"><time>3.02 s</time>Both pedals</button><button data-step="170"><time>8.62 s</time>Brake tap</button><button data-step="670"><time>33.62 s</time>Final turn</button>
 </div>
 <div class="split">
-<video data-src="assets/lap.mp4" data-poster="assets/start.webp" muted playsinline preload="none" aria-label="QR-DQN test lap"></video>
+<video data-src="assets/iqn-33.995.mp4" data-playlist="assets/drive-iqn/index.m3u8" data-poster="assets/iqn-start.jpg" muted playsinline preload="none" aria-label="IQN test lap"></video>
 <div class="actions"><div class="row"><div class="toggle score-mode" role="group" aria-label="Score display"><button data-score="q" aria-pressed="true">Q-value</button><button data-score="diff" aria-pressed="false">Gap to best</button></div><small id="number"></small></div>
 <div class="matrix"><div class="pedals"><span>Coast</span><span>Brake</span><span>Tap brake</span><span>Gas</span><span>Both pedals</span><span>Gas and tap</span></div><div id="cells"></div>
 <div class="direction"><button id="steerLeft" aria-label="Select one steering position to the left">‹</button><span>Left</span><span>Straight</span><span>Right</span><button id="steerRight" aria-label="Select one steering position to the right">›</button></div></div>
 <div id="pedalKey" role="group" aria-label="Pedal combination"></div><button id="enlarge-actions" class="phone-only">Enlarge action grid</button><div id="q-range"></div><div class="row read"><span id="choice"></span><strong id="score"></strong></div>
 </div></div>
-<div class="controls"><button class="play" aria-label="Play decision recording"></button><button id="prev" aria-label="Previous decision">‹</button><button id="next" aria-label="Next decision">›</button><output></output><input type="range" aria-label="Inspect the lap" min="0" max="36" step=".01" value="3.5"><button id="follow">Follow agent</button></div>
+<div class="controls"><button class="play" aria-label="Play decision recording"></button><button id="prev" aria-label="Previous decision">‹</button><button id="next" aria-label="Next decision">›</button><output></output><input type="range" aria-label="Inspect the lap" min="0" max="35.2" step=".01" value="3.04"><button class="sound" aria-label="Unmute game sound" aria-pressed="false">Sound off</button><button id="follow">Follow agent</button></div>
 <div id="decisionNote" aria-live="polite"></div><a id="backToLines" hidden href="#lines">Back to lap comparison</a>
 <figcaption>Lime marks the agent’s move. Darker squares score higher. <button class="hint" popovertarget="scale-help">How the scale works</button></figcaption>
 <div popover id="scale-help">Select a square to compare moves. The Q-value scale adjusts at each decision. “Gap to best” uses a fixed scale so you can compare decisions.</div>
 </figure>
 <div class="text method-note">
-<p>The agent chose its highest-rated move every time, across all 685 decisions. For ten steps in a row, that meant holding down both the throttle and the brake.</p>
-<p>At 3.50 seconds in the replay, I compared two moves with identical steering and throttle. The one with the brake on scored just 0.136 points higher. To see whether it saved time, I’d have to replay the corner from the same state without braking.</p>
+<p>The agent chose its highest-rated move every time, across all 678 decisions. For nine steps in a row, that meant holding down both the throttle and the brake.</p>
+<p>At 3.02 seconds in the replay, I compared two moves with identical steering and throttle. The one with the brake on scored just 0.307 points higher. To see whether it saved time, I’d have to replay the corner from the same state without braking.</p>
 <details><summary>How the scores work</summary>
-<p>Each square pairs one of 13 steering positions with one of six pedal combinations. QR-DQN scores the whole grid every 50 milliseconds.</p>
-<p>Four SimBaV2 blocks process the road and car data. For each move, the network predicts 64 quantiles of future discounted reward. Their average is the <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/trackmaniarl/models/heads/fixed_quantile.py">Q-value</a>, measured in reward points.</p>
-<p>The video starts before the race clock does. The colours show which parts of the network responded to the input. They can’t tell me what made the agent brake.</p></details></div>
+<p>Each square pairs one of 13 steering positions with one of six pedal combinations. IQN scores the whole grid approximately every 50 milliseconds.</p>
+<p>Four SimBaV2 blocks process the road and car data. For each move, the IQN head evaluates 32 quantiles of future discounted reward. Their average is the Q-value, measured in reward points.</p>
+<p>The colours show which parts of the network responded to the input. They cannot establish what caused the agent to brake. The displayed clock records 33.995 s; the telemetry clock rounds that to 34.00 s. <a href="assets/iqn-replay-provenance.json" download>Capture provenance</a>.</p></details></div>
 </section><section id="reward">
 <div class="text">
 <h2>Why the slower lap scored higher</h2>
@@ -278,12 +278,12 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
 <div id="paired">
 <div class="text">
 <h2>Where I lost time</h2>
-<p>I had telemetry for the opening replay and for one of my own laps, a little slower than my personal best. In one bend alone I lost seven tenths of a second.</p>
-<p>I entered the bend 26 km/h faster than QR-DQN. It took a tighter line. By the exit I was 14 km/h slower. Its lead grew from <strong>0.964 to 1.662 seconds</strong>. <button class="inline" id="analyseBend">Compare at equal distance</button></p>
+<p>I matched the telemetry from the opening IQN replay to one of my own laps, a little slower than my personal best. In this bend alone I lost about six tenths of a second.</p>
+<p>I entered the bend about 22 km/h faster than IQN. By the exit I was about 19 km/h slower. Its estimated lead grew from <strong>1.125 to 1.768 seconds</strong>. <button class="inline" id="analyseBend">Compare at equal distance</button></p>
 </div>
 <figure class="wide" id="lines">
 <div class="telemetry">
-  <div class="t-head"><h3>Racing lines</h3><div class="t-key"><span>My lap<b> 36.035 s</b></span><span>QR-DQN<b> 34.228 s</b></span></div></div>
+  <div class="t-head"><h3>Racing lines</h3><div class="t-key"><span>My lap<b> 36.035 s</b></span><span>IQN<b> 33.995 s</b></span></div></div>
   <div class="t-toolbar">
 <div class="toggle" role="group" aria-label="Synchronize cars by"><button data-sync="race" aria-pressed="true">By time</button><button data-sync="analysis" aria-pressed="false">By distance</button></div>
 <button aria-pressed="false" id="detailOnly">Enlarge map</button></div>
@@ -295,9 +295,9 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
     <circle id="h-pos" r="1.85"/><circle id="q-pos" r="1.85"/>
    </svg></div>
    <div class="t-summary">
-    <div class="t-lead"><div id="t-leader">QR-DQN leads by</div><b id="t-gap"></b><span> s</span><div id="speed-diff"></div></div>
+    <div class="t-lead"><div id="t-leader">IQN leads by</div><b id="t-gap"></b><span> s</span><div id="speed-diff"></div></div>
     <div class="t-vehicle"><div>My lap</div><b id="h-speed"></b><span> km/h</span><small id="h-time"></small></div>
-    <div class="t-vehicle"><div>QR-DQN</div><b id="q-speed"></b><span> km/h</span><small id="q-time"></small></div>
+    <div class="t-vehicle"><div>IQN</div><b id="q-speed"></b><span> km/h</span><small id="q-time"></small></div>
    </div>
   </div>
   <div class="t-axis"><div role="group" aria-label="Telemetry comparison"><button aria-pressed="true" data-view="speed">Speed (km/h)</button><button aria-pressed="false" data-view="gap">Gap (s)</button></div><span id="t-progress"></span></div>
@@ -306,21 +306,21 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
    <input type="range" min="0" max="36.035" step="0.001" value="28.182" id="t-slider" aria-label="Race clock in seconds">
   </div>
   <div class="t-controls"><button id="t-play" class="play" aria-label="Play both laps"></button><button id="rate" aria-label="Comparison playback speed">1×</button><div class="t-presets" role="group" aria-label="Jump to a position on the track">
-  <button data-pos="0">Start</button><button data-pos="400">Entry</button><button data-pos="408">Bend</button><button data-pos="425">Exit</button><button data-pos="500">QR-DQN finish</button><button data-pos="end">Finish</button></div></div>
+  <button data-pos="0">Start</button><button data-pos="400">Entry</button><button data-pos="408">Bend</button><button data-pos="425">Exit</button><button data-pos="500">IQN finish</button><button data-pos="end">Finish</button></div></div>
 </div>
 <figcaption><button class="hint" popovertarget="t-context">How to read the gap</button><span popover id="t-context"></span> <a id="inspectHere" href="#inspect">Replay this point</a></figcaption>
 </figure>
-<div class="text method-note"><details><summary>How I measured the gap</summary><p>I matched the laps at 501 points along the track. The gaps between the start and finish are estimates. QR-DQN’s last telemetry sample came 18 ms before it crossed the line. <a href="assets/telemetry.csv" download>Telemetry (CSV)</a></p></details></div>
+<div class="text method-note"><details><summary>How I measured the gap</summary><p>I matched the laps at 501 points along the track. The gaps between the start and finish are estimates. IQN's last raw telemetry sample came 25 ms before it crossed the line; the final point retains that measured position and uses the official finish time. <a href="assets/telemetry.csv" download>Telemetry (CSV)</a></p></details></div>
 </div>
 <div class="text">
 <h2 class="last" id="mirror">Mirroring the track</h2>
-<p>I flipped the track so every left turn became a right turn. Then I gave the QR-DQN agent from the opening replay three attempts on each version.</p>
+<p>I flipped the track so every left turn became a right turn. In a separate earlier experiment, I gave a QR-DQN agent three attempts on each version.</p>
 <div class="mirror"><div><svg viewBox="0 0 568 440" aria-hidden="true"><path class="circuit"/></svg><span>Original</span><b>3 of 3</b><small>34.287 s average</small></div><div><svg viewBox="0 0 568 440" aria-hidden="true"><path class="circuit" transform="translate(568 0) scale(-1 1)"/></svg><span>Mirrored</span><b>0 of 3</b><small>0.507% at best</small></div></div>
 <p>I expected trouble at the first corner. The car barely made it off the starting line. I put that down to <strong>overfitting</strong>. I’d trained it on just one track, without ever showing it a mirrored turn.</p>
 <h3 id="next-track">Training on mirrored turns</h3>
 <p>A horizontal flip would give me two training examples from each recorded turn. I’d mirror the road, reverse the steering and swap the left and right wheel data. The throttle and brake stay the same.</p>
 <figure id="augment">
-<div class="row"><h4>Steering through the bend</h4><div class="toggle" role="group" aria-label="Training observation"><button data-flip="0" aria-pressed="true">Original</button><button data-flip="1" aria-pressed="false">Mirrored</button></div></div>
+<div class="row"><h4>Steering through the bend (IQN replay)</h4><div class="toggle" role="group" aria-label="Training observation"><button data-flip="0" aria-pressed="true">Original</button><button data-flip="1" aria-pressed="false">Mirrored</button></div></div>
 <div class="aug-scene"><svg id="aug-road" viewBox="0 0 360 224" role="img"></svg><div id="aug-action" aria-live="polite"></div></div>
 <figcaption><a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/trackmaniarl/trackmania/imitation_learning/data/laps.py#L71-L191">Horizontal flips in the imitation learning code</a></figcaption></figure>
 <p class="next-lap">I’d test whether that augmentation helps by training with and without it, first on one track and then on several. On each unfamiliar track, I’d measure how far the car gets on its first attempt.</p>
