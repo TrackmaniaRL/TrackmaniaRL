@@ -1,12 +1,13 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Teaching an AI to race in Trackmania | Jakub Szulc</title>
-<meta name="description" content="I trained nine agents to beat my 35.20-second lap in Trackmania. Follow a car through a corner, inspect its decisions and compare all 270 in-game attempts.">
+<title>Teaching an AI to race in Trackmania by Jakub Szulc</title>
+<meta name="author" content="Jakub Szulc">
+<meta name="description" content="I built TrackmaniaRL, trained nine agents and gave each one 30 attempts to beat my best lap. Explore the telemetry, compare results and try the Python library.">
 <link rel="canonical" href="https://trackmaniarl.github.io/TrackmaniaRL/">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Teaching an AI to race in Trackmania">
-<meta property="og:description" content="My best lap took 35.20 seconds. The fastest agent I trained did it in 33.87. Here’s how I built TrackmaniaRL and tested nine drivers in the game.">
+<meta property="og:description" content="I built TrackmaniaRL to train nine agents to beat my 35.20-second lap in Trackmania. Four of them beat it on every attempt.">
 <meta property="og:url" content="https://trackmaniarl.github.io/TrackmaniaRL/">
 <meta property="og:image" content="https://trackmaniarl.github.io/TrackmaniaRL/assets/share.jpg">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
@@ -14,140 +15,121 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/png" href="assets/trackmaniarl-avatar-square.png">
-<link rel="stylesheet" href="base.css?v=8.0"><link rel="stylesheet" href="article.css?v=8.0"><link rel="stylesheet" href="learning.css?v=8.0"><link rel="stylesheet" href="diagnostics.css?v=8.0">
-<link rel="stylesheet" href="system.css?v=8.0"><link rel="stylesheet" href="story.css?v=8.0">
+<link rel="stylesheet" href="base.css?v=14.0"><link rel="stylesheet" href="article.css?v=14.0"><link rel="stylesheet" href="learning.css?v=14.0"><link rel="stylesheet" href="diagnostics.css?v=14.0">
+<link rel="stylesheet" href="system.css?v=14.0"><link rel="stylesheet" href="story.css?v=14.0">
 <script>
 window.phoneLayout=matchMedia('(max-width:760px), (pointer:coarse) and (max-width:960px) and (max-height:540px)');
 const setLayout=()=>document.documentElement.classList.toggle('phone',phoneLayout.matches);
 setLayout();phoneLayout.addEventListener('change',setLayout);
 </script>
-<script src="assets/lap-data.js" defer></script><script src="replay.js?v=8.0" defer></script>
-<script src="network.js?v=8.0" defer></script><script src="gamepad.js?v=8.0" defer></script><script src="journey.js?v=8.0" defer></script><script src="zoom.js?v=8.0" defer></script><script src="article.js?v=8.0" defer></script><script src="learning.js?v=8.0" defer></script><script src="diagnostics.js?v=8.0" defer></script>
-<script src="system.js?v=8.0" defer></script><script src="story.js?v=8.0" defer></script>
-<link rel="stylesheet" href="study.css?v=8.0">
-<script src="study.js?v=8.0" defer></script>
-<link rel="stylesheet" href="mobile.css?v=8.0">
-<script src="mobile.js?v=8.0" defer></script>
+<script src="view.js?v=14.0" defer></script>
+<script src="assets/lap-data.js" defer></script><script src="replay.js?v=14.0" defer></script>
+<script src="network.js?v=14.0" defer></script><script src="gamepad.js?v=14.0" defer></script><script src="journey.js?v=14.0" defer></script><script src="zoom.js?v=14.0" defer></script><script src="article.js?v=14.0" defer></script><script src="learning.js?v=14.0" defer></script><script src="diagnostics.js?v=14.0" defer></script>
+<script src="system.js?v=14.0" defer></script><script src="story.js?v=14.0" defer></script>
+<link rel="stylesheet" href="study.css?v=14.0">
+<script src="study.js?v=14.0" defer></script>
+<link rel="stylesheet" href="mobile.css?v=14.0">
+<script src="mobile.js?v=14.0" defer></script>
 </head>
 <body id="top">
 <a class="skip" href="#start">Skip the replay</a>
 <div class="mast"><header class="wide"><a href="#top" class="brand"><img src="assets/brand.webp" width="640" height="213" alt="TrackmaniaRL" fetchpriority="high"></a>
-<nav id="menu"><a href="#library">Library</a><a href="#driver">Inside the agent</a><a href="#reward">Reward</a><a href="#training">Training</a><a href="#results">Results</a><a href="#paired">Human vs AI</a><a class="phone-only" href="#build">Try TrackmaniaRL</a></nav>
+<nav id="menu"><a href="#library">Library</a><a href="#driver">Decisions</a><a href="#reward">Reward</a><a href="#training">Training</a><a href="#results">Results</a><a href="#paired">Human vs AI</a><a class="phone-only" href="#build">Try TrackmaniaRL</a></nav>
 <a class="repo" href="https://github.com/TrackmaniaRL/TrackmaniaRL"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></svg>GitHub</a>
 <button id="menuBtn" aria-controls="menu" aria-expanded="false" aria-label="Toggle contents"><span class="phone-only">Contents</span><i></i><i></i></button></header><div id="progress"></div></div>
 <main>
-<div class="intro text">
-<div class="by">Jakub Szulc <span></span> Reinforcement learning <span></span> <time datetime="2026-12">Dec 2026</time></div>
+<div class="intro wide">
 <h1>Teaching an AI to race in Trackmania</h1>
-<p>It took me dozens of hours to set a personal best of <strong>35.20&nbsp;seconds</strong>. I built a Python library called TrackmaniaRL and trained nine agents to beat it. <a href="#results">The fastest finished in 33.87.</a></p>
-<p class="phone-only summary-copy">It took me dozens of hours to set my best time. I built TrackmaniaRL and trained nine agents to beat it.</p>
-<div class="phone-only duo">
-<div><span>IQN · Best in game</span><b>33.87 <small>s</small></b><span>1.33 s faster</span></div>
-<div><span>My personal best</span><b>35.20 <small>s</small></b><a href="#ranking">All 270 attempts</a></div>
-</div>
-<div class="scope"><a href="#algorithms">9 algorithms</a><span>64.5M training steps</span><a href="#results">270 in-game attempts</a></div>
+<a class="author" rel="author" href="https://github.com/Palamabron">Jakub Szulc</a>
+<p class="summary-copy">I spent dozens of hours getting my lap time down to <strong>35.20&nbsp;seconds</strong>. Then I built TrackmaniaRL, a reinforcement learning library, and trained nine agents to beat it. <a href="#results">The fastest finished in 33.87&nbsp;seconds.</a></p>
 </div>
 <div class="story"><figure class="wide" id="demo">
 <div class="screen" data-step="0">
 <div class="game"><video data-src="assets/study.mp4" poster="assets/start-frame.jpg" aria-label="Recorded QR-DQN drive" playsinline muted loop preload="none"></video>
-<div class="shade"></div><div class="stamp"><i></i>QR-DQN <span>/</span> TMRL-TEST</div>
 <svg class="outline" aria-label="TMRL-TEST circuit" role="img" viewBox="0 0 568 440"><path class="circuit" stroke="white" stroke-width="13" fill="none" stroke-linecap="round"/><circle id="liveCar" cx="252" cy="221.4" r="27" stroke="#15171a" stroke-width="10" fill="#c5f336"/></svg>
 </div>
 <div class="road">
 <div class="layer"><span>Model input</span><svg id="map" viewBox="0 0 560 360" role="img" aria-label="Road edges and centre sampled ahead of the car"></svg><small id="turn"></small></div>
-<div class="layer" hidden><canvas id="signals" width="1380" height="876" role="img" aria-label="QR-DQN network activity"></canvas><button id="enlarge" aria-label="Enlarge network activity">Enlarge</button></div>
+<div class="layer" hidden><canvas id="signals" width="1380" height="876" role="img" aria-label="QR-DQN network activity"></canvas><button id="enlarge" aria-label="Enlarge network activity">Enlarge network</button></div>
 <div class="layer" hidden><canvas id="pad" width="1120" height="720" role="img" aria-label="Recorded steering and pedal commands"></canvas></div>
 <div class="shutter" aria-hidden="true"></div></div>
 </div>
-
 <div class="controls"><button class="play" aria-label="Play drive"></button><button class="restart" aria-label="Restart drive"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg></button><output></output><input type="range" min="0" max="34.4" value="0" step=".01" aria-label="Drive position"><button class="speed" aria-label="Playback speed">1×</button><button class="expand" aria-label="Full screen"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button></div>
-<div id="steps" role="group" aria-label="Explore the driver">
-<button aria-pressed="true"><span>01</span> Replay</button><button aria-pressed="false"><span>02</span> Road input</button><button aria-pressed="false"><span>03</span> Network</button><button aria-pressed="false"><span>04</span> Controls</button>
+<div id="steps" role="group" aria-label="Explore the agent">
+<button aria-pressed="true">Replay</button><button aria-pressed="false">Road</button><button aria-pressed="false">Network</button><button aria-pressed="false">Controls</button>
 </div>
 <figcaption>
-<span><span class="desktop-only">This is QR-DQN’s 34.228-second lap. Follow the lime dot around TMRL-TEST, or scroll to see the road and controls from the agent’s perspective.</span><span class="phone-only">QR-DQN · 34.228 s. Swipe to see the road, network and controls.</span></span>
-<span hidden>QR-DQN sees 44 points on each road edge and another 44 along the centre. Grey lines extend beyond the samples.</span>
-<span hidden>Lime shows positive activations, blue shows negative ones and white marks the highest score. The Conv1D activations are reconstructed.</span>
-<span hidden>I reconstructed the stick position from steering commands sent every 50 ms. LT brakes and RT accelerates.</span></figcaption>
+<span>QR-DQN completed this lap of TMRL-TEST in 34.228 seconds.</span>
+<span hidden>The agent samples 44 points on each edge and 44 down the centre.</span>
+<span hidden>I reconstructed the Conv1D values. Lime is positive, blue is negative and white marks the top score.</span>
+<span hidden>I used the steering commands to reconstruct the stick position. LT brakes and RT accelerates.</span>
+</figcaption>
 </figure></div>
 <section id="start" class="text">
-<div class="kicker">Early experiments</div>
-<h2>Before I could race</h2>
-<p>I’ve spent close to 1,000 hours on this project. For the first 300 to 400 hours, I couldn’t get a single agent to finish the track.</p>
-<p>I started in 2023 with <a href="https://github.com/trackmania-rl/tmrl">TMRL</a>, a framework for training agents in real time. Every 50 milliseconds, the agent chose a move. I gave it points for making progress so it could learn which moves paid off, even on a run that ended in a crash.</p>
-<p>My first agents used SAC and TQC to set steering and pedal levels directly. I started seeing full laps when I switched to IQN. It scored a fixed set of moves and picked the one it expected to earn the most reward.</p>
-<p>In one early IQN run, the car failed 1,192 times in a row. On attempt <strong>1,193</strong>, it crossed the line in 187.20 seconds. Less than five hours later, it was down to 42.45.</p>
+<h2>The first complete lap</h2>
+<p>I’ve spent nearly 1,000 hours on this project. For the first 300 to 400 hours, I couldn’t get a single agent across the finish line.</p>
+<p>I started in 2023 with <a href="https://github.com/trackmania-rl/tmrl">TMRL</a>, a framework for training agents in real time. Every 50 milliseconds, the agent chose how to steer and how hard to press each pedal. It earned points for making progress, even on laps that ended in a crash.</p>
+<p>My early SAC and TQC agents never finished a lap. The first finishes came when I switched to IQN. It chose from a fixed set of moves, scoring each one by how much reward it expected to earn.</p>
+<p class="first-finish"><strong>In one early run, IQN failed to finish 1,192 times in a row. On attempt 1,193, it finished in 187.20 seconds. Less than five hours later, it was down to 42.45.</strong></p>
 <details id="first-lap"><summary>How often did it finish?</summary>
-<p>That run was in March 2026. Its next two finishes took 147.05 and 117.35 seconds. The car completed 238 of 1,589 attempts overall, including 86 of the last 100.</p>
-<p>I was still fixing the training code, so I can’t say how much of that progress came from switching algorithms. I came back to SAC later. That driver finished all 30 of its in-game tests.</p>
+<p>In that March 2026 run, IQN finished 238 of 1,589 attempts, including 86 of the last 100.</p>
+<p>I was also fixing bugs in the training code, so I can’t tell how much of the improvement came from switching algorithms. When I came back to SAC later, it finished all 30 in-game tests.</p>
 </details>
 </section>
 <section id="library">
 <div class="text">
-<div class="kicker">The library</div>
 <h2>Building TrackmaniaRL</h2>
-<p>I split the training code from the game connection so I could try a new algorithm without rewriting how I read telemetry or steer the car. The library grew out of TMRL and now runs independently, with its own <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/readme/python-quickstart.md">Python API</a>.</p>
-<div class="links origin"><a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/NOTICE">Project origins</a><a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/readme/README.md">Documentation</a><a href="#quickstart" data-open="cpu">Try the CPU example</a></div>
+<p>I wanted to swap algorithms without rewriting the code that read the car’s speed or turned the wheel. So I separated the training loop from the game.</p>
+<p>I also built a <a href="#simulator">headless simulator</a> so I could train agents faster than real time. TrackmaniaRL now runs independently of TMRL, with one <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/readme/python-quickstart.md">Python API</a> for collecting data, training agents, saving checkpoints and testing them on the track.</p>
+<div class="links origin"><a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/NOTICE">Project origins</a><a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/readme/README.md">Documentation</a><a href="#quickstart" data-open="cpu">Try the CPU example</a></div>
 <h3 id="observations" class="subhead">What the car sees</h3>
-<p>For these runs I gave the agent a map of the road ahead. I sampled 44 points along each edge and 44 down the middle. Two coordinates per point, relative to the car, give the network 264 numbers describing the road. I added 60 values about the car and 29 more about the driving context.</p>
+<p>I mapped the road ahead with 132 points relative to the car. Their coordinates give the network 264 numbers. I added 60 values about the car and 29 about the driving conditions.</p>
 </div>
 <div id="system"></div>
 <div class="text engineering" id="debugging">
 <h3>The 0.05-second lap</h3>
-<p>One of my training logs showed a finish after a single action. The car had earned almost 210 points in 50 milliseconds. I added a <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/commit/5cef7648">check for impossibly short runs</a>.</p>
-<details><summary>What else went wrong during training?</summary>
-<p>At a hairpin, the road on the way out can be closer to the car than the next point on the way in. I <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/tests/integration/trackmania/test_trajectory_reward.py#L74-L87">limit progress</a> to what the car could physically cover in one step.</p>
-<p>In an early version of IQN, I tried to score several consecutive steps by adding up rewards from a random batch. The steps could come from entirely different laps. I <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/commit/d7198506">moved the calculation into the replay buffer</a>, where I could follow the sequence and stop at the end of an episode.</p>
-<p>Another bug was a single average in the <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/commit/5cef7648">IQN loss</a>. I averaged over both sets of quantiles instead of summing over the 32 target quantiles first. That made the gradients 32 times smaller than I intended.</p>
+<p>According to one training log, the car finished the entire track in 50 milliseconds. One move had earned it almost 210 points. I added a <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/commit/5cef7648">check for impossibly short runs</a>.</p>
+<details><summary>Three more training bugs</summary>
+<p>At a hairpin, the exit can be closer to the car than the next point on the way in. To keep the agent from getting credit for skipping the bend, I cap progress at the distance the car could cover in one step.</p>
+<p>My first IQN implementation added up rewards from a random batch as if the steps were consecutive. Two neighbouring entries could come from different laps. I <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/commit/d7198506">moved the calculation into the replay buffer</a>, where I could follow the sequence and stop at the end of an episode.</p>
+<p>In the <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/commit/5cef7648">IQN loss</a>, I averaged over both sets of quantiles. I should have summed over the 32 target quantiles first. That one extra average made the gradients 32 times too small.</p>
 </details>
-</div>
-<div class="text" id="simulator">
-<div class="kicker">Headless simulation</div>
-<h2>37 days of driving</h2>
-<p>At 20 decisions a second, the 64.5 million steps my nine agents took add up to 896 hours behind the wheel.</p>
-<p>I built a <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/readme/headless-full-qr.md">headless backend</a> for TrackmaniaRL so I could train without rendering the game. IQN went through nearly 100 hours of simulated driving in about 57 hours, including two restarts.</p>
-<details><summary>How I ran IQN</summary>
-<p>The CPU ran the driver while an RTX 4090 trained the network. I <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/trackmaniarl/core/training/trainer.py#L208-L305">saved the training state</a> along the way so I could resume after an interruption.</p>
-<p>Once training was over, I loaded each saved driver into Trackmania 2020 and gave it 30 attempts on the same circuit. Two of the drivers <a href="#transfer">swapped places</a> in the standings.</p></details>
 </div>
 </section>
 <section id="driver">
 <div class="text">
-<div class="kicker">Inside the agent</div>
-<h2>Why press both pedals?</h2>
-<p>Watch the first left turn. QR-DQN holds the accelerator and brake together for half a second. I saved the scores for all 78 moves at each of the 685 decisions in this lap, so you can see how close the alternatives were.</p>
-
+<h2>Braking at full throttle</h2>
+<p>On the first left turn, QR-DQN kept the throttle wide open and hit the brakes for half a second.</p>
+<p>During training, the agent sometimes picked a move at random. That may be how it discovered this combination. For this run, I logged the scores for all 78 possible moves at each step.</p>
 </div>
 <figure class="wide" id="inspect">
 <div id="moments" role="group" aria-label="Jump to a recorded decision">
-<button data-step="52"><time>3.00 s</time>Turn-in</button><button data-step="62" aria-pressed="true"><time>3.50 s</time>Gas + brake</button><button data-step="142"><time>7.50 s</time>Brake tap</button><button data-step="670"><time>33.90 s</time>Final turn</button>
+<button data-step="52"><time>3.00 s</time>Turn-in</button><button data-step="62" aria-pressed="true"><time>3.50 s</time>Both pedals</button><button data-step="142"><time>7.50 s</time>Brake tap</button><button data-step="670"><time>33.90 s</time>Final turn</button>
 </div>
 <div class="split">
 <video data-src="assets/lap.mp4" data-poster="assets/start.webp" muted playsinline preload="none" aria-label="QR-DQN test lap"></video>
 <div class="actions"><div class="row"><div class="toggle score-mode" role="group" aria-label="Score display"><button data-score="q" aria-pressed="true">Q-value</button><button data-score="diff" aria-pressed="false">Gap to best</button></div><small id="number"></small></div>
-<div class="matrix"><div class="pedals"><span>Coast</span><span>Brake</span><span>Tap brake</span><span>Gas</span><span>Gas + brake</span><span>Gas + tap</span></div><div id="cells"></div>
+<div class="matrix"><div class="pedals"><span>Coast</span><span>Brake</span><span>Tap brake</span><span>Gas</span><span>Both pedals</span><span>Gas and tap</span></div><div id="cells"></div>
 <div class="direction"><button id="steerLeft" aria-label="Select one steering position to the left">‹</button><span>Left</span><span>Straight</span><span>Right</span><button id="steerRight" aria-label="Select one steering position to the right">›</button></div></div>
 <div id="pedalKey" role="group" aria-label="Pedal combination"></div><button id="enlarge-actions" class="phone-only">Enlarge action grid</button><div id="q-range"></div><div class="row read"><span id="choice"></span><strong id="score"></strong></div>
 </div></div>
-
-<div class="controls"><button class="play" aria-label="Play decision recording"></button><button id="prev" aria-label="Previous decision">‹</button><button id="next" aria-label="Next decision">›</button><output></output><input type="range" aria-label="Inspect the lap" min="0" max="36" step=".01" value="3.5"><button id="follow">Follow driver</button></div>
-<div id="decisionNote" aria-live="polite"></div><a id="backToLines" hidden href="#lines">Back to the lap comparison</a>
-<figcaption>Select a square to compare it with the move in lime. Darker squares score higher. The Q-value scale changes at each step. Gap to best keeps the scale fixed.</figcaption>
+<div class="controls"><button class="play" aria-label="Play decision recording"></button><button id="prev" aria-label="Previous decision">‹</button><button id="next" aria-label="Next decision">›</button><output></output><input type="range" aria-label="Inspect the lap" min="0" max="36" step=".01" value="3.5"><button id="follow">Follow agent</button></div>
+<div id="decisionNote" aria-live="polite"></div><a id="backToLines" hidden href="#lines">Back to lap comparison</a>
+<figcaption>Lime marks the agent’s move. Darker squares score higher. <button class="hint" popovertarget="scale-help">How the scale works</button></figcaption>
+<div popover id="scale-help">Select a square to compare moves. The Q-value scale adjusts at each decision. “Gap to best” uses a fixed scale so you can compare decisions.</div>
 </figure>
 <div class="text method-note">
-<p>At 3.50 s in the video, adding the brake raises the predicted return by just 0.136. To find out whether braking actually saved time, I’d have to replay the corner from the same state with the brake released.</p>
-<details><summary>How QR-DQN scores a move</summary>
-<p>The 78 squares cover 13 steering positions and six pedal combinations. Every 50 ms, the driver picks the square with the highest score.</p>
-<p>Four SimBaV2 blocks process the road and car data. For each move the network predicts 64 quantiles of the total discounted reward it expects from that point on. Their average is the <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/trackmaniarl/models/heads/fixed_quantile.py">Q-value</a>. The scores are in reward units.</p>
-<p>The replay clock starts before the race clock. The coloured activations show how the network responded to an input. They can’t tell us which feature made the driver brake.</p></details></div>
-
+<p>The agent chose its highest-rated move every time, across all 685 decisions. For ten steps in a row, that meant holding down both the throttle and the brake.</p>
+<p>At 3.50 seconds in the replay, I compared two moves with identical steering and throttle. The one with the brake on scored just 0.136 points higher. To see whether it saved time, I’d have to replay the corner from the same state without braking.</p>
+<details><summary>How the scores work</summary>
+<p>Each square pairs one of 13 steering positions with one of six pedal combinations. QR-DQN scores the whole grid every 50 milliseconds.</p>
+<p>Four SimBaV2 blocks process the road and car data. For each move, the network predicts 64 quantiles of future discounted reward. Their average is the <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/trackmaniarl/models/heads/fixed_quantile.py">Q-value</a>, measured in reward points.</p>
+<p>The video starts before the race clock does. The colours show which parts of the network responded to the input. They can’t tell me what made the agent brake.</p></details></div>
 </section><section id="reward">
 <div class="text">
-<div class="kicker">Reward design</div>
-<h2>My reward function picked the slower lap</h2>
-<p>I started with TMRL’s reward for passing points along a reference line. Later, inspired by Gran Turismo Sophy, I projected the car’s velocity onto the direction of the road and rewarded forward motion. I expected the driver with the most points to set the fastest time.</p>
-<p>Then I compared two IQN laps with identical collision penalties. The slower one earned 3.23 extra points for motion. Spending another 2.21 seconds on the track cost it only 2.21 points.</p>
-
+<h2>Why the slower lap scored higher</h2>
+<p>I started with TMRL’s reward for passing points along a reference line. Later I borrowed an idea from Gran Turismo Sophy and rewarded speed in the direction of the road.</p>
+<p>I found two laps with identical collision penalties. The slower one earned 3.23 extra points for forward motion. The extra 2.21 seconds it spent on the track cost it only 2.21 points.</p>
 </div>
 <figure class="wide reward-lab" id="rewards">
 <div class="duel">
@@ -159,116 +141,152 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
 <div class="calculator">
 <div class="row"><label for="weight">Points per second saved</label><output id="weight-value"></output></div>
 <input id="weight" type="range" min="0" max="5" step="0.1" value="0">
-<div class="row" id="reward-presets"><button data-weight="0" aria-pressed="true">Original · 0</button><button data-weight="2" aria-pressed="false">My setting · 2</button><button data-weight="5" aria-pressed="false">5 pts/s</button></div>
+<div class="row" id="reward-presets"><button data-weight="0" aria-pressed="true">Flat bonus</button><button data-weight="2" aria-pressed="false">2 pts/s</button><button data-weight="5" aria-pressed="false">5 pts/s</button></div>
 <div class="r-metric"><strong id="agreement">64.4%</strong><span>of pairs favour the faster lap</span></div>
 <p id="pairs"></p>
 <div class="row"><label for="time">Finish time <b id="secs"></b></label><span>Bonus <b id="pts"></b></span></div>
 <input id="time" type="range" min="30" max="75" step=".01" value="37.18">
 <div class="row presets"><button data-t="33.87">33.87 s</button><button data-t="35">35 s</button><button data-t="37.18">37.18 s</button><button data-t="39.39">39.39 s</button><button data-t="70">70 s</button></div>
 <p id="math"></p></div>
-<figcaption>The two laps are episodes 875 and 884. Adjust the bonus to rescore all 200 laps. <a href="assets/rewards.csv" download>Download laps (CSV)</a></figcaption>
+<figcaption>IQN episodes 875 and 884. <a href="assets/rewards.csv" download>Download 200 laps (CSV)</a></figcaption>
 </figure>
 <div class="text">
-<p>I tried paying two extra points for each second saved. The faster lap won <strong>84.4%</strong> of the comparisons, up from <strong>64.4%</strong> with a flat bonus. I rescored the same laps both times, so this tells me how well the reward matches the clock.</p>
+<p>I went back through 200 laps and added two bonus points for every second saved. The faster lap won <strong>84.4%</strong> of the comparisons, up from <strong>64.4%</strong> with a flat bonus. I’d have to retrain the agent to see how that change would affect its driving.</p>
 <details id="bonus"><summary>How I set the finish bonus</summary>
-<p>When I wrote the rule, I thought 35 seconds was close to the limit. At that pace a finish earns 70 points. Each second faster adds two points and each second slower costs two, down to a minimum of zero.</p>
+<p>I thought 35 seconds was close to the limit, so I used it as my baseline.</p>
 <p class="formula">Bonus = max(0, 70 + 2 × (35 − T))</p>
 <p>T is the lap time in seconds. Crossing the line ends the episode, so the car gives up any rewards it could earn by continuing to drive. I estimated their discounted value at about 73 points and rounded it to 70.</p>
-<p>Pairing 200 laps gives 19,900 comparisons. I left out 93 ties on time, which left 19,807 pairs. A higher setting can make the scores agree more often without telling us how an agent trained with it would drive.</p>
+<p>I compared every pair of laps and excluded 93 ties, leaving 19,807 pairs with different times.</p>
 <div class="calculator bonus-controls phone-only"></div>
- <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/trackmaniarl/trackmania/reward/components.py#L135-L143">Reward code</a></details>
-
+ <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/trackmaniarl/trackmania/reward/components.py#L135-L143">Reward code</a></details>
 </div>
 </section>
 <section id="training">
-<div class="text"><div class="kicker">Training</div>
-<h2>Four million more steps to break 34 seconds</h2>
-<p>In the final training run on TMRL-TEST, IQN’s first finish came on attempt 141 and took 136.55 seconds. It beat my 35.20 after 1.85 million steps and broke 34 seconds at 5.84 million.</p></div>
-
-<div class="wide data-section"><div class="row milestone-header"><h3 aria-live="polite">Training records</h3><span>Select a lap to locate it on the chart.</span></div><div id="learning-chart"></div>
+<div class="text">
+<h2>How do you know an agent is improving?</h2>
+<p>I tracked the fastest lap each agent had managed so far. A million steps into training, SAC was 2.75 seconds ahead of PPO. By the end, PPO was 3.30 seconds quicker.</p></div>
+<div class="wide data-section">
+<div id="learning-chart"></div>
+<details id="milestones">
+<summary>Training records</summary>
+<div class="record-timeline" role="group"></div>
+</details>
 <div class="text record-note" id="consistency">
-<h3>What a lap record hides</h3>
-<p>At 600,353 steps, QR-DQN had finished its last 100 attempts. Soon after, it shaved five hundredths off its record, down to 38.45 seconds. By step 750,131, it had failed to finish <strong>100 in a row</strong>.</p>
-<p>The record stayed at 38.45 throughout that slump. The <a href="https://wandb.ai/dsc-pjatk-warsaw/trackmaniarl-public-experiments/runs/track-laps-qrdqn">finish rate</a> was back to 100 out of 100 by 1.15 million steps.</p>
+<h3>100 attempts without a finish</h3>
+<p>At step 600,353, QR-DQN had finished its last 100 attempts. Soon afterwards it set a new best of 38.45 seconds.</p>
+<p>By step 750,131, it had failed to finish 100 times in a row. The chart still showed 38.45 seconds. The <a href="https://wandb.ai/dsc-pjatk-warsaw/trackmaniarl-public-experiments/runs/track-laps-qrdqn">finish rate</a> recovered to 100 out of 100 by 1.15 million steps.</p>
 </div>
-<details id="diagnostics"><summary>Training diagnostics and loss curves</summary><div id="loss-chart"></div></details>
-<details id="settings"><summary>Compare training configurations</summary>
-<p>A step records one interaction with the track. An update changes the network’s weights. Each agent had the same target number of steps, but the update schedules varied.</p>
+<div class="text" id="checkpoints">
+<h3>Choosing a checkpoint</h3>
+<p>I saved copies of IQN as it trained. To see how much the choice of checkpoint mattered, I tested three from the same run.</p>
+<p>The first got stuck a third of the way round the track. The second finished in 38.55 seconds. The third, saved 30,000 updates later, took 47.70.</p>
+<figure id="snapshots">
+<div class="row"><strong>Track progress</strong><output id="snap-time">10.00 s</output></div>
+<div id="snap-data"></div>
+<div class="controls"><button class="play" id="snap-play" aria-label="Play checkpoint comparison"></button><input id="snap-seek" aria-label="Checkpoint race time in seconds" type="range" min="0" max="47.7" value="10" step=".05"><button id="snap-end">Jump to finish</button></div>
+<figcaption>One simulated attempt per checkpoint, with exploration turned off. Playback runs at 1.5× speed.</figcaption>
+</figure>
+</div>
+<details id="diagnostics"><summary>Training loss</summary><div id="loss-chart"></div></details>
+<details id="settings"><summary>Training settings</summary>
+<p>A step is one interaction with the track. An update changes the network’s weights. I gave the agents the same training budget in steps, but their update schedules varied.</p>
 <div class="row"><label>First agent <select id="configA"></select></label><label>Second agent <select id="configB"></select></label></div>
 <table><thead><tr><th>Setting</th><th id="aName"></th><th id="bName"></th></tr></thead><tbody id="params"></tbody></table>
 <p>I set a target of 7,168,000 steps per agent. Together the runs logged 64,515,992 transitions, all with seed 17. FQF* used targets weighted by the width of each quantile interval.</p>
+</details>
+<details id="checkpoint-data"><summary>Checkpoint data</summary>
+<p>In this run, the network updated roughly once every four driving decisions. I recorded the car’s progress every 50 milliseconds, from the start until it finished or the attempt ended.</p>
+<a href="assets/checkpoints.json" download>Download progress by checkpoint (JSON)</a>
 </details></div>
-<div class="text" id="checkpoints">
-<h3 class="desktop-only">Which checkpoint should I keep?</h3>
-<p>I saved copies of IQN as it trained. In this run the learner updated the network roughly once every four steps. At 235,000 updates the car got stuck a third of the way round. At 310,000 updates it finished in 38.55 seconds. Another 30,000 updates later, it took 47.70.</p>
-<figure id="snapshots">
-<div class="row"><strong>IQN · Course progress</strong><output id="snap-time">10.00 s</output></div>
-<div id="snap-data"></div>
-<div class="controls"><button class="play" id="snap-play" aria-label="Play checkpoint comparison"></button><input id="snap-seek" aria-label="Checkpoint race time in seconds" type="range" min="0" max="47.7" value="10" step=".05"><button id="snap-end">Finish</button></div>
-<figcaption>I tested each checkpoint once in simulation with exploration off. <a href="assets/checkpoints.json" download>Progress data</a></figcaption>
-</figure>
-</div>
-<div id="switchpoint" class="text">
-<h3>Which driver was fastest?</h3>
-<p>QR-DQN set the fastest lap in training. In Trackmania, IQN broke 34 seconds nine times. QR-DQN came within a hundredth.</p>
-<figure id="headToHead">
-<div class="row"><strong>Fastest lap</strong><div class="toggle" role="group" aria-label="Compare fastest laps"><button data-stage="training" aria-pressed="true">Training</button><button data-stage="game" aria-pressed="false">In game</button></div></div>
-<div class="contest"><div data-runner="QR-DQN"><b>QR-DQN</b><i></i><strong>33.70 s</strong></div><div data-runner="IQN"><b>IQN</b><i></i><strong>33.80 s</strong></div></div>
-<figcaption aria-live="polite"></figcaption>
-</figure></div>
 </section>
 <section id="results">
 <div class="wide finish">
-<div><div class="eyeline">IQN &nbsp; / &nbsp; Fastest in-game test lap</div><div class="record">33.87<span> s</span></div>
-<p>1.33 seconds faster than my best.</p></div>
+<div><div class="record">1.33<span> s</span></div>
+<p>Faster than my best lap</p></div>
 <svg viewBox="0 0 568 440" role="img" aria-label="The route of TMRL-TEST"><path class="circuit"/><path id="trace"/><circle id="finishDot" r="10" fill="#c6ef42"/></svg>
 </div>
-<div class="text">
-<div class="kicker">Back in Trackmania</div>
-<h2>Four agents beat me every time</h2>
-<p>IQN, QR-DQN, FQF* and Q each beat my personal best on all 30 attempts. Even IQN’s slowest lap, 34.31 seconds, left me 0.89 seconds behind.</p>
-
+<div id="switchpoint" class="text">
+<h2>Testing in Trackmania</h2>
+<p>I picked one checkpoint per algorithm and gave each agent 30 attempts in Trackmania 2020. <strong>Four beat my best lap every time.</strong> The other five never did.</p>
+<p>The fastest agent in training came second in the game.</p>
+<figure id="headToHead" aria-label="Fastest laps of the training and in-game winners">
+<div class="row"><strong>Best laps</strong><div class="toggle" role="group" aria-label="Compare fastest laps"><button data-stage="training" aria-pressed="false">Training</button><button data-stage="game" aria-pressed="true">In game</button></div></div>
+<div class="contest"><div data-runner="IQN"><b>IQN</b><i></i><strong>33.87 s</strong></div><div data-runner="QR-DQN"><b>QR-DQN</b><i></i><strong>34.01 s</strong></div></div>
+<figcaption aria-live="polite"></figcaption>
+</figure></div>
+<section class="text" id="simulator">
+<h2>Headless simulation</h2>
+<p>Each move advances the race clock by 50 milliseconds. For my nine agents, 64.5 million moves added up to <strong>896&nbsp;hours of driving</strong>.</p>
+<p>I built a <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/readme/headless-full-qr.md">headless simulator</a> that runs the physics and sends the agent road coordinates and telemetry. If my PC finishes a step in less than 50 milliseconds, it can start the next one straight away.</p>
+<figure class="sim-figure">
+<div class="toggle phone-only sim-presets" role="group" aria-label="Corner view">
+<button type="button" data-split="100">Game</button>
+<button type="button" data-split="50" aria-pressed="true">Split view</button>
+<button type="button" data-split="0">Diagram</button>
 </div>
+<div class="sim-comparison">
+<img src="assets/turn.jpg" width="1920" height="1080" alt="The car entering the first left turn in Trackmania" loading="lazy" draggable="false">
+<div class="sim-wire" aria-hidden="true">
+<img src="assets/turn-data.svg" width="1920" height="1080" loading="lazy" alt="" draggable="false">
+<span class="sim-centre">Centre line</span><span class="sim-edge">Road edge</span><span class="sim-car">Car position</span>
+</div>
+<div class="sim-divider" aria-hidden="true"><span><svg width="26" height="18" viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M8 4 3 9l5 5M18 4l5 5-5 5"/></svg></span></div>
+<input id="sim-split" type="range" min="0" max="100" step="1" value="50" aria-label="Compare the game frame with a diagram of the road and car" aria-describedby="sim-explanation">
+</div>
+<div class="sim-timing" role="group" aria-label="IQN training took about 57 hours for nearly 100 hours of driving. The animation shows the average pace.">
+<div class="sim-rate" aria-hidden="true"><span>Training without graphics</span><strong>≈1.75× real time</strong></div>
+<div class="sim-bars" aria-hidden="true">
+<div><span>Real time</span><i><b></b></i><strong>57 h</strong></div>
+<div><span>Simulated driving</span><i><b></b></i><strong>100 h</strong></div>
+</div>
+<button type="button" class="sim-repeat" aria-label="Replay the training time comparison" title="Replay comparison"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg></button>
+</div>
+<figcaption id="sim-explanation">I drew the wireframe to show how the road coordinates line up with the first turn. The simulator never renders a frame.</figcaption>
+</figure>
+<p>With no graphics to draw, I have more video memory (VRAM) available for training. I can run <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/trackmaniarl/trackmania/native_headless/concurrent/pool.py#L45-L68">several simulations at once</a> on one PC.</p>
+<details><summary>Training setup</summary>
+<p>I measured the speedup during one IQN run. It took about 57 hours to simulate nearly 100 hours of driving, including two restarts. The agent ran on the CPU while an RTX 4090 trained the network. I <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/trackmaniarl/core/training/trainer.py#L208-L305">saved the training state</a> along the way so I could resume after an interruption.</p>
+</details>
+<p>To see how closely the simulator matched the game, I tested the same nine checkpoints in both, with 30 attempts each.</p>
+</section>
 <figure class="wide data-section" id="ranking">
-<div class="row"><h3>Lap times on TMRL-TEST</h3><div class="toggle" role="group" aria-label="Test environment"><button data-env="game" aria-pressed="true">In game</button><button data-env="headless" aria-pressed="false">Simulation</button></div></div>
-<p class="ranking-note">One saved driver per algorithm, all trained with seed 17. Times are in seconds.</p>
-<div id="modes" role="group" aria-label="Filter by control type"><button data-mode="all" aria-pressed="true">All drivers</button><button data-mode="discrete">Discrete</button><button data-mode="continuous">Continuous</button></div>
+<div class="row"><h3>Lap times by agent</h3><div class="toggle" role="group" aria-label="Test environment"><button data-env="game" aria-pressed="true">In game</button><button data-env="headless" aria-pressed="false">Simulation</button></div></div>
+<p class="ranking-note"><button class="hint" popovertarget="rank-help">How to read the table</button></p>
+<div popover id="rank-help">The mean counts only completed laps. Select an agent to see all 30 attempts. Green squares mark laps faster than mine.<span class="desktop-only"> Black marks show means. The green line marks my best lap in the game.</span></div>
+<div id="modes" role="group" aria-label="Filter by control type"><button data-mode="all" aria-pressed="true">All agents</button><button data-mode="discrete">Discrete</button><button data-mode="continuous">Continuous</button></div>
 <div class="tab head"><span>Agent</span><span>Finishes</span><span class="spread">Individual finishes</span><span>Best</span><span>Mean</span></div>
 <div id="times"></div>
 <div class="distribution">
 <div class="row"><h4 id="distHead"></h4><small id="distNote"></small></div>
 <div id="dist-summary" aria-live="polite"></div><div id="swarm"></div>
-<details id="all-times"><summary>Show all 30 attempts</summary><div id="dots"></div></details>
+<details id="all-times"><summary>View all 30 attempts</summary><div id="dots"></div></details>
 </div>
-<figcaption id="note"></figcaption>
 </figure>
 <div class="text">
-<h3 id="transfer">SAC and TQC traded places</h3>
-<p>In simulation TQC beat SAC by 1.65 seconds. In the game SAC finished all 30 attempts and averaged 38.24 seconds. TQC managed 26 finishes and averaged 38.42.</p>
+<h3 id="transfer">Where the rankings changed</h3>
+<p>Two agents switched places when I tested the same checkpoints in simulation. TQC was 1.65 seconds faster than SAC there. In the game, SAC averaged 38.24 seconds across all 30 attempts. TQC finished 26, averaging 38.42.</p>
 <details><summary>Did discrete controls help?</summary>
-<p>The four fastest drivers all picked the highest-scoring move from the same 78 options. Their average lap times ranged from 34.04 to 34.37 seconds.</p>
+<p>The four fastest agents in the game were IQN, QR-DQN, FQF* and Q. Each picked the highest-scoring move from the same 78 options. Their average lap times ranged from 34.04 to 34.37 seconds.</p>
 <p>DSAC used those moves too, but learned a separate policy to choose between them. It finished behind PPO, which set steering and pedal levels directly. To isolate the effect of the controls, I’d need to change them while keeping the learning method fixed.</p></details>
 <details><summary>Test conditions and data</summary>
-<p>The drivers finished 265 of 270 attempts in the game and all 270 in simulation. Each simulated driver repeated its own time to the nearest 50 ms. Continuous controls in that environment were experimental.</p>
-<p>I trained each model once on this circuit. The runs used different code revisions, so the results tell me how these nine saved drivers performed. Repeating the training with other seeds could change the order.</p>
-<p>I <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/trackmaniarl/commands/evaluation.py#L380-L418">logged</a> 1,162 skipped telemetry frames across IQN’s 30 attempts. REDQ used a different PyTorch environment and exceeded the 100 ms timing threshold. I don’t know how much either issue affected the times.</p>
+<p>The agents finished 265 of 270 attempts in the game and all 270 in simulation. Each simulated agent repeated its own time to the nearest 50 milliseconds. Support for continuous controls in simulation was experimental.</p>
+<p>I trained each agent once. I used the same track and seed for all nine, but the code changed between runs. Repeating the experiment with other seeds could change the order.</p>
+<p>I <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/trackmaniarl/commands/evaluation.py#L380-L418">logged</a> 1,162 skipped telemetry frames across IQN’s 30 attempts. REDQ used a different PyTorch environment and exceeded the 100 ms timing threshold. I don’t know how much either issue affected the times.</p>
 <div class="links"><a href="assets/evaluation.json" download>Download the times</a><a href="https://wandb.ai/dsc-pjatk-warsaw/trackmaniarl-public-experiments/reports/TrackmaniaRL:-evaluation-and-sampled-training-histories--VmlldzoxODQxODYyNQ==">Read the W&amp;B report</a></div>
 </details>
 </div>
 <div id="paired">
 <div class="text">
-<div class="kicker">Human vs AI</div>
-<h2>Where I lost seven tenths</h2>
-<p>To compare our lines, I used two laps with recorded telemetry. My lap took 36.035 seconds, slower than my personal best. QR-DQN’s 34.228 is the lap in the opening replay.</p>
-<p>I entered this bend 26 km/h faster than QR-DQN. It took a tighter line and came out at 196 km/h to my 182. Its lead grew from <strong>0.964 to 1.662 seconds</strong>. <button class="inline" id="analyseBend">Compare at equal distance</button></p>
-
+<h2>Where I lost time</h2>
+<p>I had telemetry for the opening replay and for one of my own laps, a little slower than my personal best. In one bend alone I lost seven tenths of a second.</p>
+<p>I entered the bend 26 km/h faster than QR-DQN. It took a tighter line. By the exit I was 14 km/h slower. Its lead grew from <strong>0.964 to 1.662 seconds</strong>. <button class="inline" id="analyseBend">Compare at equal distance</button></p>
 </div>
 <figure class="wide" id="lines">
 <div class="telemetry">
-  <div class="t-head"><h3>Two lines through TMRL-TEST</h3><div class="t-key"><span>Human<b> 36.035 s</b></span><span>QR-DQN<b> 34.228 s</b></span></div></div>
+  <div class="t-head"><h3>Racing lines</h3><div class="t-key"><span>My lap<b> 36.035 s</b></span><span>QR-DQN<b> 34.228 s</b></span></div></div>
   <div class="t-toolbar">
-<div class="toggle" role="group" aria-label="Synchronize cars by"><button data-sync="race" aria-pressed="true">Race</button><button data-sync="analysis" aria-pressed="false">Analysis</button></div>
-<span id="sync-label">Same clock · independent positions</span><button aria-pressed="false" id="detailOnly">Enlarge map</button></div>
+<div class="toggle" role="group" aria-label="Synchronize cars by"><button data-sync="race" aria-pressed="true">By time</button><button data-sync="analysis" aria-pressed="false">By distance</button></div>
+<button aria-pressed="false" id="detailOnly">Enlarge map</button></div>
   <div class="t-panes">
    <div class="t-map"><svg id="location" viewBox="245 397 568 450" role="img" aria-label="Selected location along the course">
     <path class="t-field"/><path class="t-complete"/><path class="t-bend"/><rect id="region" width="117" height="96" rx="8"/><circle id="humanMap" r="11" fill="white" stroke="#141519" stroke-width="3"/><circle id="position" r="10"/></svg></div>
@@ -278,7 +296,7 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
    </svg></div>
    <div class="t-summary">
     <div class="t-lead"><div id="t-leader">QR-DQN leads by</div><b id="t-gap"></b><span> s</span><div id="speed-diff"></div></div>
-    <div class="t-vehicle"><div>Human</div><b id="h-speed"></b><span> km/h</span><small id="h-time"></small></div>
+    <div class="t-vehicle"><div>My lap</div><b id="h-speed"></b><span> km/h</span><small id="h-time"></small></div>
     <div class="t-vehicle"><div>QR-DQN</div><b id="q-speed"></b><span> km/h</span><small id="q-time"></small></div>
    </div>
   </div>
@@ -288,42 +306,40 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
    <input type="range" min="0" max="36.035" step="0.001" value="28.182" id="t-slider" aria-label="Race clock in seconds">
   </div>
   <div class="t-controls"><button id="t-play" class="play" aria-label="Play both laps"></button><button id="rate" aria-label="Comparison playback speed">1×</button><div class="t-presets" role="group" aria-label="Jump to a position on the track">
-  <button data-pos="0">Start</button><button data-pos="400">Entry</button><button data-pos="408">Bend</button><button data-pos="425">Exit</button><button data-pos="500">AI finish</button><button data-pos="end">Finish</button></div></div>
+  <button data-pos="0">Start</button><button data-pos="400">Entry</button><button data-pos="408">Bend</button><button data-pos="425">Exit</button><button data-pos="500">QR-DQN finish</button><button data-pos="end">Finish</button></div></div>
 </div>
-<figcaption><span id="t-context"></span> <a id="inspectHere" href="#inspect">Watch QR-DQN here</a></figcaption>
+<figcaption><button class="hint" popovertarget="t-context">How to read the gap</button><span popover id="t-context"></span> <a id="inspectHere" href="#inspect">Replay this point</a></figcaption>
 </figure>
-<div class="text method-note"><p>I matched the laps at 501 points along the track. The gaps between the start and finish are estimates. QR-DQN’s last telemetry sample came 18 ms before it crossed the line. <a href="assets/telemetry.csv" download>Telemetry (CSV)</a></p></div>
-
+<div class="text method-note"><details><summary>How I measured the gap</summary><p>I matched the laps at 501 points along the track. The gaps between the start and finish are estimates. QR-DQN’s last telemetry sample came 18 ms before it crossed the line. <a href="assets/telemetry.csv" download>Telemetry (CSV)</a></p></details></div>
 </div>
 <div class="text">
-<h2 class="last" id="mirror">What if I mirror the track?</h2>
-<p>QR-DQN averaged 34.287 seconds over three laps on the original course. I mirrored the track and tried the same driver again. It barely got off the start line.</p>
-<div class="mirror"><div><svg viewBox="0 0 568 440" aria-hidden="true"><path class="circuit"/></svg><span>Original</span><b>3 / 3</b><small>All three finished</small></div><div><svg viewBox="0 0 568 440" aria-hidden="true"><path class="circuit" transform="translate(568 0) scale(-1 1)"/></svg><span>Mirrored</span><b>0 / 3</b><small>Best progress · 0.507%</small></div></div>
-<p>I expected the car to struggle with unfamiliar turns. It stopped so early that I can’t rule out a mistake in how I mirrored the road, observations or controls.</p>
-<h3 id="next-track">The next track</h3>
-<p>I’d start by giving the model two versions of each recorded corner. For the mirrored version, I’d flip the road and steering inputs, swap left and right wheel data and leave the pedals alone.</p>
+<h2 class="last" id="mirror">Mirroring the track</h2>
+<p>I flipped the track so every left turn became a right turn. Then I gave the QR-DQN agent from the opening replay three attempts on each version.</p>
+<div class="mirror"><div><svg viewBox="0 0 568 440" aria-hidden="true"><path class="circuit"/></svg><span>Original</span><b>3 of 3</b><small>34.287 s average</small></div><div><svg viewBox="0 0 568 440" aria-hidden="true"><path class="circuit" transform="translate(568 0) scale(-1 1)"/></svg><span>Mirrored</span><b>0 of 3</b><small>0.507% at best</small></div></div>
+<p>I expected trouble at the first corner. The car barely made it off the starting line. I put that down to <strong>overfitting</strong>. I’d trained it on just one track, without ever showing it a mirrored turn.</p>
+<h3 id="next-track">Training on mirrored turns</h3>
+<p>A horizontal flip would give me two training examples from each recorded turn. I’d mirror the road, reverse the steering and swap the left and right wheel data. The throttle and brake stay the same.</p>
 <figure id="augment">
-<div class="row"><h4>One bend, two steering labels</h4><div class="toggle" role="group" aria-label="Training observation"><button data-flip="0" aria-pressed="true">Original</button><button data-flip="1" aria-pressed="false">Mirrored</button></div></div>
+<div class="row"><h4>Steering through the bend</h4><div class="toggle" role="group" aria-label="Training observation"><button data-flip="0" aria-pressed="true">Original</button><button data-flip="1" aria-pressed="false">Mirrored</button></div></div>
 <div class="aug-scene"><svg id="aug-road" viewBox="0 0 360 224" role="img"></svg><div id="aug-action" aria-live="polite"></div></div>
-<figcaption>The same corner with steering reversed. <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/trackmaniarl/trackmania/imitation_learning/data/laps.py#L71-L191">Augmentation code</a></figcaption></figure>
-<p class="next-lap">I’d like to train one driver on several tracks and keep a few others out of training entirely. How far could it get on its first try around a track it’s never seen?</p>
+<figcaption><a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/trackmaniarl/trackmania/imitation_learning/data/laps.py#L71-L191">Horizontal flips in the imitation learning code</a></figcaption></figure>
+<p class="next-lap">I’d test whether that augmentation helps by training with and without it, first on one track and then on several. On each unfamiliar track, I’d measure how far the car gets on its first attempt.</p>
 </div></section>
 <section id="build">
 <div class="text">
-<div class="kicker">TrackmaniaRL · Python 3.12</div>
 <h2>Try TrackmaniaRL</h2>
-<p>You can run the <a href="#quickstart" data-open="cpu">CPU example</a> without Trackmania or a GPU. It uses the same functions you’d call to train and evaluate a racing agent. If you have the game, you can also <a href="#connect">set up your track</a>.</p>
-<div class="links"><a href="https://github.com/TrackmaniaRL/TrackmaniaRL">GitHub</a><a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/readme/README.md">Documentation</a><a href="https://pypi.org/project/TrackmaniaRL/">PyPI</a><a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/examples/README.md">Examples</a></div>
+<p>The <a href="#quickstart" data-open="cpu">Python 3.12 example</a> runs on a CPU without Trackmania. If you have the game, you can <a href="#connect">set up your own track</a>.</p>
+<div class="links"><a href="https://github.com/TrackmaniaRL/TrackmaniaRL">GitHub</a><a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/readme/README.md">Documentation</a><a href="https://pypi.org/project/TrackmaniaRL/">PyPI</a><a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/examples/README.md">Examples</a></div>
 </div>
 <div class="wide" id="quickstart">
-<div class="row"><h3>Python and game examples</h3><div class="toggle" role="group" aria-label="Library examples">
+<div class="row"><h3>Examples</h3><div class="toggle" role="group" aria-label="Library examples">
 <button data-example="cpu" aria-pressed="true">CPU example</button><button data-example="train" aria-pressed="false">Train</button><button data-example="eval" aria-pressed="false">Evaluate</button></div></div>
 <div class="lab">
 <div class="tutorial" id="lesson"></div>
 <div class="terminal">
 <div class="row"><span id="filename"></span><button data-copy="sample">Copy code</button></div>
 <pre tabindex="0"><code id="sample"></code></pre>
-<div class="row"><a href="assets/first_run.py" id="fileDownload" download>Download Python file</a><a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/readme/python-quickstart.md" id="exampleGuide">Python guide</a></div>
+<div class="row"><a href="assets/first_run.py" id="fileDownload" download>Download Python file</a><a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/readme/python-quickstart.md" id="exampleGuide">Python guide</a></div>
 </div>
 </div>
 </div>
@@ -333,9 +349,9 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
 <pre class="cli"><code>trackmaniarl init my-agent --template trackmania
 cd my-agent
 uv sync</code></pre>
-<p>Follow the <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/readme/quickstart.md">game setup guide</a> to install the Connect plugin, set the map UID and record the road boundaries. On Linux, the game runs through Proton. Support is experimental.</p></details>
-<p class="source-note">These examples use <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/readme/development.md#repository-map">TrackmaniaRL 1.5.1</a>. I trained the racing agents on earlier revisions.</p></div>
+<p>Follow the <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/readme/quickstart.md">game setup guide</a> to install the Connect plugin, set the map UID and record the road boundaries. On Linux, the game runs through Proton. Support is experimental.</p></details>
+<p class="source-note">These examples use <a href="https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/readme/development.md#repository-map">TrackmaniaRL 1.5.2</a>. I trained the racing agents on earlier revisions.</p></div>
 </section>
 </main>
-<footer class="wide"><a href="#top">TrackmaniaRL</a><span>Jakub Szulc</span><a href="https://wandb.ai/dsc-pjatk-warsaw/trackmaniarl-public-experiments/reports/TrackmaniaRL:-evaluation-and-sampled-training-histories--VmlldzoxODQxODYyNQ==">W&amp;B</a><a href="https://github.com/TrackmaniaRL/TrackmaniaRL">GitHub</a></footer>
+<footer class="wide"><a href="#top">Back to top</a><a href="https://wandb.ai/dsc-pjatk-warsaw/trackmaniarl-public-experiments/reports/TrackmaniaRL:-evaluation-and-sampled-training-histories--VmlldzoxODQxODYyNQ==">W&amp;B</a><a href="https://github.com/TrackmaniaRL/TrackmaniaRL">GitHub</a></footer>
 </body></html>

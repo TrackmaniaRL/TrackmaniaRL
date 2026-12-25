@@ -6,19 +6,13 @@
 #progress{position:absolute;width:100%;height:2px;bottom:-1px;left:0;transform-origin:0;transform:scaleX(0);background:#8da744}
 header .brand{width:195px;height:42px}
 nav a{font-size:15px;color:#565960}
-nav a[aria-current]{color:#111;font-weight:625}
+nav a[aria-current]{color:#111;}
 #menuBtn{display:none}
-.intro{max-width:1070px}
-.intro p{max-width:772px}
 .intro a,.text p a,.text details a,.terminal a,.links a{color:inherit;text-decoration:underline;text-decoration-color:#afb2b4;text-underline-offset:4px;text-decoration-thickness:1px}
 .intro a:hover,.text a:hover,.terminal a:hover,.links a:hover{text-decoration-color:currentColor}
 .intro h1{font-weight:550;margin-top:17px}
-.intro .by{color:#5d6167;font-size:15px}
 .text p{line-height:1.75}
 .intro p{line-height:1.53}
-.kicker,.eyeline{font-size:14px;font-weight:550;letter-spacing:-.01em;line-height:1.35;color:#64696e;margin:0 0 15px}
-.kicker{display:flex;align-items:center;gap:12px}
-.kicker:before{content:"";width:20px;height:2px;background:#95af39}
 h3{margin:0 0 15px;font-size:24px}
 h4{margin:0;font-size:18px;font-weight:570;letter-spacing:-.02em}
 #library{padding-top:clamp(60px,6.8vw,104px)}
@@ -43,14 +37,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{o
 .screen{position:relative;display:block;aspect-ratio:2.55;background:var(--night);isolation:isolate}
 .game,.road{position:absolute;inset:0;transition:width .82s cubic-bezier(.22,.78,.2,1),height .7s ease,transform .78s cubic-bezier(.22,.78,.2,1)}
 .game{width:61%;height:100%}
-.road{left:auto;width:39%;background:radial-gradient(ellipse at 60% 65%,#303438,#121416 90%)}
+.road{left:auto;width:39%;background:#202327}
 .screen[data-step="0"] .game{width:100%}
 .screen[data-step="0"] .road{transform:translateX(100%)}
 .screen video{object-position:50% 69%}
-.shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(#05070c70,transparent 28%,transparent 80%,#0606093b)}
-.game .stamp{position:absolute;top:22px;left:25px;display:flex;align-items:center;gap:12px;color:#fff;font-size:14px;font-weight:550;letter-spacing:.005em;pointer-events:none;text-shadow:0 1px 5px #0006}
-.game .stamp span{position:static;background:none;color:#ffffffab;padding:0}
-.stamp i{border-radius:50%;width:8px;height:8px;background:var(--accent)}
 .outline{position:absolute;top:18px;right:24px;width:10%;max-width:106px;filter:drop-shadow(0 1px 3px #0007);pointer-events:none;transition:opacity .25s}
 .screen:not([data-step="0"]) .outline{opacity:0}
 .layer>span,.layer>small{z-index:1}
@@ -97,7 +87,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{o
 .terminal code{display:block;min-width:max-content;line-height:1.75;font-size:clamp(12.5px,1vw,14px)}
 .code-line{color:#ced1d6;display:inline-block;width:100%;padding:0 8px;transition:background .3s ease}
 .code-line b{color:#c6e785;font-weight:400}
-.code-line.current{background:#c9ee4213;box-shadow:inset 2px 0 0 #c0e647;color:#fff}
+.code-line.current{background:#c9ee4213;color:#fff}
 .cli{background:#f4f5f5;border-radius:8px;padding:20px;overflow:auto}
 .reward-lab{display:grid;grid-template-columns:1fr 1fr;gap:6%;align-items:center}
 .reward-lab .calculator{margin:0;padding:31px}
@@ -110,7 +100,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{o
 #verdict{margin-bottom:6px;font-weight:560}
 #math{min-height:3.2em;color:var(--mid);margin-bottom:0;font-variant-numeric:tabular-nums}
 .presets button{padding:6px 0}
-.presets button[aria-pressed=true]{color:var(--ink);font-weight:650}
+.presets button[aria-pressed=true]{color:var(--ink);}
 #time{margin-bottom:0}
 .data-section>details+details{border-top:0;margin-top:0}
 #settings .row{margin-bottom:15px}
@@ -124,7 +114,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{o
 .stages>div:first-child{color:var(--mid);font-size:14px}
 .stages span:not(:first-child){text-align:right}
 .finish{display:flex;align-items:center;justify-content:space-between;padding:clamp(36px,6.2vw,96px);border-radius:16px;gap:28px;background:#15171a;color:white;margin-bottom:74px}
-.finish .eyeline{font-size:16px;color:#e3e5e8;margin-bottom:24px}
 .record{font-size:clamp(84px,11vw,165px);font-weight:510;letter-spacing:-.079em;line-height:1;font-variant-numeric:lining-nums;margin-left:-.055em}
 .record span{font-size:.52em;letter-spacing:-.06em;color:var(--accent)}
 .finish p{color:#d5d7db;font-size:clamp(17px,1.55vw,22px);margin-top:22px}
@@ -151,7 +140,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{o
 .links{text-decoration:none}
 footer{padding-top:34px}
 
-@media(min-width:1650px){.intro{max-width:1120px}}
 @media(max-width:1120px){
  header{gap:26px}nav{gap:20px}nav a{font-size:14px}
  .lab{grid-template-columns:37% minmax(0,1fr)}
@@ -189,25 +177,18 @@ footer{padding-top:34px}
  .intro{padding-top:38px}
  .intro p{font-size:18px}
  .finish{padding:42px}
- .finish .eyeline{font-size:14px}
  .record{font-size:11vw}
 }
 @media(max-width:760px){
  .wide,.text{width:89%}
  .intro h1{font-size:clamp(36px,7vw,46px);margin:15px 0 18px;line-height:1.1;letter-spacing:-.053em}
- .intro .by{font-size:14px}
  .intro p{font-size:17px}
  .intro{padding-bottom:28px}
  main>section{padding-top:74px}
  .screen{border-radius:11px;aspect-ratio:1.65}
  .game,.road{width:50%}
- .game .stamp{font-size:12px;gap:8px;top:15px;left:15px}
- .stamp span,.stamp i{display:none}
- .screen .stamp{font-size:0;gap:0}
- .screen .stamp:before{content:"QR-DQN";font-size:12px}
  .outline{right:12px;top:11px;width:17%}
  #steps button{font-size:14px}
- #steps button span{display:none}
  #demo .controls{gap:8px;padding:9px 0 0}
  #demo figcaption{font-size:14px;min-height:4.7em;margin-top:12px}
  #demo:fullscreen{padding:14px}
@@ -230,7 +211,6 @@ footer{padding-top:34px}
  .stages>div{grid-template-columns:.75fr 1.45fr 1fr;font-size:15px}
  .text details summary,.data-section>details>summary{font-size:17px}
  .text p{line-height:1.65}
- .text.intro p{line-height:1.53}
 }
 @media(max-width:580px){
  header{gap:10px}
@@ -267,7 +247,6 @@ footer{padding-top:34px}
  footer{margin-top:60px}
 }
 @media(max-width:380px){
- .intro .by{font-size:13px}
  #steps button{font-size:13px}
  header .brand{width:145px;height:34px}
  #ranking .tab{font-size:13px;padding:12px 3px}
@@ -304,3 +283,30 @@ footer{padding-top:34px}
 .controls output{white-space:nowrap}
 
 #signals{display:block;width:100%;height:100%;object-fit:contain;background:transparent}
+
+/* Reading and comparison controls */
+.intro.wide{padding-block:clamp(22px,3.3vh,44px)}
+.intro.wide h1{margin:0 0 6px}
+.intro.wide .author{display:inline-block;font-size:15px;line-height:1.55;color:var(--mid);padding:3px 0;margin-bottom:10px;text-underline-offset:3px}
+.intro.wide .author:hover{color:var(--ink)}
+.intro.wide p{margin:0;text-wrap:balance}
+.phone .intro.wide{width:calc(100% - 40px);padding-block:20px}
+.phone .intro.wide h1{margin:0 0 4px}
+.phone .intro.wide .author{margin-bottom:8px;font-size:14px}
+.phone .intro.wide p{text-wrap:pretty}
+h1,h2,h3{text-wrap:balance}
+select,option{font-family:inherit}
+#demo figcaption{min-height:3.3em}
+#times .tab span:first-child{display:flex;align-items:center;gap:8px}
+#times .tab span:first-child:before{content:"";width:10px;height:10px;display:inline-block;border:1px solid #73797e;flex:none;border-radius:50%}
+#times .tab[aria-pressed=true]:not([aria-expanded=false]) span:first-child:before{background:#506912;border-color:#506912}
+.hint{font:inherit;text-decoration:underline dotted;text-underline-offset:4px;padding:2px 0}
+[popover]{margin:auto;background:#202327;color:white;padding:18px 22px;max-width:min(25rem,88vw);border:0;border-radius:10px;font:400 16px/1.5 Inter, sans-serif;text-align:left}
+[popover]:not(:popover-open){display:none!important}
+@supports (position-area:top){
+ [popover]{position-area:top;position-try-fallbacks:flip-block,flip-inline;inset:auto;margin:8px;justify-self:anchor-center;width:min(24rem,85vw)}
+}
+#ranking .ranking-note{margin-block:8px}
+#switchpoint,#checkpoints,#learning-chart,.telemetry,#system,#quickstart,#lines,#inspect,#ranking,#rewards,#headToHead,#augment,#algorithms,#demo{scroll-margin-top:78px}
+.phone #times .tab span:first-child{gap:4px}
+.phone #times .tab span:first-child:before{width:8px;height:8px}

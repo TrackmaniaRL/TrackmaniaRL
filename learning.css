@@ -75,7 +75,7 @@
   width:11px;
   height:11px;
   border:1px solid #afb2b4;
-  border-radius:50%;
+  border-radius:0;
 }
 #learning-chart .lc-agents button[aria-disabled=true] { cursor:default }
 #learning-chart .lc-agents button[aria-pressed=true] { border-color:var(--series); color:var(--lc-ink) }
@@ -124,7 +124,7 @@
 }
 #learning-chart .lc-hint strong { grid-column:1/-1; color:var(--lc-label); font-size:13px; font-weight:500 }
 #learning-chart .lc-hint div { display:flex; align-items:center; gap:6px; white-space:nowrap }
-#learning-chart .lc-hint i { width:9px; height:9px; border-radius:50% }
+#learning-chart .lc-hint i { width:9px; height:9px; border-radius:0 }
 #learning-chart .lc-hint em { margin-left:auto; font-style:normal }
 #learning-chart .lc-meta {
   padding:18px 0;

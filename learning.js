@@ -18,7 +18,9 @@
   const names = ['IQN', 'QR-DQN', 'FQF*', 'Q', 'PPO', 'DSAC', 'TQC', 'SAC', 'REDQ'];
   const colors = ['#637b12','#23272c','#527891','#b65c24','#247f76','#816687','#ae5362','#a28026','#5960a2'];
   const color = name => colors[names.indexOf(name)];
-  const selected = new Set(['IQN', 'QR-DQN']);
+  const requested = new URLSearchParams(location.search).get('runs')?.split(',') || [];
+  const selected = new Set(names.filter(name => requested.includes(name)));
+  if (!selected.size) ['PPO','SAC','QR-DQN'].forEach(name => selected.add(name));
   const pb = 35.20;
   const format = number => number.toLocaleString('en-US');
   const seconds = value => value.toFixed(2) + ' s';
@@ -37,7 +39,7 @@
     </div>
     <div class="lc-tools">
       <strong>Best training lap</strong>
-      <label class="lc-picker">Focus <select aria-label="Choose an agent for the training records"></select></label>
+      <label class="lc-picker">Focus <select aria-label="Agent for training records"></select></label>
       <div class="lc-options" role="group" aria-label="Training period">
         <button type="button" data-start="0">Full run</button>
         <button type="button" data-start="1000000">After 1M<span class="desktop-only"> steps</span></button>
@@ -52,8 +54,8 @@
     </div>
     <div class="lc-hint" aria-hidden="true"></div>
     <div class="lc-meta">
-      <span class="lc-key">My best · 35.20 s</span>
-      <span id="lc-instruction"><span class="desktop-only">Hover or use the arrow keys to inspect lap times.</span><span class="phone-only">Drag to see times. Pinch to zoom.</span></span>
+      <span class="lc-key">My best 35.20 s</span>
+      <span id="lc-instruction"><button class="hint" popovertarget="chart-help">Chart controls</button><span popover id="chart-help">Move the pointer, drag on a phone or use the arrow keys to read lap times. Drag a box or pinch to zoom. Select a record to locate it on the chart.</span></span>
     </div>
     <div class="record-source"><a download="trackmaniarl-training-records.csv">Training records (CSV)</a></div>`;
 
@@ -72,62 +74,56 @@
   }
   root.querySelector('a').href = URL.createObjectURL(new Blob([csv.join('\r\n')], {type:'text/csv;charset=utf-8'}));
 
-  const timeline=document.createElement('div');
-  timeline.className='record-timeline';
-  timeline.setAttribute('role','group');
-  const heading=document.querySelector('.milestone-header h3');
-  root.before(timeline);
+  const timeline=document.querySelector('#milestones .record-timeline');
+  const recordsTitle=document.querySelector('#milestones summary');
   function renderRecords(name){
     if(timeline.dataset.agent===name)return;
     const log=records[name];
-    const afterMillion=log.find(row=>row[0]>=1e6);
+    const atMillion=log.findLast(row=>row[0]<=1e6);
     const threshold=target=>milestones[name].find(event=>event.target===target)?.row;
     const stages=[
       ['First finish',log[0]],
-      [afterMillion?'Episode '+format(afterMillion[1]):'After 1M',afterMillion],
+      ['At 1M steps',atMillion && [1e6,atMillion[1],atMillion[2]]],
       ['Beat my best',threshold(pb)],
       ['Under 34 s',threshold(34)],
       ['Training best',log.at(-1)]
     ];
-    heading.textContent=name+' training records';
+    const recordsLabel='Training records for '+name;
     timeline.dataset.agent=name;
-    timeline.setAttribute('aria-label',heading.textContent);
-    const mobileTitle=document.querySelector('#milestones summary');
-    if(mobileTitle)mobileTitle.textContent=heading.textContent;
-    timeline.replaceChildren(...stages.map(([label,row],i)=>{
+    timeline.setAttribute('aria-label',recordsLabel);
+    recordsTitle.textContent=recordsLabel;
+    timeline.replaceChildren(...stages.filter(([,row])=>row).map(([label,row],i)=>{
       const b=document.createElement('button');
       b.type='button';
-      if(!row){
-        b.disabled=true;
-        b.innerHTML='<span>'+label+'</span><b>N/A</b><small>Not reached</small>';
-        return b;
-      }
       const [steps,episode,time]=row;
-      b.innerHTML='<span>'+label+'</span><b>'+seconds(time)+'</b><small>≈ '+format(steps)+' steps</small>';
+      b.innerHTML='<span>'+label+'</span><b>'+seconds(time)+'</b><small>'+(i<=1?'Attempt '+format(episode):'≈ '+format(steps)+' steps')+'</small>';
       b.dataset.mark=steps;
-      b.title=(i===1?'First improvement after 1M steps · ':'')+name+' · Episode '+format(episode);
+      b.title=(i===1?'Best lap at one million steps. ':'')+name+' on attempt '+format(episode);
       b.onclick=()=>{
         start=steps<1e6?0:1e6;
-        zoom.clear();draw();show(points.indexOf(steps));
+        zoom.clear();draw();saveRuns();show(points.indexOf(steps));
         root.scrollIntoView({block:'nearest'});
       };
       return b;
     }));
   }
-  let start = 1e6, focusName = 'IQN';
+  let start = viewState.read('start',[1e6,0]), focusName = viewState.read('focus',[...selected]);
+  function saveRuns() {
+    viewState.save('learning-chart',{runs:[...selected].join(','),focus:focusName,start});
+  }
   let points, position, x, y, width, cursor, markers;
 
   const zoom=plotZoom(plot,svg,keep=>draw(!keep));
   root.querySelector('.lc-stage').before(zoom.controls);
   agents.innerHTML = names.map(name =>
     `<button type="button" style="--series:${color(name)}">${name}</button>`
-  ).join('') + '<button type="button" class="isolate">Isolate</button><button type="button">All</button>';
+  ).join('') + '<button type="button" class="isolate"></button><button type="button">Show all</button>';
   Array.from(agents.children).forEach((button, i) => button.onclick = () => {
     if(i===names.length){selected.clear();selected.add(focusName)}
     else if(i>names.length) names.forEach(name=>selected.add(name));
     else if (!selected.has(names[i])) {selected.add(names[i]);focusName=names[i]}
     else if (selected.size > 1) selected.delete(names[i]);
-    draw();
+    draw();saveRuns();
   });
 
   const compare=root.querySelector('.compare-series'),legend=root.querySelector('.lc-series');
@@ -139,7 +135,7 @@
       <label class="sheet-focus">Focus <select aria-label="Agent for training records"></select></label>
       <div class="check-list">${names.map((name,i)=>`<label><i style="background:${color(name)}"></i>${name}<input type="checkbox" value="${name}" /></label>`).join('')}</div>
     </div>
-    <div class="sheet-actions"><button class="pick-all">All</button><button class="pick-one">Isolate</button><button class="apply"></button></div>`;
+    <div class="sheet-actions"><button class="pick-all">Select all</button><button class="pick-one">Focus only</button><button class="apply"></button></div>`;
   document.body.append(sheet);
   const checks=Array.from(sheet.querySelectorAll('input'));
   const focus=sheet.querySelector('select'),apply=sheet.querySelector('.apply');
@@ -148,7 +144,7 @@
     const current=preferred||focus.value;
     focus.replaceChildren(...checked.map(name=>new Option(name,name)));
     if(checked.includes(current))focus.value=current;
-    apply.textContent='Show '+checked.length;
+    apply.textContent='Show agents';
     focus.disabled=apply.disabled=checked.length===0;
     sheet.querySelector('.pick-one').disabled=checked.length<2;
     sheet.querySelector('.pick-all').disabled=checked.length===names.length;
@@ -164,7 +160,7 @@
   sheet.querySelector('.pick-one').onclick=()=>{checks.forEach(c=>c.checked=c.value===focus.value);refreshSheet()};
   apply.onclick=()=>{
     selected.clear();checks.forEach(c=>{if(c.checked)selected.add(c.value)});
-    focusName=focus.value;sheet.close();draw();
+    focusName=focus.value;sheet.close();draw();saveRuns();
   };
   phoneLayout.addEventListener('change',()=>sheet.close());
   function configure(active) {
@@ -178,10 +174,10 @@
     const eligible = active;
     if (!eligible.includes(focusName)) focusName = eligible[0];
     renderRecords(focusName);
-    compare.textContent='Compare ('+active.length+')';
-    legend.innerHTML=(active.length>2?[focusName]:active).map(n=>'<span><i style="background:'+color(n)+'"></i>'+n+'</span>').join('')+
-      (active.length>2?'<span>+'+(active.length-1)+'</span>':'');
-    focusPicker.parentElement.hidden = false;
+    agents.querySelector('.isolate').textContent='Only '+focusName;
+    compare.textContent='Compare';
+    legend.innerHTML=(active.length>3?[focusName]:active).map(n=>'<span><i style="background:'+color(n)+'"></i>'+n+'</span>').join('')+
+      (active.length>3?'<span>+'+(active.length-1)+'</span>':'');
     focusPicker.replaceChildren(...eligible.map(name => new Option(name, name)));
     if (focusName) focusPicker.value = focusName;
     ranges.forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.start) === start));
@@ -190,7 +186,7 @@
   function show(index) {
     position = Math.max(0, Math.min(points.length - 1, index));
     const steps = points[position];
-    for(const b of timeline.children)if(!b.disabled)b.setAttribute('aria-pressed',String(Number(b.dataset.mark)===steps));
+    for(const b of timeline.children)b.setAttribute('aria-pressed',String(Number(b.dataset.mark)===steps));
     cursor.setAttribute('x1', x(steps));
     cursor.setAttribute('x2', x(steps));
     const event = milestones[focusName]?.find(m => m.row[0] === steps);
@@ -198,20 +194,20 @@
       button.setAttribute('aria-pressed', Number(button.dataset.step) === steps);
     }
     const label = ['≈ ' + format(steps) + ' steps'];
-    if (event && !root.closest('.chart-room')) label.push(focusName + ' · Episode ' + format(event.row[1]));
+    if (event && !root.closest('.chart-room')) label.push(focusName + ' Episode ' + format(event.row[1]));
     const rows = [];
     markers.forEach(dot => {
       const name = dot.dataset.name;
       const record = records[name].findLast(row => row[0] <= steps);
       dot.style.display = record ? '' : 'none';
       if (record) {
-        dot.setAttribute('cx', x(Math.min(steps, runs[name].at(-1)[0])));
-        dot.setAttribute('cy', y(record[2]));
+        dot.setAttribute('x', x(Math.min(steps, runs[name].at(-1)[0])));
+        dot.setAttribute('y', y(record[2]));
         if (selected.size === 1 && !event && !root.closest('.chart-room')) label.push('Episode ' + format(record[1]));
       }
       rows.push(`<div><i style="background:${color(name)}"></i>${name}<em>${record ? seconds(record[2]) : 'No finish'}</em></div>`);
     });
-    tip.innerHTML = '<strong>' + label.join(' · ') + '</strong>' + rows.join('');
+    tip.innerHTML = '<strong>' + label.join(', ') + '</strong>' + rows.join('');
     plot.setAttribute('aria-valuenow', position + 1);
     plot.setAttribute('aria-valuetext', tip.innerText);
   }
@@ -232,14 +228,14 @@
       const max = events.length === 2 && !i ? width / 2 - 5 : width;
       const center = Math.max(min + buttonWidth/2, Math.min(px, max - buttonWidth/2));
       button.style.left = (center - buttonWidth / 2) + 'px';
-      button.innerHTML = `<strong>${focusName} ${label}</strong><span>${compact(steps)} · ${seconds(time)}</span>`;
+      button.innerHTML = `<strong>${focusName} ${label}</strong><span>${seconds(time)} at ${compact(steps)}</span>`;
       button.setAttribute('aria-label', `${focusName} first broke ${seconds(target)} on episode ${format(episode)} with a lap of ${seconds(time)}. Show records at about ${format(steps)} steps.`);
       button.onclick = () => show(points.indexOf(steps));
       flags.append(button);
       const ink = color(focusName);
       guides += `<path d="M${center} 48L${px} 63V${py}" stroke="${ink}" stroke-opacity=".5" stroke-width="1.3" fill="none"/>`;
-      rings += `<circle cx="${px}" cy="${py}" r="6.4" fill="white" stroke="${ink}" stroke-width="2.4"/>
-        <circle cx="${px}" cy="${py}" r="3" fill="${ink}"/>`;
+      rings += `<rect x="${px-6}" y="${py-6}" width="12" height="12" fill="white" stroke="${ink}" stroke-width="2.4"/>
+        <rect x="${px-3}" y="${py-3}" width="6" height="6" fill="${ink}"/>`;
     });
     return {guides, rings};
   }
@@ -256,7 +252,7 @@
     const horizontal=room&&innerWidth>innerHeight;
     const columns=width<313?1:width<600?2:3;
     const linesNeeded=horizontal?Math.ceil((active.length*140+190)/width):Math.ceil(active.length/columns)+1;
-    const height=room ? viewerHeight(plot,linesNeeded*25,horizontal?10:24) : (narrow ? 316 : Math.min(420, Math.max(335, width * .37))) + top - 14;
+    const height=room ? viewerHeight(plot,linesNeeded*25,horizontal?10:24) : (narrow ? 352 : Math.min(450, Math.max(370, width * .39)));
     const bottom = height - 58;
 
     const end = Math.max(...active.map(name => runs[name].at(-1)[0]));
@@ -310,7 +306,7 @@
     });
     svg.innerHTML = graphics + rings +
       `<line y1="${top}" y2="${bottom}" stroke="#17191c" stroke-opacity=".43"/>` +
-      active.map(name => `<circle data-name="${name}" r="4.8" stroke="white" stroke-width="1.6" fill="${color(name)}"/>`).join('') + '</g>';
+      active.map(name => `<rect data-name="${name}" width="9" height="9" transform="translate(-4.5 -4.5)" stroke="white" stroke-width="1.6" fill="${color(name)}"/>`).join('') + '</g>';
     cursor = svg.querySelector('line');
     markers = svg.querySelectorAll('[data-name]');
     plot.setAttribute('aria-valuemin', 1);
@@ -341,11 +337,11 @@
   });
   ranges.forEach(button => button.addEventListener('click', () => {
     start = +button.dataset.start;
-    draw();
+    draw();saveRuns();
   }));
   focusPicker.onchange = () => {
     focusName = focusPicker.value;
-    draw(false);
+    draw(false);saveRuns();
   };
   draw();
   new ResizeObserver(() => { if (plot.clientWidth !== width) draw(false) }).observe(plot);

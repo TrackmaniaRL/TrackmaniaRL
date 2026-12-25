@@ -4,7 +4,7 @@ window.plotZoom=(plot,svg,redraw,optIn=false)=>{
  const id='window-'+(++serial);
  const tools=document.createElement('div');
  tools.className='zoom-tools';
- tools.innerHTML='<span>Drag a rectangle to zoom</span><button type="button" class="box-mode" aria-pressed="false">Box zoom</button><button type="button" class="unzoom" disabled>Reset zoom</button>';
+ tools.innerHTML='<button type="button" class="box-mode" aria-pressed="false">Box zoom</button><button type="button" class="unzoom" disabled>Reset zoom</button>';
  plot.before(tools);
  const toggle=tools.querySelector('.box-mode'),reset=tools.querySelector('.unzoom');
  let box,range,area,mode,gesture,domain,pinch,pending;
@@ -26,7 +26,7 @@ window.plotZoom=(plot,svg,redraw,optIn=false)=>{
  function resetTool(){
   const touch=coarse.matches||phoneLayout.matches;
   enabled=!optIn&&!touch;
-  toggle.hidden=!optIn&&!touch;tools.firstChild.hidden=optIn||touch;
+  toggle.hidden=!optIn&&!touch;
   sync();
  }
  const sync=()=>{

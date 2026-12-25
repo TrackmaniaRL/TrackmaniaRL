@@ -74,3 +74,7 @@
   #loss-chart .dg-read b { font-size:14px; margin-left:2px }
   #loss-chart .dg-canvas svg { font-size:12px }
 }
+
+.loss-loading{display:grid;grid-template-rows:48px clamp(270px,34vw,420px) 36px;gap:20px;padding:26px 0}
+.loss-loading div{background:#f3f4f4;border-radius:6px}
+.loss-loading div:last-child{width:55%}

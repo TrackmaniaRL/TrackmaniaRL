@@ -73,7 +73,9 @@
   if(!canPin)zone=0;
   onScroll();
  }
+ const views=['replay','road','network','controls'];
  buttons.forEach((b,i)=>b.onclick=()=>{
+  viewState.save('demo',{replay:views[i]});
   choose(i);
   if(!travel||document.fullscreenElement)return;
   const delta=story.getBoundingClientRect().top-pin;
@@ -103,7 +105,7 @@
   const dx=e.changedTouches[0].clientX-origin.clientX,dy=e.changedTouches[0].clientY-origin.clientY;
   origin=null;
   if(Math.abs(dx)<42||Math.abs(dx)<1.5*Math.abs(dy))return;
-  swiped=true;choose(Math.max(0,Math.min(3,panel+(dx<0?1:-1))));
+  swiped=true;choose(Math.max(0,Math.min(3,panel+(dx<0?1:-1))));viewState.save('demo',{replay:views[panel]});
  },{passive:true});
  surface.addEventListener('click',e=>{if(swiped){e.preventDefault();e.stopPropagation();swiped=false}},true);
  phoneLayout.addEventListener('change',measure);
@@ -114,6 +116,18 @@
  reduced.addEventListener('change',measure);
  new ResizeObserver(measure).observe(demo);
  measure();
+ const initial=views.indexOf(viewState.read('replay',views));
+ if(initial){
+  choose(initial);
+  if(location.hash==='#demo')addEventListener('load',()=>requestAnimationFrame(()=>{
+    if(location.hash!=='#demo')return;
+    if(travel){
+      zone=initial;
+      window.scrollBy({top:story.getBoundingClientRect().top-pin+travel*(.045+initial*.303),behavior:'instant'});
+    }
+    choose(initial);
+  }),{once:true});
+ }
 
  // Leave content legible during fast scrolling and when the page is opened at a section link.
  const enter=new IntersectionObserver(entries=>{

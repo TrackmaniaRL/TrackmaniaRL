@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" fill="none" stroke-linecap="round" stroke-linejoin="round">
+ <title>Illustration of the car and the road coordinates at the first bend</title>
+ <defs>
+  <path id="road" d="M-50 470 Q400 453 975 464 C1350 483 1380 524 1540 700 L1960 1110 H-50 V593 Q785 513 501 491 Q384 479 -50 485Z"/>
+  <clipPath id="pavement"><use href="#road"/></clipPath>
+  <path id="centre" d="M50 1100 Q339 901 705 659 C929 507 937 455 -50 478"/>
+  <path id="edge" d="M-35 468 Q400 453 975 464 C1350 483 1380 524 1540 700 L1960 1110"/>
+  <path id="inside" d="M-35 592 Q785 513 501 491 Q384 479 -35 485"/>
+  <g id="tyre" stroke-width="3">
+   <path fill="#191f22" d="M0 -51 L53 -51 C80 -51 78 51 53 51 H0C-27 51 -27 -51 0 -51Z"/>
+   <ellipse rx="19" ry="51"/><ellipse rx="14" ry="39" fill="#30383b"/>
+   <path d="M7 -51 C32 -51 32 51 7 51 M43 -51 C68 -51 68 51 43 51 M27 -51 C52 -51 52 51 27 51" stroke-opacity=".5" stroke-width="2"/>
+   <path d="M11 -47 H60 M17 -36 H66 M20 -20 H70 M21 0 H72 M20 20 H70 M17 36 H66 M11 47 H60" stroke-opacity=".44" stroke-width="1.8"/>
+   <ellipse rx="6" ry="17"/>
+  </g>
+ </defs>
+ <rect width="1920" height="1080" fill="#14171a"/>
+ <use href="#road" fill="#252c31"/>
+ <g clip-path="url(#pavement)" stroke="#434c52" stroke-width="2">
+  <path d="M-20 475H1940M-20 492H1940M-20 514H1940M-20 544H1940M-20 587H1940M-20 647H1940M-20 734H1940M-20 863H1940M-20 1056H1940"/>
+  <path d="M-90 1110 491 435 M155 1110 560 435 M400 1110 630 435 M645 1110 700 435 M890 1110 770 435 M1135 1110 840 435 M1380 1110 910 435 M1625 1110 980 435 M1870 1110 1050 435 M2115 1110 1120 435 M2360 1110 1190 435 M2605 1110 1260 435 M2850 1110 1330 435"/>
+ </g>
+ <g stroke="#cbd6da" stroke-width="4">
+  <use href="#inside"/><use href="#edge"/>
+ </g>
+ <g stroke="#fff" stroke-dasharray=".1 38" stroke-width="11">
+  <use href="#inside"/><use href="#edge"/>
+ </g>
+ <g stroke="#c5f336">
+  <use href="#centre" stroke-width="4"/>
+  <use href="#centre" stroke-dasharray=".1 36" stroke-width="12"/>
+ </g>
+ <!-- Wireframe of the vehicle, aligned to the recorded camera view. -->
+ <g stroke="#c4cdd3" stroke-width="3">
+  <g transform="translate(833 696) rotate(-8) scale(.66)"><use href="#tyre"/></g>
+  <g transform="translate(982 683) rotate(-8) scale(.66)"><use href="#tyre"/></g>
+  <path d="M877 683 975 672 980 693 875 707Z M877 683 977 694 M879 704 974 672"/>
+  <path d="M902 680 927 841 1060 824 936 674Z" fill="#171c1f"/>
+  <path d="M901 679 932 674 963 698 999 737 1036 754 1075 832 1091 868 932 894 869 770 876 743 906 724Z" fill="#232d31" stroke="#d4e0e5"/>
+  <path d="M902 680 931 680 1017 788 972 812Z M906 724 943 746 997 737 M869 770 938 795 1006 785 1037 755 M876 743 925 759 1002 746 M892 809 963 828 1045 812 1064 798 M942 884 962 829 975 793 M1051 874 1045 812 1006 785 M905 721 936 791 962 827 M928 678 969 733 1000 743 1044 805"/>
+  <path d="M929 782 924 738Q931 682 969 705 L1012 742 1020 770Z" fill="#263137"/>
+  <path d="M924 738 969 753 1012 742 M935 707 968 753 975 775 M957 701 990 748 1000 772"/>
+  <path d="M907 812 1082 786 1096 860 927 883Z" fill="#151a1e"/>
+  <path d="M915 829 1087 808 M933 871 1089 849 M953 842 962 880 M984 838 993 874 M1016 833 1025 871 M1048 828 1058 867"/>
+  <g transform="translate(860 853) rotate(-7) scale(.87 1.07)"><use href="#tyre"/></g>
+  <g transform="translate(1087 826) rotate(-7) scale(.86 1.03)"><use href="#tyre"/></g>
+  <g stroke="#c5f336" stroke-width="4">
+   <path d="M884 791 944 805 1010 798 1053 786 1019 818 944 827Z" fill="#2a3223"/>
+   <path d="M924 820 1051 805 1056 818 933 835Z" fill="#c5f336"/>
+   <path d="M954 700 874 591m7 39-7-39 36 17"/>
+  </g>
+ </g>
+ <g stroke="#acb9bf" stroke-width="2.5">
+  <path d="M270 263H483L650 487 M1610 290H1458L1325 521 M1584 924H1215L1134 778"/>
+ </g>
+ <g fill="#c5f336" stroke="#151a1e" stroke-width="4">
+  <circle cx="650" cy="487" r="10"/><circle cx="1325" cy="521" r="10"/><circle cx="1134" cy="778" r="10"/>
+ </g>
+</svg>

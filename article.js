@@ -70,15 +70,18 @@ function compare(){
 }
 selectors.forEach((s,i)=>{
  TM.models.forEach(m=>s.add(new Option(m.name,m.name)));
- s.value=i?'QR-DQN':'IQN';
- s.onchange=compare;
+ s.value=viewState.read(s.id,TM.models.map(m=>m.name),i?'QR-DQN':'IQN');
+ s.onchange=()=>{compare();viewState.save('settings',{[s.id]:s.value})};
 });compare();
 let lastWidth;
 new ResizeObserver(([e])=>{if(lastWidth!==e.contentRect.width){lastWidth=e.contentRect.width;$('#swarm').draw?.()}}).observe($('#swarm'));
-let selected='IQN', mode='all';
+let selected=viewState.read('agent',TM.models.map(m=>m.name),'IQN');
+let mode=viewState.read('controls',['all','discrete','continuous']);
+const initialEnv=viewState.read('test',['game','headless']);
+all('[data-mode]').forEach(b=>pressed(b,b.dataset.mode===mode));
 const continuous=new Set(['PPO','SAC','TQC','REDQ']);
 const control=name=>continuous.has(name)?'continuous':'discrete';
-function results(env){
+function results(env,restore=false){
  all('[data-env]').forEach(b=>pressed(b,b.dataset.env===env));
  const x=t=>6+(t-33)*24;
  const swarm=$('#swarm'),distribution=$('.distribution');
@@ -87,15 +90,15 @@ function results(env){
   const a=m[env].times;
   return {name:m.name,a,best:Math.min(...a),mean:a.reduce((s,n)=>s+n,0)/a.length};
  }).sort((a,b)=>a.mean-b.mean);
- $('#times').innerHTML=rows.map(({name,a,best,mean})=>'<button class="tab" data-agent="'+name+'"><span>'+name+'</span><span>'+a.length+'/30</span><svg aria-hidden="true" class="spread" preserveAspectRatio="none" viewBox="0 0 340 24"><path d="M6 12H334" stroke="#dedfe0"/>'+a.map(t=>'<circle cx="'+x(t)+'" cy="12" r="3.2" fill="#435563" opacity=".65"/>').join('')+'<path d="M'+x(mean)+' 5v14" stroke="#171819" stroke-width="3"/>'+(env==='game'?'<path d="M'+x(35.2)+' 2v20" stroke="#748d15" stroke-width="2"/>':'')+'</svg><span>'+best.toFixed(2)+' s</span><span>'+mean.toFixed(3)+' s</span></button>').join('');
+ $('#times').innerHTML=rows.map(({name,a,best,mean})=>'<button class="tab" data-agent="'+name+'"><span>'+name+'</span><span>'+a.length+'/30</span><svg aria-hidden="true" class="spread" preserveAspectRatio="none" viewBox="0 0 340 24"><path d="M6 12H334" stroke="#dedfe0"/>'+a.map(t=>'<rect x="'+(x(t)-3)+'" y="9" width="6" height="6" fill="#435563" opacity=".65"/>').join('')+'<path d="M'+x(mean)+' 5v14" stroke="#171819" stroke-width="3"/>'+(env==='game'?'<path d="M'+x(35.2)+' 2v20" stroke="#748d15" stroke-width="2"/>':'')+'</svg><span>'+best.toFixed(2)+' s</span><span>'+mean.toFixed(3)+' s</span></button>').join('');
  const agents=all('#times button');
  function inspect(i,expand=false){
-  if(phoneLayout.matches&&expand){
+  if(phoneLayout.matches&&(expand||restore)){
    const wasOpen=!distribution.hidden&&distribution.previousElementSibling===agents[i];
    distribution.hidden=wasOpen;
    if(!wasOpen)agents[i].after(distribution);
    $('#all-times').open=false;
-   if(!wasOpen)requestAnimationFrame(()=>{
+   if(expand&&!wasOpen)requestAnimationFrame(()=>{
     const r=agents[i].getBoundingClientRect();
     if(r.top<70||distribution.getBoundingClientRect().bottom>innerHeight-20)agents[i].scrollIntoView({block:'start'});
    });
@@ -105,10 +108,11 @@ function results(env){
    else b.removeAttribute('aria-expanded');
   });
   const row=rows[i];selected=row.name;
+  if(expand)viewState.save('ranking',{agent:distribution.hidden?null:selected});
   agents.forEach((el,j)=>pressed(el,j===i));
   const times=row.a.slice().sort((a,b)=>a-b);
-  $('#distHead').textContent=selected+' · '+(env==='game'?'In game':'Simulation')+' · '+control(selected)+' control';
-  $('#distNote').textContent=env==='game'?times.filter(t=>t<35.2).length+' of 30 attempts beat 35.20 s':'30 attempts · 50 ms resolution';
+  $('#distHead').textContent=selected+' lap times';
+  $('#distNote').textContent=env==='game'?times.filter(t=>t<35.2).length+' of 30 attempts beat 35.20 s':'Times rounded to 50 ms';
   const mid=Math.floor(times.length/2), median=times.length%2?times[mid]:(times[mid-1]+times[mid])/2;
   const sd=Math.sqrt(times.reduce((acc,t)=>acc+(t-row.mean)**2,0)/times.length);
   $('#dist-summary').innerHTML=[['Median',median.toFixed(3)+' s'],['Std. dev.',sd.toFixed(3)+' s'],['Slowest',times.at(-1).toFixed(2)+' s'],['DNF',30-times.length]].map(([label,value])=>'<span>'+label+' <b>'+value+'</b></span>').join('');
@@ -127,10 +131,10 @@ function results(env){
     piles[lane]=x;dots.push({x,lane,t});
    });
    const baseline=flat?61:Math.max(82,40+piles.length*(2*r+2));
-   const markers=flat?'<circle cx="'+px(times[0])+'" cy="35" r="7" fill="#526919"/><text x="'+(px(times[0])+15)+'" y="40">'+times.length+' laps</text>':dots.map(({x,lane,t})=>'<circle cx="'+x+'" cy="'+(baseline-10-lane*(r*2+2))+'" fill="'+(t<35.2?'#627d1c':'#353b40')+'" r="'+r+'"><title>'+t.toFixed(2)+' s</title></circle>').join('');
-   const ref=env==='game'?'<path d="M'+px(35.2)+' 24V'+baseline+'" stroke="#748d15" stroke-width="1.7"/><text y="16" text-anchor="'+(px(35.2)>w/2?'end':'start')+'" x="'+px(35.2)+'">My best · 35.20 s</text>':'';
+   const markers=flat?'<rect x="'+(px(times[0])-6)+'" y="29" width="12" height="12" fill="#526919"/><text x="'+(px(times[0])+15)+'" y="40">'+times.length+' laps</text>':dots.map(({x,lane,t})=>'<rect x="'+(x-r)+'" y="'+(baseline-10-lane*(r*2+2)-r)+'" fill="'+(t<35.2?'#627d1c':'#353b40')+'" width="'+(2*r)+'" height="'+(2*r)+'"><title>'+t.toFixed(2)+' s</title></rect>').join('');
+   const ref=env==='game'?'<path d="M'+px(35.2)+' 24V'+baseline+'" stroke="#748d15" stroke-width="1.7"/><text y="16" text-anchor="'+(px(35.2)>w/2?'end':'start')+'" x="'+px(35.2)+'">My best 35.20 s</text>':'';
    const ticks=flat?[times[0]]:zoomTicks(start,end,w<520?3:7);
-   swarm.innerHTML='<svg viewBox="0 0 '+w+' '+(baseline+32)+'" role="img" aria-label="'+selected+' · '+times.length+' finishes from '+times[0].toFixed(2)+' to '+times.at(-1).toFixed(2)+' seconds"><path stroke="#bfc4c7" d="M10 '+baseline+'H'+(w-10)+'"/>'+ref+markers+ticks.map(t=>'<text x="'+px(t)+'" y="'+(baseline+22)+'" text-anchor="middle">'+t.toFixed(2)+' s</text>').join('')+'</svg>';
+   swarm.innerHTML='<svg viewBox="0 0 '+w+' '+(baseline+32)+'" role="img" aria-label="'+selected+' '+times.length+' finishes from '+times[0].toFixed(2)+' to '+times.at(-1).toFixed(2)+' seconds"><path stroke="#bfc4c7" d="M10 '+baseline+'H'+(w-10)+'"/>'+ref+markers+ticks.map(t=>'<text x="'+px(t)+'" y="'+(baseline+22)+'" text-anchor="middle">'+t.toFixed(2)+' s</text>').join('')+'</svg>';
   }
   swarm.draw=drawSwarm;drawSwarm();
   $('#dots').innerHTML=Array.from({length:30},(_,j)=>{
@@ -140,14 +144,15 @@ function results(env){
  }
  agents.forEach((b,i)=>b.onclick=()=>inspect(i,true));
  inspect(Math.max(0,rows.findIndex(m=>m.name===selected)));
- $('#note').textContent='Select a driver to see its times, fastest first. Averages include only finishes.'+(env==='game'?' Green dots beat my best.':'')+(matchMedia('(min-width:761px)').matches?' The black mark in each row shows the mean.':'');
 
 }
 all('[data-mode]').forEach(b=>b.onclick=()=>{
  mode=b.dataset.mode;
  all('[data-mode]').forEach(el=>pressed(el,el===b));
  results($('[data-env][aria-pressed=true]').dataset.env);
+ viewState.save('ranking',{controls:mode,agent:null});
 });
-all('[data-env]').forEach(b=>b.onclick=()=>results(b.dataset.env));results('game');
+all('[data-env]').forEach(b=>b.onclick=()=>{results(b.dataset.env);viewState.save('ranking',{test:b.dataset.env,agent:phoneLayout.matches?null:selected})});
+results(initialEnv,!!new URLSearchParams(location.search).get('agent'));
 phoneLayout.addEventListener('change',()=>results($('[data-env][aria-pressed=true]').dataset.env));
 })();

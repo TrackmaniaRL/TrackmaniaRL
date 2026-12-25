@@ -10,7 +10,6 @@ html:not(.phone) #telemetryCharts{display:contents}
 .phone p+p{margin-top:14px}
 .phone h2{font-size:clamp(27px,7.8vw,33px);line-height:1.15;letter-spacing:-.05em;margin-bottom:12px}
 .phone h3{font-size:21px}
-.phone .kicker{margin-bottom:10px;font-size:14px}
 .phone main>section{padding-top:48px}
 .phone main>section:not(#results){scroll-margin-top:-28px}
 .phone .mast header{height:var(--mast);width:calc(100% - 38px)}
@@ -25,25 +24,11 @@ html:not(.phone) #telemetryCharts{display:contents}
 .phone header nav a{display:flex;align-items:center;font-size:16px;min-height:49px;justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0}
 .phone header nav a[aria-current]:after{content:"";width:8px;height:8px;background:var(--leaf);border-radius:50%}
 .phone .intro{padding:24px 0 0}
-.phone .intro .by{font-size:13px;gap:9px}
-.phone .intro .by span:last-of-type{display:block}
-.phone .intro time{display:inline}
 .phone .intro h1{font-size:clamp(28px,8.94vw,42px);line-height:1.1;letter-spacing:-.055em;margin:12px 0}
-.phone .intro>p:not(.summary-copy),.phone .intro>.scope{display:none}
 .phone .intro .summary-copy{font-size:clamp(16px,4.35vw,18px);line-height:1.45;margin:0}
-.phone .duo{border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;padding:15px 0 19px;margin-top:16px;gap:14px}
-.phone .duo>div+div{padding-left:20px;border-left:1px solid var(--line)}
-.phone .duo b{display:block;font-size:clamp(29px,9vw,38px);letter-spacing:-.052em;line-height:1.2;font-weight:530;font-variant-numeric:tabular-nums;margin:4px 0 2px}
-.phone .duo span,.phone .duo a{font-size:14px;color:#565c62}
-.phone .duo>div:first-child :is(b,span:last-child){color:var(--leaf)}
-.phone .duo b small{font-size:.64em;font-weight:500;color:inherit}
-.phone .duo a{color:var(--ink);padding-block:11px}
 .phone #demo{width:calc(100% - 28px);max-width:640px}
 .phone #demo .screen{height:clamp(180px,54vw,340px);aspect-ratio:auto;touch-action:pan-y pinch-zoom}
 .phone #demo .screen video{object-position:center 70%}
-.phone .screen .game .stamp{left:15px;top:15px;font-size:12px;gap:7px}
-.phone .screen .game .stamp:before{content:none}
-.phone .screen .game .stamp span{display:inline}
 .phone .screen .game .outline{top:12px;right:13px;width:17%}
 .phone #demo .screen:not([data-step="0"]){height:min(64svh,500px);min-height:350px}
 .phone #demo .screen.more-space{height:clamp(250px,73vw,440px);min-height:250px}
@@ -55,10 +40,8 @@ html:not(.phone) #telemetryCharts{display:contents}
 .phone #demo .controls input{height:42px}
 .phone #enlarge{min-height:40px;padding-inline:14px;bottom:4px}
 .phone #steps button{font-size:14px;min-height:44px;align-items:center;line-height:1.2;padding:8px 1px}
-.phone #steps button span{display:none}
 .phone #demo figcaption{text-align:left;font-size:14px;line-height:1.45;min-height:0;margin-top:13px;padding-inline:6px}
 .phone #library{padding-top:32px;scroll-margin-top:-14px}
-.phone #library>.text:first-child>.kicker{display:none}
 .phone .text .mobile-fold,.phone details.mobile-fold,.phone .text details,.phone .data-section>details{border-block:1px solid var(--line);margin-top:18px;padding:0}
 .phone .text details summary,.phone details.mobile-fold>summary,.phone .data-section>details>summary{display:flex;gap:14px;align-items:center;justify-content:space-between;list-style:none;padding:14px 0;cursor:pointer;font-size:16px;font-weight:520;line-height:1.35;letter-spacing:-.025em}
 .phone details.mobile-fold>summary:after{content:"+";font-size:23px}
@@ -136,19 +119,18 @@ html:not(.phone) #telemetryCharts{display:contents}
 .phone #ranking .distribution .row{gap:6px}
 .phone #ranking #all-times{margin:0}
 .phone #ranking #all-times summary{padding:12px 0}
-.phone #ranking #note{font-size:14px}
+
 .phone #paired{margin-top:55px;scroll-margin-top:20px}
 .phone #paired+.text h2{margin-top:54px}
 .phone #paired+.text h3{margin-top:24px}
 .phone #augment{margin:20px auto}
 .phone .mirror{margin-block:22px}
-.phone #switchpoint{margin-top:30px}
 .phone #training .data-section{margin:12px auto 28px}
-.phone .milestone-header{display:none}
-.phone #training #milestones{margin-top:0;border-top:0}
-.phone #training #milestones .record-timeline{margin-bottom:0}
+#training #milestones{margin-top:0}
+#milestones .record-timeline{margin-bottom:0;border:0}
 .phone #milestones button{min-height:46px}
 .phone #snapshots{margin:18px 0}
+.phone #snap-end{font-size:14px}
 .phone #build{padding-top:48px}
 /* Training curve. Keep visible selections and the time window next to the graph. */
 .phone #learning-chart{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 6px}
@@ -158,7 +140,9 @@ html:not(.phone) #telemetryCharts{display:contents}
 .phone #learning-chart>.zoom-tools{grid-column:2}
 .phone #learning-chart .lc-summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:54px;border-block:1px solid var(--lc-rule)}
 .phone #learning-chart .lc-series,.phone #learning-chart .lc-series span{display:flex;align-items:center;gap:12px;font-size:14px;white-space:nowrap;font-weight:510}
-.phone #learning-chart .lc-series span{gap:6px}
+.phone #learning-chart .lc-series span{gap:5px}
+.phone #learning-chart .lc-series{flex-wrap:wrap;row-gap:4px;padding-block:6px}
+.phone #learning-chart .compare-series{flex:none}
 .phone .lc-series i,.agent-sheet label i{display:block;width:10px;height:10px;border-radius:50%}
 .phone #learning-chart button.compare-series{font-size:14px;font-weight:530;min-height:44px}
 .phone #learning-chart .compare-series:after,.sheet-focus:after{content:"";display:inline-block;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 4px 3px 11px}
@@ -248,7 +232,6 @@ html:not(.phone) #telemetryCharts{display:contents}
 .phone #lines .t-toolbar{display:grid;grid-template-columns:1fr auto;margin:12px 0;gap:6px}
 .phone #lines .t-toolbar .toggle{width:max-content}
 .phone #lines .t-toolbar .toggle button{min-height:38px;font-size:14px}
-.phone #lines #sync-label{grid-column:1/-1;grid-row:2;font-size:13px;letter-spacing:-.01em}
 .phone #lines #detailOnly{min-height:44px;font-size:14px}
 .phone #lines .t-panes{display:block;position:relative}
 .phone #lines .t-map{position:absolute;inset:8px auto auto 8px;width:clamp(74px,22vw,115px);height:auto;aspect-ratio:1.24;min-height:0;padding:5px;border:1px solid #ffffff25;background:#17191cca;z-index:1;border-radius:8px;pointer-events:none}
@@ -333,22 +316,15 @@ html:not(.phone) #telemetryCharts{display:contents}
  .phone #lines .chart-room #telemetryCharts[open]{display:block}
  .phone #lines .chart-room #telemetryCharts[open]::details-content{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 20px}
 }
-@media(max-width:369px){
- .phone .intro .by{white-space:nowrap;gap:7px;font-size:12px}
- .phone .intro .by :is(span:last-of-type,time){display:none}
- .phone .duo>div+div{padding-left:12px}
-}
+
 @media(max-height:710px) and (orientation:portrait){
  .phone .intro{padding-top:15px}
  .phone .intro h1{margin:8px 0}
- .phone .duo{padding:10px 0 12px;margin-top:12px}
  .phone #demo .screen{height:clamp(160px,51vw,220px)}
 }
 @media(max-height:600px) and (orientation:portrait){
- .phone .intro .by{display:none}
  .phone .intro{padding-top:6px}
  .phone .intro .summary-copy{line-height:1.32}
- .phone .duo{padding:8px 0;margin-top:8px}
 }
 .origin.links{font-size:14px;gap:18px;margin-top:12px}
 .method-note p{font-size:16px}
@@ -363,15 +339,25 @@ html:not(.phone) #telemetryCharts{display:contents}
 .phone #driver>.text:first-child{margin-bottom:18px}
 .phone #driver #inspect figcaption{font-size:14px;line-height:1.55}
 .phone .method-note p{font-size:15px;line-height:1.5;color:var(--mid)}
-.phone #training #milestones{border-top:1px solid var(--line)}
 #pad{display:block;width:100%;height:100%;object-fit:contain}
 
-.subhead,#quickstart,.record-note{margin-top:clamp(34px,4vw,60px)}
+.subhead,#quickstart,.record-note,#checkpoints{margin-top:clamp(34px,4vw,60px)}
 #inspect+.method-note,#lines+.method-note{margin-top:22px}
 #transfer,#algorithms,#mirror,#consistency{scroll-margin-top:24px}
 #results .text details+details{margin-top:0;border-top:0}
 #settings>p:first-of-type{margin:0 0 20px;max-width:780px}
-.phone #training .record-note{width:100%;margin-top:26px}
+.phone #training :is(.record-note,#checkpoints){width:100%;margin-top:26px}
 .phone #settings>p:first-of-type{margin-bottom:15px}
 .phone .subhead{margin-top:26px}
 #build p a[href="#connect"],#build p a[href="#quickstart"]{white-space:nowrap}
+
+.phone .chart-room #learning-chart .compare-series{display:none}
+.phone #demo figcaption{min-height:4.35em}
+.phone .lc-series i,.agent-sheet label i{border-radius:0}
+.phone #ranking .ranking-note{margin-top:0}
+.phone #demo .screen{border-radius:10px}
+@media (max-width:380px){
+ .phone #lines .t-toolbar .toggle button{padding-inline:7px}
+ .phone #lines .t-controls [data-pos]{font-size:13px;padding-inline:4px}
+ .phone #learning-chart button.compare-series{font-size:13px}
+}

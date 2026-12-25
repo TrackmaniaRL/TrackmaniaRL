@@ -3,8 +3,8 @@
   const root = document.getElementById('system');
   if (!root) return;
 
-  // Pin implementation links to the revision used by the Python tutorial (1.5.1).
-  const repo = 'https://github.com/TrackmaniaRL/TrackmaniaRL/blob/fdee10f313735815119a2945e6d2ed99daae1e31/';
+  // Pin implementation links to the revision used by the Python tutorial (1.5.2).
+  const repo = 'https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/';
   const stages = [
     {
       label: 'Trackmania',
@@ -30,14 +30,14 @@
     {
       label: 'Actor',
       title: 'Choose a move',
-      body: 'Every 50 ms, the actor uses its copy of the network to choose one of 78 moves. It sends the command to the game and records what happens next.',
+      body: 'In this example, QR-DQN scores 78 moves every 50 ms. The actor sends the highest-scoring move to the game and records what happens next.',
       source: 'distributed/actor/collection.py',
       icon: '<circle cx="24" cy="24" r="19"/><circle cx="24" cy="24" r="4"/><path d="M5 22h15m8 0h15M24 28v15M24 5v5M6 30c6 0 12 4 12 12M42 30c-6 0-12 4-12 12"/>'
     },
     {
       label: 'Replay buffer',
       title: 'Save the experience',
-      body: 'I store each action and its reward with the observations before and after it. The buffer holds a million of these transitions, so the learner can revisit an earlier corner.',
+      body: 'I store each action and its reward with the observations before and after it. In this setup the buffer holds a million of these transitions, so the learner can revisit an earlier corner.',
       source: 'core/replay/store.py',
       icon: '<ellipse cx="24" cy="11" rx="17" ry="6"/><path d="M7 11v26a17 6 0 0 0 34 0V11M7 24a17 6 0 0 0 34 0"/>'
     },
@@ -50,15 +50,15 @@
     },
     {
       label: 'Checkpoint',
-      title: 'Save a driver',
-      body: 'To test a driver later, I only need its policy. To resume training, I also save the learner state, replay buffer, sampler and counters.',
+      title: 'Save an agent',
+      body: 'To test an agent later, I only need its policy. To resume training, I also save the learner state, replay buffer, sampler and counters.',
       source: 'distributed/coordinator/checkpoint.py',
       icon: '<path d="M8 5h24l9 9v26a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3M15 5v12h17V5M15 43V26h18v17M26 10v3"/>'
     },
     {
       label: 'Evaluation',
-      title: 'Test the driver',
-      body: 'I gave each saved driver 30 attempts in Trackmania. The evaluator logged every attempt, including the ones that ended short of the finish line.',
+      title: 'Test the agent',
+      body: 'I load the saved policy into Trackmania and log every attempt. A run that ends in a crash still counts towards the finish rate.',
       source: 'trackmania/evaluation/evaluator.py',
       icon: '<path d="M8 43V5h32v24H8"/><path fill="currentColor" stroke="none" d="M8 5h8v8H8zM24 5h8v8h-8zM16 13h8v8h-8zM32 13h8v8h-8zM8 21h8v8H8zM24 21h8v8h-8z"/>'
     }
@@ -96,7 +96,7 @@
 
   root.innerHTML=`<div class="wide sys-architecture">
     <div class="sys-board">
-      <div class="sys-label"><h3>How QR-DQN can train in the game</h3><span>Select a stage</span></div>
+      <div class="sys-label"><h3>How in-game training works</h3><span>QR-DQN example</span></div>
       <div class="sys-graph" role="group" aria-label="QR-DQN distributed training stages">
         ${flow('wide')}${flow('tall')}
         <span class="sys-controls">Controls</span><span class="sys-weights">Weights</span>
@@ -125,11 +125,12 @@
   let stage;
   function showStage(index) {
     if (stage===index) return;
+    if (stage!==undefined) viewState.save('system',{stage:index+1});
     stage=index;
     nodes.forEach((node,i)=>node.setAttribute('aria-pressed',String(i===index)));
     arrows.forEach(path=>path.classList.toggle('sys-active',Number(path.dataset.out)===index));
     const s=stages[index];
-    root.querySelector('.sys-page').textContent=`0${index+1} / 0${stages.length}`;
+    root.querySelector('.sys-page').textContent=`${index+1} of ${stages.length}`;
     detail.innerHTML=`<h4>${s.title}</h4><p>${s.body}</p><a href="${repo+(s.source.startsWith('openplanet/')?'':'trackmaniarl/')+s.source}" aria-label="Read the ${s.label} source on GitHub">View source ${outside}</a>`;
     reveal(detail);
   }
@@ -137,7 +138,7 @@
   root.querySelectorAll('.sys-browse button').forEach((b,i)=>{
     b.onclick=()=>showStage((stage+stages.length+(i?1:-1))%stages.length);
   });
-  showStage(0);
+  showStage(viewState.read('stage',stages.map((s,i)=>i+1))-1);
 
   // Selected fields from experiments/tmrl_test_comparison/configs/full/*-s17.yaml.
   // The head and strategy are siblings in model_factory.kwargs. Actor-critic
@@ -164,7 +165,7 @@
     {
       name:'Q', file:'q', title:'One score per action',
       head:'models.heads:ScalarQHead', strategy:'ScalarValueStrategy',
-      note:'I trained this network to predict how much future reward each move would earn on average. In a race, the driver picks the move with the highest score.',
+      note:'I trained this network to predict how much future reward each move would earn on average. In a race, the agent picks the move with the highest score.',
       source:'models/strategies/scalar.py'
     },
     {
@@ -182,7 +183,7 @@
     {
       name:'SAC', file:'sac', title:'Two critics',
       learner:'SoftActorCritic',
-      note:'Two critics estimate the return from a given steering and pedal command. An entropy bonus encourages the driver to try different inputs during training.',
+      note:'Two critics estimate the return from a given steering and pedal command. An entropy bonus encourages the agent to try different inputs during training.',
       source:'algorithms/sac/learner.py'
     },
     {
@@ -204,7 +205,7 @@
   </div>`;
   root.insertAdjacentHTML('beforeend',`
     <div class="text sys-intro">
-      <h3>Nine agents, one circuit</h3>
+      <h3>How the agents choose a move</h3>
       <p>I kept the map, telemetry and road encoder fixed. Five agents chose from 78 moves, while the other four set steering and pedal levels directly.</p>
     </div>
     <div class="wide sys-compare" id="algorithms">
@@ -212,7 +213,7 @@
         ${picker('Discrete',algorithms.slice(0,5))}${picker('Continuous',algorithms.slice(5))}
       </div>
       <div id="sys-example" aria-live="polite" aria-atomic="true"></div>
-      <p class="sys-caption">These examples use the module paths in v1.5.1. <a href="#settings" id="sys-settings">Compare run settings</a></p>
+      <p class="sys-caption"><a href="#settings" id="sys-settings">Compare training settings</a></p>
     </div>`);
   root.querySelector('#sys-settings').onclick=()=>{
     const settings=document.getElementById('settings');
@@ -260,6 +261,7 @@ ${pathLine('models.sensor_actor_critic:SensorActorCriticModelFactory')}
     </div>`;
     reveal(example);
   }
-  choices.forEach((b,i)=>b.onclick=()=>select(i));
-  select(0);
+  choices.forEach((b,i)=>b.onclick=()=>{select(i);viewState.save("algorithms",{algorithm:algorithms[i].name})});
+  const names=algorithms.map(a=>a.name);
+  select(names.indexOf(viewState.read('algorithm',names)));
 })();

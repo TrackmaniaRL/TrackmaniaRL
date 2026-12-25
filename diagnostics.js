@@ -30,11 +30,13 @@
   function load() {
     if (requested || (panel && !panel.open)) return;
     requested = true;
-    root.textContent = 'Loading training histories…';
+    root.setAttribute('aria-busy','true');
+    root.innerHTML = '<div role="status" class="loss-loading" aria-label="Loading training loss"><div></div><div></div><div></div></div>';
     const script = document.createElement('script');
     script.src = source.href;
-    script.onload = () => mount(window.TrackmaniaLoss);
+    script.onload = () => {root.removeAttribute('aria-busy');mount(window.TrackmaniaLoss)};
     script.onerror = () => {
+      root.removeAttribute('aria-busy');
       root.textContent = 'Couldn’t load the training data. Close and reopen this section to try again.';
       requested = false;
       script.remove();
@@ -57,7 +59,7 @@
       </div>
       <div class="dg-read"><span>Update <b></b></span><span>Raw <b></b></span><span>Smoothed <b></b></span></div>
       <p class="dg-legend"></p>
-      <p id="dg-hint"><span class="desktop-only">Hover or use the arrow keys to inspect samples.</span><span class="phone-only">Drag to inspect. Pinch to zoom.</span> Set smoothing to zero to see the raw loss.</p>
+      <p id="dg-hint"><button class="hint" popovertarget="loss-help">Chart controls</button><span popover id="loss-help">Use the arrow keys or drag to inspect samples. Set smoothing to zero for the raw loss.</span></p>
       <div class="loss-source"><p class="dg-provenance"></p><a>Loss history (CSV)</a></div>`;
     const get = selector => root.querySelector(selector);
     const agent = get('.dg-name'), metric = get('.dg-obj'), smoothing = get('input');
@@ -68,9 +70,10 @@
 
     const zoom=plotZoom(plot,svg,()=>draw());
     let minIndex=0,maxIndex=0;
-    function chooseAgent() {
+    function chooseAgent(restore=false) {
       const keys = Object.keys(data[agent.value]);
       metric.innerHTML = keys.map(k=>'<option value="'+k+'">'+objective(k)+'</option>').join('');
+      if(restore) metric.value=viewState.read('metric',keys);
       chooseMetric();
     }
 
@@ -94,12 +97,12 @@
       get('.dg-blurb').textContent = name === 'PPO' && type === 'Value'
         ? 'PPO predicts the return from each state in a rollout. Value loss measures the error in those predictions.'
         : descriptions[type];
-      get('.dg-provenance').textContent = name + ' · ' + samples.length.toLocaleString('en-US') + ' samples across ' +
+      get('.dg-provenance').textContent = name + ' logged ' + samples.length.toLocaleString('en-US') + ' samples across ' +
         segments.length + (segments.length === 1 ? ' segment. ' : ' segments. ') + (notes[name] || '');
       index = samples.length - 1;
       plot.setAttribute('aria-valuemin', 1);
       plot.setAttribute('aria-valuemax', samples.length);
-      plot.setAttribute('aria-label', name + ' · ' + type + ' loss');
+      plot.setAttribute('aria-label', name + ' ' + type + ' loss');
       smooth();
     }
 
@@ -119,8 +122,8 @@
       const px = x(step);
       cursor.setAttribute('x1',px);
       cursor.setAttribute('x2',px);
-      marker.setAttribute('cx',px);
-      marker.setAttribute('cy',y(avg));
+      marker.setAttribute('x',px);
+      marker.setAttribute('y',y(avg));
       values[0].textContent = step.toLocaleString('en-US');
       values[1].textContent = fmt(value);
       values[2].textContent = fmt(avg);
@@ -162,12 +165,12 @@
         ${win.defs}<g ${win.clip}><path d="${trace}" stroke="#637b12" stroke-width="1.7" fill="none" stroke-linejoin="round"/>
         ${boundaries.map(v=>'<path d="M'+x(v)+' '+top+'V'+bottom+'" stroke="#b65c24" stroke-width="1.6"/>').join('')}
         <line y1="${top}" y2="${bottom}" stroke="#17191c" stroke-opacity=".5"/>
-        <circle fill="#637b12" r="5" stroke="white" stroke-width="2"/></g>`;
-      marker = svg.querySelector('circle');
+        <rect class="loss-point" width="10" height="10" transform="translate(-5 -5)" fill="#637b12" stroke="white" stroke-width="2"/></g>`;
+      marker = svg.querySelector('.loss-point');
       cursor = svg.querySelector('line');
-      get('.dg-legend').innerHTML = '<code>'+metric.value+'</code> · '+
-        (signed?'Symmetric log scale, threshold 0.01':'Log scale')+
-        (boundaries.length?' · <strong>Unverified restart at update '+boundaries[0].toLocaleString('en-US')+'</strong>':'');
+      get('.dg-legend').innerHTML = '<code>'+metric.value+'</code> on a '+
+        (signed?'symmetric log scale, threshold 0.01':'log scale')+
+        (boundaries.length?' <strong>Unverified restart at update '+boundaries[0].toLocaleString('en-US')+'</strong>':'');
       inspect(index);
     }
     function pointer(event) {
@@ -190,10 +193,14 @@
       e.preventDefault();
       inspect(target);
     });
-    agent.addEventListener('change',chooseAgent);
-    metric.addEventListener('change',chooseMetric);
+    agent.value=viewState.read('loss',names);
+    viewState.restoreRange('smooth',smoothing);
+    const saveLoss=()=>viewState.save('diagnostics',{loss:agent.value,metric:metric.value,smooth:smoothing.value});
+    agent.addEventListener('change',()=>{chooseAgent();saveLoss()});
+    metric.addEventListener('change',()=>{chooseMetric();saveLoss()});
+    smoothing.addEventListener('change',saveLoss);
     smoothing.addEventListener('input',smooth);
-    chooseAgent();
+    chooseAgent(true);
     new ResizeObserver(()=>{ if (plot.clientWidth !== width) draw() }).observe(plot);
   }
 })();

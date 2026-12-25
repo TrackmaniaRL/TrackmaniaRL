@@ -12,7 +12,7 @@
  window.openViewer=(host,title,repaint)=>{
   const room=document.createElement('dialog'),spacer=document.createElement('div');
   room.className='chart-room';room.setAttribute('aria-label',title);
-  room.innerHTML='<div class="room-top"><strong>'+title+'</strong><button autofocus>Done</button></div>';
+  room.innerHTML='<div class="room-top"><strong>'+title+'</strong><button autofocus>Close</button></div>';
   spacer.style.height=host.offsetHeight+'px';
   host.before(spacer,room);
   room.append(host);room.showModal();
@@ -59,15 +59,11 @@
   guide.id='tryCode';
   move(setup,n=>guide.after(n));
   // Keep the algorithm picker and its SVGs inside the scoped #system styles.
-  fold([$('.sys-compare')],'Compare the nine algorithms',d=>$('#system').append(d));
+  fold([$('.sys-compare')],'Compare algorithms',d=>$('#system').append(d));
   const bonus=$('#bonus');
   for(const node of [$('#time').previousElementSibling,$('#time'),$('.presets'),$('#math')]){
    move(node,n=>bonus.querySelector('.bonus-controls').append(n));
   }
-  const records=fold([$('.record-timeline')],$('.milestone-header h3').textContent,d=>$('#learning-chart').after(d));
-  records.id='milestones';
-  const training=$('#training .data-section');
-  fold([training.nextElementSibling],'Compare three IQN checkpoints',d=>training.append(d));
   for(const el of all('.mobile-fold'))if(!el.closest('.text,.calculator,.data-section'))el.classList.add('text');
   reveal(location.hash);
  }
@@ -92,4 +88,5 @@
  window.addEventListener('hashchange',()=>reveal(location.hash));
  phoneLayout.addEventListener('change',update);
  update();
+ reveal(location.hash);
 })();

@@ -43,10 +43,10 @@ function renderRoad(t){
   lane.slice(0,recorded).forEach(([x,y])=>out+='<circle cx="'+x+'" cy="'+y+'" r="2.5" fill="'+colour+'"/>');
  });
  $('#map').innerHTML=out+'<g transform="translate('+car.join(' ')+')"><circle r="19" fill="#141518" opacity=".76"/><path d="M0 -14 10 11 0 7 -10 11Z" fill="#c6ef42"/></g>';
- $('#turn').textContent='Steering · '+turn(frame.steer);
+ $('#turn').textContent='Steering '+turn(frame.steer);
  $('#demo').dispatchEvent(new CustomEvent('driveframe',{detail:frame}));
 }
-const film=$('#inspect video'),pedals=['Coast','Brake','Tap brake','Gas','Gas + brake','Gas + tap'];
+const film=$('#inspect video'),pedals=['Coast','Brake','Tap brake','Gas','Both pedals','Gas and tap'];
 let selected=null,frame;
 const cells=Array.from({length:78},(_,i)=>{
  const b=document.createElement('button');
@@ -63,7 +63,7 @@ const cells=Array.from({length:78},(_,i)=>{
 const moments=all('#moments button');
 const captions={
  52:'QR-DQN holds the accelerator and steers two thirds of the way left. Four decisions later it reaches full lock.',
- 62:'At full left lock, gas and brake together score 83.797. Gas alone scores 83.661. QR-DQN keeps both pedals down for ten decisions.',
+ 62:'At full left lock, the score was 83.661 on the throttle alone and 83.797 with the brake on too.',
  142:'With the wheel straight and the accelerator down, QR-DQN taps the brake three decisions in a row.',
  670:'With less than a second to go, QR-DQN holds full right lock and keeps accelerating.'
 };
@@ -76,20 +76,21 @@ let gapMode=false;
 function shade(){
  const hi=Math.max(...frame.q),lo=Math.min(...frame.q);
  const base=gapMode?hi-1:lo;
- $('#q-range').innerHTML='<span>'+(gapMode?'−1 or less':lo.toFixed(3))+'</span><i></i><span>'+(gapMode?'0 · Best':hi.toFixed(3))+'</span>';
+ $('#q-range').innerHTML='<span>'+(gapMode?'−1 or less':lo.toFixed(3))+'</span><i></i><span>'+(gapMode?'Best (0)':hi.toFixed(3))+'</span>';
  cells.forEach((b,i)=>{
   const v=Math.round(231-200*Math.max(0,frame.q[i]-base)/(hi-base||1));
   b.style.backgroundColor='rgb('+v+','+(v+2)+','+(v+5)+')';
   b.classList.toggle('chosen',i===frame.action);
-  b.title=turn(Math.floor(i/6)/6-1)+' · '+pedals[i%6]+' · '+(gapMode?'Δ '+(frame.q[i]-hi).toFixed(3):'Q '+frame.q[i].toFixed(3));
+  b.title=turn(Math.floor(i/6)/6-1)+', '+pedals[i%6]+', '+(gapMode?'Δ '+(frame.q[i]-hi).toFixed(3):'Q '+frame.q[i].toFixed(3));
  });
 }
 all('[data-score]').forEach(btn=>btn.onclick=()=>{
+ viewState.save('inspect',{score:btn.dataset.score});
  gapMode=btn.dataset.score==='diff';all('[data-score]').forEach(b=>pressed(b,b===btn));shade();readScore();
 });
 function readScore(){
  const i=selected??frame.action;
- $('#choice').textContent=turn(Math.floor(i/6)/6-1)+' · '+pedals[i%6];
+ $('#choice').textContent=turn(Math.floor(i/6)/6-1)+', '+pedals[i%6];
  pedalBtns.forEach((b,j)=>pressed(b,i%6===j));
  $('#steerLeft').disabled=i<6;$('#steerRight').disabled=i>=72;
  const diff=frame.q[i]-Math.max(...frame.q);
@@ -105,7 +106,7 @@ function renderActions(t){
  if($('#decisionNote').textContent!==note)$('#decisionNote').textContent=note;
  moments.forEach(b=>pressed(b,+b.dataset.step===frame.decision));
  $('#prev').disabled=f.decision===0;$('#next').disabled=f.decision===TM.frames.length-1;
- $('#number').textContent='Decision '+(frame.decision+1)+' / '+TM.frames.length;
+ $('#number').textContent='Decision '+(frame.decision+1)+' of '+TM.frames.length;
  shade();
  readScore();
 }
@@ -238,7 +239,12 @@ function jump(n){
  selected=null;
  inspector.seek((i+.08)/TM.fps);readScore();
 }
-moments.forEach(b=>b.onclick=()=>jump(+b.dataset.step));
+if(viewState.read('score',['q','diff'])==='diff'){
+ gapMode=true;all('[data-score]').forEach(b=>pressed(b,b.dataset.score==='diff'));shade();readScore();
+}
+const moment=viewState.read('moment',moments.map(b=>+b.dataset.step),62);
+if(moment!==62)jump(moment);
+moments.forEach(b=>b.onclick=()=>{jump(+b.dataset.step);viewState.save('inspect',{moment:b.dataset.step})});
 for(const [id,direction] of [['prev',-1],['next',1]])$('#'+id).onclick=()=>jump(frame.decision+direction);
 $('#inspect').addEventListener('inspect-time',e=>{
  $('#backToLines').hidden=false;

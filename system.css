@@ -61,7 +61,6 @@
 #system .sys-node svg{width:44px;height:44px;color:#d1d6db;transition:color .25s,transform .28s}
 #system .sys-node[aria-pressed=true],#system .sys-node[aria-pressed=true] svg,
 #system .sys-node:hover,#system .sys-node:hover svg{color:var(--accent)}
-#system .sys-node[aria-pressed=true] span{font-weight:620}
 #system .sys-node:hover svg{transform:translateY(-3px)}
 #system .sys-architecture :focus-visible{outline-color:var(--accent);outline-offset:1px}
 #system .sys-reader{
@@ -99,7 +98,7 @@
   transition:color .2s,border-color .2s;
 }
 #system .sys-pickers button:hover{border-color:#a9adb2;color:var(--ink)}
-#system .sys-pickers button[aria-pressed=true]{color:var(--ink);font-weight:635;border-color:var(--leaf)}
+#system .sys-pickers button[aria-pressed=true]{color:var(--ink);border-color:var(--leaf)}
 #sys-example{
   display:grid;
   grid-template-columns:minmax(265px,.94fr) minmax(0,1.9fr);
