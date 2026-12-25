@@ -23,7 +23,7 @@ const setLayout=()=>document.documentElement.classList.toggle('phone',phoneLayou
 setLayout();phoneLayout.addEventListener('change',setLayout);
 </script>
 <script src="view.js?v=15.1" defer></script>
-<script src="assets/lap-data.js?v=15.1" defer></script><script src="replay.js?v=15.1" defer></script>
+<script src="assets/lap-data.js?v=15.1" defer></script><script src="replay.js?v=15.2" defer></script>
 <script src="network.js?v=15.1" defer></script><script src="gamepad.js?v=15.1" defer></script><script src="journey.js?v=15.1" defer></script><script src="zoom.js?v=15.1" defer></script><script src="article.js?v=15.1" defer></script><script src="learning.js?v=15.1" defer></script><script src="diagnostics.js?v=15.1" defer></script>
 <script src="system.js?v=15.1" defer></script><script src="story.js?v=15.1" defer></script>
 <link rel="stylesheet" href="study.css?v=15.1">
@@ -117,7 +117,7 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
 <p class="agent-choice-note">Agent&rsquo;s choice returns to the move IQN selected at that decision.</p>
 <div id="decisionNote" aria-live="polite"></div><a id="backToLines" hidden href="#lines">Back to lap comparison</a>
 <figcaption>Lime marks the agent’s move. Darker squares score higher. <button class="hint" popovertarget="scale-help">How the scale works</button></figcaption>
-<div popover id="scale-help">Select a square to compare moves. The Q-value scale adjusts at each decision. “Gap to best” shows Q(action) minus the highest Q-value at that decision. Zero is the highest-scoring action; negative values mean lower expected future reward, not a time gap. The scale is fixed for comparison.</div>
+<div popover id="scale-help">Select a square to compare moves. The Q-value scale adjusts at each decision. “Gap to best” shows Q(action) minus the highest Q-value at that decision. Zero is the highest-scoring action. Negative values mean lower expected future reward, not a time gap. The scale is fixed for comparison.</div>
 </figure>
 <div class="text method-note">
 <p>The agent chose its highest-rated move every time, across all 678 decisions. For nine steps in a row, that meant holding down both the throttle and the brake.</p>
@@ -125,7 +125,7 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
 <details><summary>How the scores work</summary>
 <p>Each square pairs one of 13 steering positions with one of six pedal combinations. IQN scores the whole grid approximately every 50 milliseconds.</p>
 <p>Four SimBaV2 blocks process the road and car data. For each move, the IQN head evaluates 32 quantiles of future discounted reward. Their average is the Q-value, measured in reward points.</p>
-<p>The colours show which parts of the network responded to the input. They cannot establish what caused the agent to brake. The displayed clock records 33.995 s; the telemetry clock rounds that to 34.00 s. <a href="assets/iqn-replay-provenance.json" download>Capture provenance</a>.</p></details></div>
+<p>The colours show which parts of the network responded to the input. They cannot establish what caused the agent to brake. The displayed clock records 33.995 s. The telemetry clock rounds that to 34.00 s. <a href="assets/iqn-replay-provenance.json" download>Capture provenance</a>.</p></details></div>
 </section><section id="reward">
 <div class="text">
 <h2>Why the slower lap scored higher</h2>
@@ -311,7 +311,7 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
 </div>
 <figcaption><button class="hint" popovertarget="t-context">How to read the gap</button><span popover id="t-context"></span> <a id="inspectHere" href="#inspect">Replay this point</a></figcaption>
 </figure>
-<div class="text method-note"><details><summary>How I measured the gap</summary><p>I matched the laps at 501 points along the track. The gaps between the start and finish are estimates. IQN's last raw telemetry sample came 25 ms before it crossed the line; the final point retains that measured position and uses the official finish time. <a href="assets/telemetry.csv" download>Telemetry (CSV)</a></p></details></div>
+<div class="text method-note"><details><summary>How I measured the gap</summary><p>I matched the laps at 501 points along the track. The gaps between the start and finish are estimates. IQN's last raw telemetry sample came 25 ms before it crossed the line. The final point retains that measured position and uses the official finish time. <a href="assets/telemetry.csv" download>Telemetry (CSV)</a></p></details></div>
 </div>
 <div class="text">
 <h2 class="last" id="mirror">Mirroring the track</h2>

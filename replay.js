@@ -59,7 +59,7 @@ const cells=Array.from({length:78},(_,i)=>{
 const moments=all('#moments button');
 const captions={
  57:'IQN holds full left steering and accelerates as it enters the turn.',
- 60:'At two-thirds left steering, the chosen throttle-and-brake action scores 80.952; throttle alone scores 80.644.',
+ 60:'At two-thirds left steering, the chosen throttle-and-brake action scores 80.952. Throttle alone scores 80.644.',
  170:'IQN applies a timed brake tap while accelerating and steering fully right.',
  670:'IQN holds full right steering and full throttle approaching the finish.'
 };
