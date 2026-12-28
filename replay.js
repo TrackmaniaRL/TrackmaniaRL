@@ -111,12 +111,18 @@ for(const [id,d] of [['steerLeft',-6],['steerRight',6]]){
 }
 $('#follow').onclick=()=>{selected=null;readScore()};
 film.addEventListener('play',()=>{selected=null;readScore()});
-// The host may ignore byte-range requests. Use segments for the opening film
-// and a fully seekable blob for the frame-by-frame inspector.
-let replayBlob;
-async function getReplayBlob(url){
- if(!replayBlob)replayBlob=fetch(url).then(r=>{if(!r.ok)throw Error('Recording');return r.blob()}).catch(e=>{replayBlob=null;throw e});
- return replayBlob;
+// Start with a low-bandwidth adaptive stream; the inspector can seek directly
+// in a compact, fast-start MP4 using ordinary HTTP byte-range requests.
+let hlsLibrary;
+function loadHls(){
+ if(window.Hls)return Promise.resolve(window.Hls);
+ if(!hlsLibrary)hlsLibrary=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');
+  script.onload=()=>window.Hls?resolve(window.Hls):reject(Error('HLS unavailable'));
+  script.onerror=()=>{script.remove();reject(Error('HLS unavailable'))};
+  script.src='assets/hls.min.js';document.head.appendChild(script);
+ }).catch(e=>{hlsLibrary=null;throw e});
+ return hlsLibrary;
 }
 function player(root,render){
  const v=root.querySelector('video'), btn=root.querySelector('.play'), slider=root.querySelector('input'), label=btn.getAttribute('aria-label');
@@ -125,94 +131,120 @@ function player(root,render){
  if(hero)v.parentElement.append(status);
  else{const wrap=document.createElement('div');wrap.className='footage';v.replaceWith(wrap);wrap.append(v,status)}
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
- const save=navigator.connection?.saveData;
+ const connection=navigator.connection, save=connection?.saveData;
+ const slow=save||['slow-2g','2g','3g'].includes(connection?.effectiveType);
+ // Use native HLS on Safari, HLS.js elsewhere, and never fetch the entire
+ // original recording into a blob. All renditions have identical frame times.
+ const adaptive={type:'hls',url:v.dataset.playlist};
+ const low={type:'mp4',url:v.dataset.low};
+ const standard={type:'mp4',url:v.dataset.src};
+ const compact=slow||window.phoneLayout?.matches;
+ const sources=(hero?(save?[low,standard,adaptive]:[adaptive,low,standard]):(compact?[low,adaptive,standard]:[standard,adaptive,low])).filter(s=>s.url);
  let raf,wanted=+slider.value,playing=hero&&!reduced.matches&&!save&&!location.hash&&!document.hidden;
- let loaded=false,loading=false,blobURL,stream,fallback=false,failed=false,visible=false;
+ let loaded=false,loading=false,stream,failed=false,visible=false,index=-1,epoch=0,timer,seekTimer;
+ let pendingSeek=wanted>0?wanted:null;
  function message(text=''){status.hidden=!text;status.textContent=text}
  function refresh(t){
   slider.value=t;fill(slider);render(t);root.querySelector('output').textContent=t.toFixed(2)+' s';
  }
  function run(){
-  if(!v.seeking){wanted=v.currentTime;refresh(wanted)}
+  if(!v.seeking&&pendingSeek===null){wanted=v.currentTime;refresh(wanted)}
   if(!v.paused)raf=requestAnimationFrame(run)
  }
  function paint(){
   btn.classList.toggle('running',playing);
   btn.setAttribute('aria-label',playing?label.replace('Play','Pause'):label);
  }
- function pause(){playing=false;v.pause();paint()}
+ function clearWatch(){clearTimeout(timer);timer=undefined}
+ function watch(){
+  clearWatch();
+  const generation=epoch;
+  timer=setTimeout(()=>{if(generation===epoch)fail()},15000);
+ }
+ function stopStream(){
+  clearWatch();clearTimeout(seekTimer);seekTimer=undefined;stream?.destroy();stream=null;
+ }
+ function pause(){playing=false;v.pause();paint();if(loaded&&pendingSeek===null&&!v.seeking&&v.readyState>=2)clearWatch()}
  function play(){
   playing=true;paint();
   if(!loaded){load();return}
-  v.play().catch(()=>{if(loaded&&v.paused){playing=false;paint()}});
+  if(pendingSeek!==null){applySeek();return}
+  v.play().catch(e=>{if(loaded&&v.paused&&e.name!=='AbortError'){playing=false;paint()}});
+ }
+ // Some WebKit engines ignore a seek issued at loadedmetadata. Keep the
+ // requested decision until the decoded frame actually reaches it.
+ function applySeek(){
+  if(!loaded||pendingSeek===null)return;
+  clearTimeout(seekTimer);seekTimer=undefined;
+  const target=Math.min(pendingSeek,v.duration);
+  if(!v.seeking&&v.readyState>=2&&Math.abs(v.currentTime-target)<=.025){
+   pendingSeek=null;wanted=v.currentTime;refresh(wanted);message();clearWatch();
+   if(playing&&visible&&!document.hidden)play();
+   return;
+  }
+  if(timer===undefined)watch();
+  if(!v.seeking&&v.readyState>=2&&v.seekable.length){
+   try{v.currentTime=target}catch{}
+  }
+  const generation=epoch;
+  seekTimer=setTimeout(()=>{if(generation===epoch)applySeek()},400);
  }
  function ready(){
-  if(!Number.isFinite(v.duration)||loaded)return;
+  if(!Number.isFinite(v.duration)||v.duration<=0||loaded||failed)return;
   loaded=true;loading=false;slider.max=v.duration;
-  if(wanted>0)v.currentTime=Math.min(wanted,v.duration);
-  if(playing&&visible&&!document.hidden)play();else pause();
+  if(Math.abs(wanted-v.currentTime)>.009)pendingSeek=wanted;
+  if(pendingSeek!==null)applySeek();
+  else{
+   if(playing&&visible&&!document.hidden)play();
+   if(v.readyState>=2&&!v.seeking){message();clearWatch()}
+  }
  }
  function seek(t){
-  pause();wanted=t;refresh(t);
-  if(loaded)v.currentTime=t;else load();
+  pause();wanted=t;pendingSeek=t;refresh(t);
+  if(loaded){watch();applySeek()}else load();
  }
  function fail(){
   if(failed)return;
-  if(!fallback){localFile();return}
-  // Some WebKit players can decode the MP4 only from its original URL.
-  if(blobURL&&v.src===blobURL){
-   URL.revokeObjectURL(blobURL);blobURL=null;
-   loaded=false;loading=true;v.preload='auto';v.src=v.dataset.src;
-   return;
-  }
-  failed=true;loading=false;loaded=false;pause();
+  if(index+1<sources.length){openSource(index+1);return}
+  stopStream();failed=true;loading=false;loaded=false;pause();
   message('Recording unavailable. Press play to retry.');
  }
- async function localFile(){
-  if(fallback&&!failed)return;
-  fallback=true;failed=false;loaded=false;loading=true;
-  stream?.destroy();stream=null;
-  message('Loading recording…');
-  try{
-   const blob=await getReplayBlob(v.dataset.src);
-   if(blobURL)URL.revokeObjectURL(blobURL);
-   blobURL=URL.createObjectURL(blob);
-   v.src=blobURL;v.preload='auto';
-  }catch{fail()}
- }
- async function load(){
-  if(loading||loaded)return;
-  loading=true;
+ async function openSource(i){
+  const generation=++epoch;
+  index=i;loaded=false;loading=true;failed=false;pendingSeek=wanted>0?wanted:null;
+  stopStream();v.pause();v.removeAttribute('src');v.load();
   if(v.dataset.poster)v.poster=v.dataset.poster;
-  if(!v.dataset.playlist||save||fallback){localFile();return}
-  message('Loading replay…');
-  const playlist=v.dataset.playlist;
-  if(!window.MediaSource&&v.canPlayType('application/vnd.apple.mpegurl')){
-   v.preload='auto';v.src=playlist;
-  }else{
-   try{
-    if(!window.Hls)await new Promise((ok,no)=>{
-     const script=document.createElement('script');script.onload=ok;script.onerror=no;script.src='assets/hls.min.js';document.head.appendChild(script);
-    });
-    if(!window.Hls?.isSupported()){
-     if(v.canPlayType('application/vnd.apple.mpegurl')){v.preload='auto';v.src=playlist}
-     else localFile();
-     return;
-    }
-    stream=new Hls({maxBufferLength:6,maxMaxBufferLength:12,backBufferLength:8});
-    stream.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal&&!fallback)localFile()});
-    stream.loadSource(playlist);stream.attachMedia(v);
-   }catch{localFile()}
-  }
+  v.preload='auto';
+  const source=sources[i];message(i?'Loading recording…':'Loading replay…');watch();
+  try{
+   if(source.type==='mp4'){v.src=source.url;return}
+   // WebKit can play HLS natively even when MediaSource exists.
+   if(v.canPlayType('application/vnd.apple.mpegurl')){v.src=source.url;return}
+   const Hls=await loadHls();
+   if(generation!==epoch)return;
+   if(!Hls.isSupported()){fail();return}
+   stream=new Hls({startLevel:0,maxBufferLength:8,maxMaxBufferLength:14,backBufferLength:8,capLevelToPlayerSize:true});
+   stream.on(Hls.Events.ERROR,(_,data)=>{if(generation===epoch&&data.fatal)fail()});
+   stream.loadSource(source.url);stream.attachMedia(v);
+  }catch{if(generation===epoch)fail()}
+ }
+ function load(){
+  if(loading||loaded)return;
+  if(!sources.length){failed=true;pause();message('Recording unavailable.');return}
+  openSource(0);
  }
  v.addEventListener('loadedmetadata',ready);
  v.addEventListener('durationchange',()=>{if(v.readyState>=1&&v.duration>0)ready()});
- v.addEventListener('error',fail);
- v.addEventListener('canplay',()=>message());
- v.addEventListener('waiting',()=>{if(!failed)message('Loading recording…')});
- v.addEventListener('seeked',()=>{if(!v.seeking){message();refresh(v.currentTime)}});
- v.addEventListener('playing',()=>{message();playing=true;paint();cancelAnimationFrame(raf);run()});
- v.addEventListener('pause',()=>{cancelAnimationFrame(raf);if(loaded&&v.paused){playing=false;paint()}});
+ v.addEventListener('error',()=>{if(v.error)fail()});
+ function playable(){if(!loaded)return;if(pendingSeek!==null){applySeek();return}if(!v.seeking){message();clearWatch()}}
+ v.addEventListener('loadeddata',playable);
+ v.addEventListener('canplay',playable);
+ function stalled(){if(!failed&&(playing||v.seeking||v.readyState<2)){message('Loading recording…');if(timer===undefined)watch()}}
+ v.addEventListener('waiting',stalled);
+ v.addEventListener('stalled',stalled);
+ v.addEventListener('seeked',()=>{if(!loaded||v.seeking)return;if(pendingSeek!==null){applySeek();return}if(v.readyState>=2){message();clearWatch()}else if(timer===undefined)watch();wanted=v.currentTime;refresh(wanted)});
+ v.addEventListener('playing',()=>{message();clearWatch();playing=true;paint();cancelAnimationFrame(raf);run()});
+ v.addEventListener('pause',()=>{cancelAnimationFrame(raf);if(loaded&&v.paused&&pendingSeek===null){playing=false;paint()}});
  v.addEventListener('ended',pause);
  btn.onclick=v.onclick=()=>playing?pause():play();
  slider.oninput=()=>{if(!hero)selected=null;seek(+slider.value)};
@@ -221,11 +253,12 @@ function player(root,render){
   if(!entry.isIntersecting)return;
   preload.disconnect();
   if(!save&&(!hero||!reduced.matches))load();
- },{rootMargin:'350px 0px'});
+ },{rootMargin:'150px 0px'});
  preload.observe(root);
  new IntersectionObserver(([e])=>{
   visible=e.isIntersecting;
-  if(!visible)pause();
+  if(!visible){if(loaded||index>=0)pause()}
+  else if(playing&&loaded&&!document.hidden)play();
  }).observe(root);
  reduced.addEventListener('change',()=>{if(reduced.matches)pause()});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});

@@ -1,3 +1,5 @@
 assets/network.bin binary
 assets/*.mp4 binary
 assets/drive-iqn/*.m4s binary
+assets/drive-iqn-v16/**/*.mp4 binary
+assets/drive-iqn-v16/**/*.m4s binary

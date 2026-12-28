@@ -23,7 +23,7 @@ const setLayout=()=>document.documentElement.classList.toggle('phone',phoneLayou
 setLayout();phoneLayout.addEventListener('change',setLayout);
 </script>
 <script src="view.js?v=15.1" defer></script>
-<script src="assets/lap-data.js?v=15.1" defer></script><script src="replay.js?v=15.2" defer></script>
+<script src="assets/lap-data.js?v=15.1" defer></script><script src="replay.js?v=16.0" defer></script>
 <script src="network.js?v=15.1" defer></script><script src="gamepad.js?v=15.1" defer></script><script src="journey.js?v=15.1" defer></script><script src="zoom.js?v=15.1" defer></script><script src="article.js?v=15.1" defer></script><script src="learning.js?v=15.1" defer></script><script src="diagnostics.js?v=15.1" defer></script>
 <script src="system.js?v=15.1" defer></script><script src="story.js?v=15.1" defer></script>
 <link rel="stylesheet" href="study.css?v=15.1">
@@ -45,7 +45,7 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
 </div>
 <div class="story"><figure class="wide" id="demo">
 <div class="screen" data-step="0">
-<div class="game"><video data-src="assets/iqn-33.995.mp4?v=15.1" data-playlist="assets/drive-iqn/index-finish.m3u8" poster="assets/iqn-start.jpg" aria-label="Recorded IQN drive" playsinline muted loop preload="none"></video>
+<div class="game"><video data-src="assets/drive-iqn-v16/standard/replay.mp4" data-low="assets/drive-iqn-v16/low/replay.mp4" data-playlist="assets/drive-iqn-v16/master.m3u8" poster="assets/iqn-start.jpg" aria-label="Recorded IQN drive" playsinline muted loop preload="none"></video>
 <svg class="outline" aria-label="TMRL-TEST circuit" role="img" viewBox="0 0 568 440"><path class="circuit" stroke="white" stroke-width="13" fill="none" stroke-linecap="round"/><circle id="liveCar" cx="252" cy="221.4" r="27" stroke="#15171a" stroke-width="10" fill="#c5f336"/></svg>
 </div>
 <div class="road">
@@ -107,7 +107,7 @@ setLayout();phoneLayout.addEventListener('change',setLayout);
 <button data-step="57"><time>2.87 s</time>Turn-in</button><button data-step="60" aria-pressed="true"><time>3.02 s</time>Both pedals</button><button data-step="170"><time>8.62 s</time>Brake tap</button><button data-step="670"><time>33.62 s</time>Final turn</button>
 </div>
 <div class="split">
-<video data-src="assets/iqn-33.995.mp4?v=15.1" data-playlist="assets/drive-iqn/index-finish.m3u8" data-poster="assets/iqn-start.jpg" muted playsinline preload="none" aria-label="IQN test lap"></video>
+<video data-src="assets/drive-iqn-v16/standard/replay.mp4" data-low="assets/drive-iqn-v16/low/replay.mp4" data-playlist="assets/drive-iqn-v16/master.m3u8" data-poster="assets/iqn-start.jpg" muted playsinline preload="none" aria-label="IQN test lap"></video>
 <div class="actions"><div class="row"><div class="toggle score-mode" role="group" aria-label="Score display"><button data-score="q" aria-pressed="true">Q-value</button><button data-score="diff" aria-pressed="false">Gap to best</button></div><small id="number"></small></div>
 <div class="matrix"><div class="pedals"><span>Coast</span><span>Brake</span><span>Tap brake</span><span>Gas</span><span>Both pedals</span><span>Gas and tap</span></div><div id="cells"></div>
 <div class="direction"><button id="steerLeft" aria-label="Select one steering position to the left">‹</button><span>Left</span><span>Straight</span><span>Right</span><button id="steerRight" aria-label="Select one steering position to the right">›</button></div></div>
