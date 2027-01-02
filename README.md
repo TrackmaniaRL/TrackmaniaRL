@@ -1,8 +1,10 @@
 [![TrackmaniaRL. Reinforcement learning for Trackmania 2020.](https://raw.githubusercontent.com/TrackmaniaRL/TrackmaniaRL/v1.5.2/docs/assets/trackmaniarl-cover.jpg)](https://trackmaniarl.github.io/TrackmaniaRL/)
 
-[Interactive portfolio](https://trackmaniarl.github.io/TrackmaniaRL/) · [Watch the replay](https://trackmaniarl.github.io/TrackmaniaRL/#demo) · [Python quickstart](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/readme/python-quickstart.md) · [Game setup](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/readme/quickstart.md) · [Documentation](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/readme/README.md) · [PyPI](https://pypi.org/project/TrackmaniaRL/)
+[Watch the replay](https://trackmaniarl.github.io/TrackmaniaRL/#demo) · [Python quickstart](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/readme/python-quickstart.md) · [Game setup](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/readme/quickstart.md) · [Documentation](https://github.com/TrackmaniaRL/TrackmaniaRL/blob/v1.5.2/readme/README.md) · [PyPI](https://pypi.org/project/TrackmaniaRL/)
 
 **TrackmaniaRL** is a Python library for training and evaluating reinforcement learning agents in Trackmania 2020. Train a PyTorch model from recorded laps, let it learn by driving in the game or run a headless simulation with a separate native runtime.
+
+**[Teaching an AI to race in Trackmania](https://trackmaniarl.github.io/TrackmaniaRL/)** is an interactive article about building the library. Watch the first complete lap, inspect the agent’s decisions during a replay and compare its racing line with mine.
 
 ## Nine agents, one circuit
 
